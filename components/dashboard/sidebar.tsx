@@ -1,13 +1,13 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@ui-sdk/react/avatar";
 import { Button } from "@ui-sdk/react/button";
-import { Meter, MeterIndicator, MeterTrack } from "@ui-sdk/react/meter";
 import { Separator } from "@ui-sdk/react/separator";
 import { LogInIcon, LogOutIcon } from "lucide-react";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { auth, signIn, signOut } from "@/auth";
-import { count, token, viewer, type Owner } from "@/lib/github";
+import { token, viewer, type Owner } from "@/lib/github";
 import { sections } from "./data";
+import { Bone } from "./skeletons";
 import { OrgSwitcher } from "./org-switcher";
 
 const collapsedHidden = "group-data-collapsed/sidebar:hidden";
@@ -15,7 +15,6 @@ const collapsedHidden = "group-data-collapsed/sidebar:hidden";
 type Account = {
   user?: { name: string; login?: string; avatar?: string };
   owners: Owner[];
-  budget?: { limit: number; remaining: number };
   signedIn?: boolean;
 };
 
@@ -26,8 +25,9 @@ async function account(): Promise<Account> {
 
   const personal = token();
   if (personal) {
-    const me = await viewer(personal);
-    return { user: { name: me.name, login: me.login, avatar: me.avatar }, owners: me.owners, budget: me.budget };
+    // A rejected token leaves the sidebar empty. The page next to it says what went wrong.
+    const me = await viewer(personal).catch(() => null);
+    return me ? { user: { name: me.name, login: me.login, avatar: me.avatar }, owners: me.owners } : { owners: [] };
   }
 
   const session = await auth();
@@ -44,7 +44,7 @@ async function Orgs() {
 }
 
 async function Footer() {
-  const { user, owners, budget, signedIn } = await account();
+  const { user, signedIn } = await account();
 
   if (!user) {
     return (
@@ -63,65 +63,36 @@ async function Footer() {
   }
 
   return (
-    <>
-      {budget && (
-        <section
-          aria-label="GitHub API budget"
-          className={`flex flex-col gap-1.5 rounded-3xl border border-border bg-surface p-4 ${collapsedHidden}`}
+    <div className="flex items-center gap-3 px-1 group-data-collapsed/sidebar:justify-center">
+      <Avatar>
+        {user.avatar && <AvatarImage src={user.avatar} alt="" />}
+        <AvatarFallback>{user.name[0]}</AvatarFallback>
+      </Avatar>
+      <p className={`flex min-w-0 flex-1 flex-col ${collapsedHidden}`}>
+        <span className="truncate font-medium">{user.name}</span>
+        <span className="truncate text-sm text-subtle-foreground">@{user.login}</span>
+      </p>
+      {signedIn && (
+        <form
+          className={collapsedHidden}
+          action={async () => {
+            "use server";
+            await signOut();
+          }}
         >
-          <div className="mb-2 flex w-fit items-center rounded-full border border-border bg-background p-1 pr-2.5">
-            {owners.slice(0, 4).map((owner) => (
-              <Avatar key={owner.login} className="-mr-1.5 border-2 border-background">
-                <AvatarImage src={owner.avatar} alt="" />
-                <AvatarFallback>{owner.login[0].toUpperCase()}</AvatarFallback>
-              </Avatar>
-            ))}
-            {owners.length > 4 && <span className="pl-3 text-xs text-muted-foreground">+{owners.length - 4}</span>}
-          </div>
-          <p className="font-medium">GitHub API</p>
-          <p className="text-sm text-muted-foreground">
-            {count(budget.remaining)} of {count(budget.limit)} points left
-          </p>
-          <Meter value={budget.remaining} max={budget.limit} aria-label="GitHub API points left">
-            <MeterTrack>
-              <MeterIndicator />
-            </MeterTrack>
-          </Meter>
-          <p className="text-xs text-subtle-foreground">Resets every hour</p>
-        </section>
+          <Button type="submit" data-variant="ghost" aria-label="Sign out">
+            <LogOutIcon aria-hidden="true" className="size-4" />
+          </Button>
+        </form>
       )}
-
-      <div className="flex items-center gap-3 px-1 group-data-collapsed/sidebar:justify-center">
-        <Avatar>
-          {user.avatar && <AvatarImage src={user.avatar} alt="" />}
-          <AvatarFallback>{user.name[0]}</AvatarFallback>
-        </Avatar>
-        <p className={`flex min-w-0 flex-1 flex-col ${collapsedHidden}`}>
-          <span className="truncate font-medium">{user.name}</span>
-          <span className="truncate text-sm text-subtle-foreground">@{user.login}</span>
-        </p>
-        {signedIn && (
-          <form
-            className={collapsedHidden}
-            action={async () => {
-              "use server";
-              await signOut();
-            }}
-          >
-            <Button type="submit" data-variant="ghost" aria-label="Sign out">
-              <LogOutIcon aria-hidden="true" className="size-4" />
-            </Button>
-          </form>
-        )}
-      </div>
-    </>
+    </div>
   );
 }
 
 function Sidebar() {
   return (
     <>
-      <Suspense>
+      <Suspense fallback={<Bone className="h-14 shrink-0 rounded-2xl" />}>
         <Orgs />
       </Suspense>
 
@@ -150,7 +121,7 @@ function Sidebar() {
         ))}
       </nav>
 
-      <Suspense>
+      <Suspense fallback={<Bone className="h-10 shrink-0" />}>
         <Footer />
       </Suspense>
     </>

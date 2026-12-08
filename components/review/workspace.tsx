@@ -1,0 +1,437 @@
+"use client";
+
+import { Button } from "@ui-sdk/react/button";
+import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
+import { Input } from "@ui-sdk/react/input";
+import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
+import { BotIcon, FileIcon } from "lucide-react";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { keepDraft, submitReview } from "@/app/actions";
+import { ChangedFile } from "@/components/dashboard/changed-file";
+import type { Target } from "@/lib/agents";
+import { parse } from "@/lib/diff";
+import { Swatch } from "@/components/dashboard/swatch";
+import type { ChangedFile as File } from "@/lib/github";
+import type { Draft, Review, Risk, Sent, Verdict } from "@/lib/review";
+import { FlowChart } from "./flow";
+import { MarkdownEditor } from "./markdown-editor";
+import { Start } from "./start";
+import { Lines, Notes, Prose, severities, type Note, type Spot } from "./notes";
+
+const risks: Record<Risk, { label: string; swatch: string }> = {
+  low: { label: "Low risk", swatch: "bg-mint" },
+  medium: { label: "Medium risk", swatch: "bg-amber" },
+  high: { label: "High risk", swatch: "bg-coral" },
+};
+const verdicts: Record<Verdict, { label: string; swatch: string }> = {
+  approve: { label: "Approve", swatch: "bg-mint" },
+  request_changes: { label: "Request changes", swatch: "bg-coral" },
+  comment: { label: "Comment only", swatch: "bg-lilac" },
+};
+const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+const folder = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"), 0));
+
+function Workspace({
+  pull,
+  files,
+  review,
+  running: started,
+  commit,
+  sha,
+  sent: sent0,
+  draft: kept0,
+}: {
+  pull: Target;
+  files: File[];
+  review: Review | null;
+  running: boolean;
+  commit: string;
+  sha: string;
+  sent: Sent | null;
+  draft: Draft | null;
+}) {
+  const [sending, send] = useTransition();
+  const [sent, setSent] = useState(sent0);
+  // The commit your comments were written at. The agent's are from the commit it reviewed.
+  const written = kept0?.head ?? review?.head ?? commit;
+  const [problem, setProblem] = useState("");
+  const [running, setRunning] = useState(started);
+  const [mode, setMode] = useState(review ? "Story" : "Files");
+  const [filter, setFilter] = useState("");
+  const [again, setAgain] = useState(false);
+  const [read, setRead] = useState<string[]>([]);
+  const [draft, setDraft] = useState<Spot | null>(null);
+  const [notes, setNotes] = useState<Note[]>(
+    () =>
+      kept0?.notes ?? review?.comments.map((comment) => ({ side: "RIGHT", ...comment, by: "agent", kept: true })) ?? [],
+  );
+  const [verdict, setVerdict] = useState<string>(kept0?.verdict ?? review?.verdict ?? "comment");
+  const [body, setBody] = useState(kept0?.body ?? review?.body ?? "");
+  const first = useRef(true);
+  // Leaving the page inside that moment must not lose the last edit.
+  const unsaved = useRef<(() => void) | null>(null);
+  useEffect(() => () => unsaved.current?.(), []);
+  useEffect(() => {
+    if (first.current) return void (first.current = false);
+    const save = () => {
+      unsaved.current = null;
+      void keepDraft(pull, review?.createdAt ?? null, { head: written, verdict, body, notes });
+    };
+    unsaved.current = save;
+    const timer = setTimeout(save, 800);
+    return () => clearTimeout(timer);
+    // The pull request of a page never changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [verdict, body, notes]);
+
+  const parsed = Object.fromEntries(files.map((file) => [file.path, file.patch ? parse(file.patch) : []]));
+  const kept = notes.filter((note) => note.kept);
+  // Go to a comment, chapter or file. One the story does not show is in the full diff.
+  const jump = (id: string) => {
+    const target = document.getElementById(id);
+    if (target) return target.scrollIntoView({ block: "start", behavior: "smooth" });
+    setMode("Files");
+    setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: "start" }), 50);
+  };
+
+  return (
+    <Notes
+      value={{
+        notes,
+        draft,
+        setDraft,
+        add: (spot, text) => {
+          setNotes([...notes, { ...spot, id: crypto.randomUUID(), body: text, by: "you", kept: true }]);
+          setDraft(null);
+        },
+        change: (id, patch) => setNotes(notes.map((note) => (note.id === id ? { ...note, ...patch } : note))),
+        remove: (id) => setNotes(notes.filter((note) => note.id !== id)),
+      }}
+    >
+      {review ? (
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+          <BotIcon aria-hidden="true" className="size-4" />
+          Reviewed by {review.agent} with {review.model}, {review.effort} effort, at commit
+          <code className="font-mono">{review.head}</code>
+          <Button data-variant="quiet" onClick={() => setAgain(!again)}>
+            Review again
+          </Button>
+        </p>
+      ) : null}
+      {(!review || again || running) && (
+        <Start
+          pull={pull}
+          again={Boolean(review)}
+          running={running}
+          onRunning={(next) => {
+            setRunning(next);
+            // Stays open when the run ends, so a failed one can say why. A saved review replaces this page.
+            if (!next) setAgain(true);
+          }}
+        />
+      )}
+
+      <div className="@container">
+        <div className="flex flex-col gap-10 @6xl:flex-row @6xl:items-start">
+          <nav aria-label="Review map" className="flex shrink-0 flex-col gap-4 @6xl:sticky @6xl:top-12 @6xl:w-72">
+            {review && (
+              <SegmentedControl aria-label="View" value={mode} onValueChange={(next) => setMode(next ?? mode)}>
+                <SegmentedControlIndicator />
+                {["Story", "Files"].map((item) => (
+                  <SegmentedControlItem key={item} value={item}>
+                    {item}
+                  </SegmentedControlItem>
+                ))}
+              </SegmentedControl>
+            )}
+            {mode === "Story" && review ? (
+              <ol className="flex flex-col gap-1">
+                {review.chapters.map((chapter, index) => (
+                  <li key={chapter.id}>
+                    <Button data-variant="row" onClick={() => jump(`chapter-${chapter.id}`)}>
+                      <span className="w-4 text-subtle-foreground tabular-nums">{index + 1}</span>
+                      <span
+                        className={`flex-1 ${read.includes(chapter.id) ? "text-subtle-foreground line-through" : ""}`}
+                      >
+                        {chapter.title}
+                      </span>
+                      <Swatch className={risks[chapter.risk].swatch} />
+                    </Button>
+                  </li>
+                ))}
+                <li>
+                  <Button data-variant="row" onClick={() => jump("mechanical")}>
+                    <span className="w-4" />
+                    <span className="flex-1 text-muted-foreground">Not in the story</span>
+                  </Button>
+                </li>
+              </ol>
+            ) : (
+              <>
+                <Input aria-label="Filter files" placeholder="Filter files…" value={filter} onValueChange={setFilter} />
+                <ul className="flex flex-col gap-1">
+                  {files
+                    .filter((file) => file.path.toLowerCase().includes(filter.toLowerCase()))
+                    .map((file, index, list) => (
+                      <li key={file.path}>
+                        {folder(file.path) !== folder(list[index - 1]?.path ?? "") && (
+                          <p className="truncate px-3 pt-3 pb-1 font-mono text-xs text-subtle-foreground">
+                            {folder(file.path)}
+                          </p>
+                        )}
+                        <Button data-variant="row" onClick={() => jump(file.path)}>
+                          <FileIcon aria-hidden="true" className="size-4 shrink-0 text-subtle-foreground" />
+                          <span className="flex-1 truncate font-mono text-sm">{name(file.path)}</span>
+                          {notes.some((note) => note.path === file.path && note.kept) && (
+                            <Swatch className="bg-lilac" />
+                          )}
+                          <span className="text-xs text-positive tabular-nums">+{file.additions}</span>
+                          <span className="text-xs text-coral tabular-nums">−{file.deletions}</span>
+                        </Button>
+                      </li>
+                    ))}
+                </ul>
+              </>
+            )}
+          </nav>
+
+          <div className="flex min-w-0 flex-1 flex-col gap-6">
+            {mode === "Story" && review ? (
+              <>
+                <section
+                  aria-label="Summary"
+                  className="flex flex-col gap-4 rounded-3xl border border-border bg-surface p-8"
+                >
+                  <p className="flex items-center gap-2 text-xs font-medium tracking-widest text-subtle-foreground uppercase">
+                    What this pull request does
+                  </p>
+                  <p className="max-w-prose text-lg">
+                    <Prose text={review.summary} />
+                  </p>
+                  {review.flow && <FlowChart flow={review.flow} />}
+                </section>
+
+                {review.chapters.map((chapter, index) => (
+                  <section
+                    key={chapter.id}
+                    id={`chapter-${chapter.id}`}
+                    aria-labelledby={`title-${chapter.id}`}
+                    className="flex scroll-mt-8 flex-col gap-4 rounded-3xl border border-border bg-surface p-8"
+                  >
+                    <header className="flex items-center gap-3">
+                      <span className="text-2xl text-subtle-foreground tabular-nums">{index + 1}</span>
+                      <h2 id={`title-${chapter.id}`} className="text-2xl font-medium">
+                        {chapter.title}
+                      </h2>
+                      <span className="flex items-center gap-2 text-sm text-muted-foreground">
+                        <Swatch className={risks[chapter.risk].swatch} />
+                        {risks[chapter.risk].label}
+                      </span>
+                      <label data-slot="label" className="ml-auto text-sm text-muted-foreground">
+                        <Checkbox
+                          checked={read.includes(chapter.id)}
+                          onCheckedChange={(next) =>
+                            setRead(next === true ? [...read, chapter.id] : read.filter((id) => id !== chapter.id))
+                          }
+                        >
+                          <CheckboxIndicator />
+                        </Checkbox>
+                        Read
+                      </label>
+                    </header>
+                    <p className="max-w-prose text-muted-foreground">
+                      <Prose text={chapter.story} />
+                    </p>
+                    {chapter.flow && <FlowChart flow={chapter.flow} />}
+                    {chapter.check.length > 0 && (
+                      <ul className="flex max-w-prose flex-col gap-1 border-l-2 border-amber pl-4">
+                        {chapter.check.map((item) => (
+                          <li key={item}>
+                            <span className="text-sm text-amber">Check </span>
+                            <Prose text={item} />
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {chapter.blocks.map((block) => (
+                      <figure
+                        key={`${block.path}-${block.start}`}
+                        className="overflow-hidden rounded-2xl border border-border bg-background"
+                      >
+                        <figcaption className="flex items-center gap-3 border-b border-border px-4 py-2 text-sm">
+                          <span className="text-muted-foreground">{block.note}</span>
+                          <Button data-variant="quiet" className="ml-auto font-mono" onClick={() => jump(block.path)}>
+                            {name(block.path)}:{block.start}–{block.end}
+                          </Button>
+                        </figcaption>
+                        <Lines
+                          path={block.path}
+                          lines={(parsed[block.path] ?? []).filter((line) => {
+                            const at = block.side === "LEFT" ? line.before : line.at;
+                            return at !== undefined && at >= block.start && at <= block.end;
+                          })}
+                        />
+                      </figure>
+                    ))}
+                  </section>
+                ))}
+
+                <section
+                  id="mechanical"
+                  aria-labelledby="mechanical-title"
+                  className="flex scroll-mt-8 flex-col gap-4 rounded-3xl border border-border bg-surface p-8"
+                >
+                  <h2 id="mechanical-title" className="text-2xl font-medium">
+                    Not in the story
+                  </h2>
+                  <p className="max-w-prose text-muted-foreground">
+                    Changes the agent read and judged routine. Open a file to see them in full.
+                  </p>
+                  <ul className="flex flex-col gap-2">
+                    {review.mechanical.map((item) => (
+                      <li key={item.path + item.note} className="flex items-baseline gap-3">
+                        <Button data-variant="quiet" className="font-mono" onClick={() => jump(item.path)}>
+                          {name(item.path)}
+                        </Button>
+                        <span className="text-muted-foreground">{item.note}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              </>
+            ) : (
+              files.map((file) => (
+                <ChangedFile key={file.path} file={file}>
+                  {file.patch ? (
+                    <Lines path={file.path} lines={parsed[file.path]} />
+                  ) : (
+                    <p className="p-4 text-muted-foreground">
+                      No text changes to show: {file.status}, binary or too large.
+                    </p>
+                  )}
+                </ChangedFile>
+              ))
+            )}
+          </div>
+
+          <aside
+            id="your-review"
+            aria-label="Your review"
+            className="flex shrink-0 flex-col gap-5 rounded-3xl border border-border bg-surface p-6 @6xl:sticky @6xl:top-12 @6xl:w-96"
+          >
+            {review && (
+              <div className="flex flex-col gap-2">
+                <p className="text-xs font-medium tracking-widest text-subtle-foreground uppercase">Agent suggests</p>
+                <p className="flex items-center gap-2 text-xl font-medium">
+                  <Swatch square className={verdicts[review.verdict].swatch} />
+                  {verdicts[review.verdict].label}
+                </p>
+                <p className="text-sm text-muted-foreground">{review.reason}</p>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2">
+              <p className="text-xs font-medium tracking-widest text-subtle-foreground uppercase">
+                Comments, {kept.length} of {notes.length} to send
+              </p>
+              {notes.length === 0 && (
+                <p className="text-sm text-muted-foreground">None yet. Hover a line and press +.</p>
+              )}
+              <ul className="flex flex-col gap-1">
+                {notes.map((note) => (
+                  <li key={note.id} className="flex items-start gap-2">
+                    <Checkbox
+                      className="mt-2"
+                      aria-label={`Send the comment on ${name(note.path)} line ${note.line}`}
+                      checked={note.kept}
+                      onCheckedChange={(next) =>
+                        setNotes(
+                          notes.map((other) => (other.id === note.id ? { ...other, kept: next === true } : other)),
+                        )
+                      }
+                    >
+                      <CheckboxIndicator />
+                    </Checkbox>
+                    <Button data-variant="row" className="items-start" onClick={() => jump(`note-${note.id}`)}>
+                      <span className="flex min-w-0 flex-1 flex-col text-left">
+                        <span className="flex items-center gap-1.5 text-sm">
+                          <Swatch square className={note.severity ? severities[note.severity].swatch : "bg-iris"} />
+                          {note.severity ? severities[note.severity].label : "Yours"}
+                          <span className="truncate font-mono text-xs text-subtle-foreground">
+                            {name(note.path)}:{note.line}
+                          </span>
+                        </span>
+                        <span className="line-clamp-2 text-sm text-muted-foreground">{note.body}</span>
+                      </span>
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <MarkdownEditor label="Review summary" value={body} onChange={setBody} />
+            <RadioGroup aria-label="Verdict" value={verdict} onValueChange={(next) => setVerdict(next as string)}>
+              {Object.entries(verdicts).map(([value, item]) => (
+                <label data-slot="label" key={value}>
+                  <Radio value={value}>
+                    <RadioIndicator />
+                  </Radio>
+                  {item.label}
+                </label>
+              ))}
+            </RadioGroup>
+            {written !== commit && (
+              <p className="text-sm text-amber">
+                The pull request has new commits since these comments were written ({written} → {commit}). Their lines
+                may now hold other code. Check each one, or review again.
+              </p>
+            )}
+            <Button
+              data-variant="primary"
+              disabled={sending || (verdict !== "approve" && !body.trim() && kept.length === 0)}
+              onClick={() =>
+                send(async () => {
+                  const result = await submitReview(pull, {
+                    commit: sha,
+                    verdict,
+                    body,
+                    comments: kept.map(({ path, line, side, body }) => ({ path, line, side, body })),
+                  });
+                  setProblem("error" in result ? result.error : "");
+                  if (!("url" in result)) return;
+                  setSent({ at: new Date().toISOString(), url: result.url });
+                  // What went out is unchecked and the summary cleared, so a next review does not repeat it.
+                  setNotes(notes.map((note) => ({ ...note, kept: false })));
+                  setBody("");
+                })
+              }
+            >
+              {sending ? "Sending…" : sent ? "Submit another review" : "Submit review to GitHub"}
+            </Button>
+            {problem && (
+              <p role="alert" className="text-sm text-coral">
+                {problem}
+              </p>
+            )}
+            {sent ? (
+              <p className="text-sm text-positive">
+                Sent to GitHub {new Date(sent.at).toLocaleString()}.{" "}
+                <a href={sent.url} target="_blank" rel="noreferrer" className="underline">
+                  Open it
+                </a>
+              </p>
+            ) : (
+              <p className="text-xs text-subtle-foreground">
+                Sends the verdict, the summary and the {kept.length} checked comments. Nothing goes out before you
+                press.
+              </p>
+            )}
+          </aside>
+        </div>
+      </div>
+    </Notes>
+  );
+}
+
+export { Workspace };

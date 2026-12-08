@@ -19,7 +19,7 @@ function OwnerAvatar({ owner }: { owner: Owner }) {
 
 function OrgSwitcher({ owners }: { owners: Owner[] }) {
   const options = [ALL, ...owners];
-  const [login, setLogin] = useParam("org", ALL.login);
+  const [login, setLogin] = useParam("org", ALL.login, "/");
   const current = options.find((owner) => owner.login === login) ?? ALL;
 
   return (

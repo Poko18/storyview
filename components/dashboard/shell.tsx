@@ -2,9 +2,12 @@
 
 import { Button } from "@ui-sdk/react/button";
 import { createResizableController, Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
-import { PanelLeftIcon, ScanEyeIcon } from "lucide-react";
+import { PanelLeftIcon } from "lucide-react";
+import { Logo } from "./logo";
 import { useShortcut } from "@ui-sdk/react/shortcuts";
-import { useState } from "react";
+import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
+import { useState, useTransition } from "react";
+import { Listing, Navigation } from "./use-param";
 
 const SIDEBAR = "sidebar";
 
@@ -15,45 +18,60 @@ function Shell({ sidebar, children }: { sidebar: React.ReactNode; children: Reac
   };
   useShortcut("mod+b", toggle, { description: "Toggle sidebar" });
 
+  const [loading, navigate] = useTransition();
+  const [pending, start] = useTransition();
+
   return (
-    <Resizable controller={panels} autoSaveId="shell">
-      <ResizablePanel
-        id={SIDEBAR}
-        defaultSize="288px"
-        minSize="240px"
-        maxSize="420px"
-        collapsible
-        collapsedSize="72px"
-        className="group/sidebar bg-sidebar"
-      >
-        <aside className="flex h-full flex-col gap-4 p-3">
-          <div className="flex items-center gap-2.5 pt-2 pl-2 group-data-collapsed/sidebar:justify-center group-data-collapsed/sidebar:pl-0">
-            <ScanEyeIcon aria-hidden="true" className="size-6 group-data-collapsed/sidebar:hidden" />
-            <span className="text-2xl font-medium tracking-tight group-data-collapsed/sidebar:hidden">proactive</span>
-            <Button
-              data-variant="ghost"
-              aria-label="Toggle sidebar"
-              className="group/toggle ml-auto group-data-collapsed/sidebar:ml-0 group-data-collapsed/sidebar:text-foreground"
-              onClick={toggle}
-            >
-              <ScanEyeIcon
-                aria-hidden="true"
-                className="hidden size-6 group-data-collapsed/sidebar:block group-data-collapsed/sidebar:group-hover/toggle:hidden group-data-collapsed/sidebar:group-focus-visible/toggle:hidden"
-              />
-              <PanelLeftIcon
-                aria-hidden="true"
-                className="size-4.5 group-data-collapsed/sidebar:hidden group-data-collapsed/sidebar:group-hover/toggle:block group-data-collapsed/sidebar:group-focus-visible/toggle:block"
-              />
-            </Button>
-          </div>
-          {sidebar}
-        </aside>
-      </ResizablePanel>
-      <ResizableHandle aria-label="Resize sidebar" />
-      <ResizablePanel>
-        <main className="flex h-full flex-col gap-8 overflow-y-auto px-10 py-8">{children}</main>
-      </ResizablePanel>
-    </Resizable>
+    <Navigation value={navigate}>
+      <Listing value={{ pending, start }}>
+        <Resizable controller={panels} autoSaveId="shell">
+          <ResizablePanel
+            id={SIDEBAR}
+            defaultSize="240px"
+            minSize="240px"
+            maxSize="420px"
+            collapsible
+            collapsedSize="72px"
+            className="group/sidebar bg-sidebar"
+          >
+            <aside className="flex h-full flex-col gap-4 p-3">
+              <div className="flex items-center gap-2.5 pt-2 pl-2 group-data-collapsed/sidebar:justify-center group-data-collapsed/sidebar:pl-0">
+                <Logo className="size-6 group-data-collapsed/sidebar:hidden" />
+                <span className="text-2xl font-medium tracking-tight group-data-collapsed/sidebar:hidden">
+                  storyview
+                </span>
+                <Button
+                  data-variant="ghost"
+                  aria-label="Toggle sidebar"
+                  className="group/toggle ml-auto group-data-collapsed/sidebar:ml-0 group-data-collapsed/sidebar:text-foreground"
+                  onClick={toggle}
+                >
+                  <Logo className="hidden size-6 group-data-collapsed/sidebar:block group-data-collapsed/sidebar:group-hover/toggle:hidden group-data-collapsed/sidebar:group-focus-visible/toggle:hidden" />
+                  <PanelLeftIcon
+                    aria-hidden="true"
+                    className="size-4.5 group-data-collapsed/sidebar:hidden group-data-collapsed/sidebar:group-hover/toggle:block group-data-collapsed/sidebar:group-focus-visible/toggle:block"
+                  />
+                </Button>
+              </div>
+              {sidebar}
+            </aside>
+          </ResizablePanel>
+          <ResizableHandle aria-label="Resize sidebar" />
+          <ResizablePanel className="relative">
+            {loading && (
+              <Progress aria-label="Loading pull requests" className="absolute inset-x-0 top-0 z-10">
+                <ProgressTrack>
+                  <ProgressIndicator />
+                </ProgressTrack>
+              </Progress>
+            )}
+            <main aria-busy={loading} className="group/main flex h-full flex-col gap-8 overflow-y-auto px-10 py-8">
+              {children}
+            </main>
+          </ResizablePanel>
+        </Resizable>
+      </Listing>
+    </Navigation>
   );
 }
 

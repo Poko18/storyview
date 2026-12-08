@@ -12,7 +12,7 @@ function areaPath(trend: number[]) {
 
 function StatCards({ stats }: { stats: Stat[] }) {
   return (
-    <dl className="grid grid-cols-3 divide-x divide-border overflow-hidden rounded-3xl border border-border bg-surface">
+    <dl className="grid grid-cols-4 divide-x divide-border overflow-hidden rounded-3xl border border-border bg-surface">
       {stats.map((stat) => (
         <div key={stat.label} className="relative flex flex-col gap-3 p-6">
           {stat.trend && (

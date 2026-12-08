@@ -53,6 +53,12 @@ const sections: { title: string; items: NavItem[] }[] = [
   },
 ];
 
-const ranges = ["3", "6", "12"];
+// Outcomes of a pull request, in the order lib/github.ts counts them. The heatmap shows one at a time.
+const outcomes = [
+  { label: "Merged", swatch: "bg-iris", fill: "fill-iris" },
+  { label: "Open", swatch: "bg-mint", fill: "fill-mint" },
+  { label: "Draft", swatch: "bg-sun", fill: "fill-sun" },
+  { label: "Closed", swatch: "bg-ink-400", fill: "fill-ink-400" },
+];
 
-export { checks, ranges, sections, verdicts };
+export { checks, outcomes, sections, verdicts };

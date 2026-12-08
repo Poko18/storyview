@@ -1,0 +1,110 @@
+"use server";
+
+import { updateTag } from "next/cache";
+import { outgoing } from "@/lib/review-check";
+import { markSent, saveDraft, type Draft } from "@/lib/review";
+import type { Target } from "@/lib/agents";
+import { cleanup, start, status, stop } from "@/lib/agent";
+import { TAG, amend, explain, pull, pullTag, submit, token } from "@/lib/github";
+
+// Actions can be called with any arguments, so the pull request is checked again here.
+function checked({ owner, repository, number }: Target) {
+  // These actions use the token of whoever runs the server and start programs on it. With sign-in
+  // through a GitHub App the visitor is someone else, so none of them may run.
+  if (process.env.AUTH_GITHUB_ID) throw new Error("This needs an app you run yourself, without GitHub App sign-in.");
+  // A name made of dots only is a folder, not a repository, and these values also name the worktree.
+  const name = /^(?!\.+$)[\w.-]+$/;
+  if (!name.test(owner) || !name.test(repository) || !Number.isInteger(number) || number < 1) {
+    throw new Error("Not a pull request.");
+  }
+  const personal = token();
+  if (!personal) throw new Error("Run `gh auth login`, or set GITHUB_TOKEN.");
+  return { personal, target: { owner, repository, number } };
+}
+
+const failed = async (error: unknown) => ({ error: (await explain(error)).message });
+
+async function refresh() {
+  updateTag(TAG);
+}
+
+async function startReview(pr: Target, choice: { agent: string; model: string; effort: string }) {
+  try {
+    const { personal, target } = checked(pr);
+    const data = await pull(personal, target.owner, target.repository, target.number);
+    if (!data) throw new Error("Pull request not found.");
+    await start({ ...target, ...data }, choice);
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+async function reviewStatus(pr: Target) {
+  return status(checked(pr).target);
+}
+
+async function stopReview(pr: Target) {
+  stop(checked(pr).target);
+}
+
+async function changePull(pr: Target, kind: "reviewer" | "label" | "assignee", value: string, on: boolean) {
+  try {
+    const { personal, target } = checked(pr);
+    if (!["reviewer", "label", "assignee"].includes(kind) || !value || value.length > 100)
+      throw new Error("Bad value.");
+    if (kind !== "label" && !/^[\w-]+$/.test(value)) throw new Error("Not a GitHub login.");
+    await amend(personal, target, kind, value, on);
+    updateTag(pullTag(target.owner, target.repository, target.number));
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+// Sends your review to GitHub: the verdict, the summary and the comments you kept. This is the only
+// place the app writes a review, and it runs only when you press Submit.
+async function submitReview(
+  pr: Target,
+  review: { commit: string; verdict: string; body: string; comments: unknown[] },
+) {
+  try {
+    const { personal, target } = checked(pr);
+    // The commit the page showed: the line numbers of the comments are those of its diff.
+    if (!/^[0-9a-f]{40}$/.test(String(review.commit))) throw new Error("Not a commit.");
+    const url = await submit(personal, target, { commit: review.commit, ...outgoing(review) });
+    markSent(target, url);
+    updateTag(pullTag(target.owner, target.repository, target.number));
+    return { url };
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+async function keepDraft(pr: Target, of: string | null, draft: Draft) {
+  const { target } = checked(pr);
+  if (JSON.stringify(draft).length > 500_000) throw new Error("Too large.");
+  saveDraft(target, of, {
+    head: String(draft.head ?? "").slice(0, 40),
+    verdict: String(draft.verdict),
+    body: String(draft.body),
+    notes: draft.notes.map((note) => ({
+      id: String(note.id),
+      path: String(note.path),
+      line: Number(note.line),
+      side: note.side === "LEFT" ? "LEFT" : "RIGHT",
+      body: String(note.body),
+      severity: note.severity,
+      by: note.by === "you" ? "you" : "agent",
+      kept: Boolean(note.kept),
+    })),
+  });
+}
+
+async function deleteWorktree(pr: Target) {
+  try {
+    await cleanup(checked(pr).target);
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+export { changePull, deleteWorktree, keepDraft, refresh, reviewStatus, startReview, stopReview, submitReview };
