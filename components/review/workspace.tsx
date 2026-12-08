@@ -53,8 +53,6 @@ function Workspace({
 }) {
   const [sending, send] = useTransition();
   const [sent, setSent] = useState(sent0);
-  // The commit your comments were written at. The agent's are from the commit it reviewed.
-  const written = kept0?.head ?? review?.head ?? commit;
   const [problem, setProblem] = useState("");
   const [running, setRunning] = useState(started);
   const [mode, setMode] = useState(review ? "Story" : "Files");
@@ -64,19 +62,26 @@ function Workspace({
   const [draft, setDraft] = useState<Spot | null>(null);
   const [notes, setNotes] = useState<Note[]>(
     () =>
-      kept0?.notes ?? review?.comments.map((comment) => ({ side: "RIGHT", ...comment, by: "agent", kept: true })) ?? [],
+      kept0?.notes ??
+      review?.comments.map((comment) => ({ side: "RIGHT", ...comment, by: "agent", kept: true, head: review.head })) ??
+      [],
   );
   const [verdict, setVerdict] = useState<string>(kept0?.verdict ?? review?.verdict ?? "comment");
   const [body, setBody] = useState(kept0?.body ?? review?.body ?? "");
-  const first = useRef(true);
+  // What the database holds, so only a real change is saved: opening the page is not one.
+  const stored = useRef(JSON.stringify({ verdict, body, notes }));
   // Leaving the page inside that moment must not lose the last edit.
   const unsaved = useRef<(() => void) | null>(null);
   useEffect(() => () => unsaved.current?.(), []);
   useEffect(() => {
-    if (first.current) return void (first.current = false);
+    const now = JSON.stringify({ verdict, body, notes });
+    if (now === stored.current) return;
     const save = () => {
       unsaved.current = null;
-      void keepDraft(pull, review?.createdAt ?? null, { head: written, verdict, body, notes });
+      stored.current = now;
+      keepDraft(pull, review?.createdAt ?? null, { verdict, body, notes }).catch(() =>
+        setProblem("Your last edits could not be saved. Keep this page open and try again."),
+      );
     };
     unsaved.current = save;
     const timer = setTimeout(save, 800);
@@ -87,6 +92,7 @@ function Workspace({
 
   const parsed = Object.fromEntries(files.map((file) => [file.path, file.patch ? parse(file.patch) : []]));
   const kept = notes.filter((note) => note.kept);
+  const stale = kept.filter((note) => note.head && note.head !== commit).length;
   // Go to a comment, chapter or file. One the story does not show is in the full diff.
   const jump = (id: string) => {
     const target = document.getElementById(id);
@@ -102,7 +108,7 @@ function Workspace({
         draft,
         setDraft,
         add: (spot, text) => {
-          setNotes([...notes, { ...spot, id: crypto.randomUUID(), body: text, by: "you", kept: true }]);
+          setNotes([...notes, { ...spot, id: crypto.randomUUID(), body: text, by: "you", kept: true, head: commit }]);
           setDraft(null);
         },
         change: (id, patch) => setNotes(notes.map((note) => (note.id === id ? { ...note, ...patch } : note))),
@@ -381,10 +387,10 @@ function Workspace({
                 </label>
               ))}
             </RadioGroup>
-            {written !== commit && (
+            {stale > 0 && (
               <p className="text-sm text-amber">
-                The pull request has new commits since these comments were written ({written} → {commit}). Their lines
-                may now hold other code. Check each one, or review again.
+                {stale} of the comments to send {stale === 1 ? "was" : "were"} written before the newest commit (
+                {commit}). Their lines may now hold other code. Check each one, or review again.
               </p>
             )}
             <Button

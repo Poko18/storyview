@@ -40,18 +40,6 @@ const commands: Record<string, (model: string, effort: string, inside: boolean, 
     "--settings",
     settings,
   ],
-  // ponytail: not run yet on a real review. Check the flags against `codex exec --help` when first used.
-  Codex: (model, effort) => [
-    "codex",
-    "exec",
-    "--skip-git-repo-check",
-    "--sandbox",
-    "read-only",
-    "-c",
-    `model_reasoning_effort=${effort === "max" ? "high" : effort}`,
-    ...(model ? ["-m", model] : []),
-    "-",
-  ],
 };
 
 // The agent runs with your environment, as `claude` does in your terminal, minus what belongs to this app.
@@ -63,7 +51,9 @@ const bare = () =>
 // No hooks (they restyle the answer). From your own Claude settings only how to sign in is taken over.
 async function settings() {
   const file = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), ".claude"), "settings.json");
-  const { env, apiKeyHelper } = await readFile(file, "utf8").then(JSON.parse, () => ({}));
+  const { env, apiKeyHelper } = await readFile(file, "utf8")
+    .then((text) => JSON.parse(text) ?? {})
+    .catch(() => ({}));
   return JSON.stringify({ env, apiKeyHelper, disableAllHooks: true });
 }
 
@@ -221,7 +211,7 @@ async function work(pull: Pull, choice: Choice, note: (step: Step) => Promise<vo
     child.on("error", (error) => reject(new Error(`Could not start ${command}: ${error.message}`)));
     child.on("close", (code, signal) =>
       code === 0
-        ? resolve(command === "claude" ? final : all)
+        ? resolve(final)
         : reject(new Error(signal ? "Stopped." : `${command} stopped: ${(problem || all).trim().slice(-400)}`)),
     );
     child.stdin.end(prompt);

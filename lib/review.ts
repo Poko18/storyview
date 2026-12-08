@@ -48,8 +48,6 @@ type Sent = { at: string; url: string };
 
 // Your edits on top of the agent's review. Kept so a reload or a closed tab loses nothing.
 type Draft = {
-  // The commit the edits were made at: their line numbers are those of its diff.
-  head?: string;
   verdict: string;
   body: string;
   notes: {
@@ -61,6 +59,8 @@ type Draft = {
     severity?: Severity;
     by: "agent" | "you";
     kept: boolean;
+    // The commit the comment was written at: its line number is that of this commit's diff.
+    head?: string;
   }[];
 };
 
@@ -71,23 +71,33 @@ const savedSent = (pull: Target) => parsed<Sent>(read(pull, "sent"));
 
 const own = (draft: Draft | null) => draft?.notes.filter((note) => note.by === "you") ?? [];
 
-// The draft a review starts from when you already have comments of your own: the agent's, then yours.
-const joined = (review: Review, mine: Draft["notes"], head = review.head): Draft => ({
-  head,
-  verdict: review.verdict,
-  body: review.body,
+// The draft a review starts from when you already have edits of your own: the agent's comments, then yours.
+const joined = (review: Review, mine: Draft["notes"], typed: Partial<Draft> = {}): Draft => ({
+  verdict: typed.verdict ?? review.verdict,
+  body: typed.body ?? review.body,
   notes: [
-    ...review.comments.map((comment) => ({ side: "RIGHT" as const, ...comment, by: "agent" as const, kept: true })),
+    ...review.comments.map((comment) => ({
+      side: "RIGHT" as const,
+      ...comment,
+      by: "agent" as const,
+      kept: true,
+      head: review.head,
+    })),
     ...mine,
   ],
 });
 
 // A new review starts from a clean sheet: edits made on the old one do not fit it, and it is not sent yet.
-// Except the comments you wrote yourself: those stay, with the commit they were written at.
+// Except what you wrote yourself: your comments stay, and so do a summary and a verdict you changed.
 function saveReview(pull: Target, review: Review) {
-  const old = savedDraft(pull);
+  const [before, old] = [savedReview(pull), savedDraft(pull)];
+  const typed = {
+    body: old && old.body !== (before?.body ?? "") ? old.body : undefined,
+    verdict: old && old.verdict !== (before?.verdict ?? "comment") ? old.verdict : undefined,
+  };
+  const yours = own(old).length || typed.body !== undefined || typed.verdict !== undefined;
   write(pull, "review", JSON.stringify(review));
-  write(pull, "draft", own(old).length ? JSON.stringify(joined(review, own(old), old?.head)) : null);
+  write(pull, "draft", yours ? JSON.stringify(joined(review, own(old), typed)) : null);
   write(pull, "sent", null);
 }
 
@@ -99,8 +109,7 @@ function saveDraft(pull: Target, of: string | null, draft: Draft) {
   if (!review) return;
   const now = savedDraft(pull) ?? joined(review, []);
   const late = own(draft).filter((note) => !now.notes.some((other) => other.id === note.id));
-  if (late.length)
-    write(pull, "draft", JSON.stringify({ ...now, head: draft.head ?? now.head, notes: [...now.notes, ...late] }));
+  if (late.length) write(pull, "draft", JSON.stringify({ ...now, notes: [...now.notes, ...late] }));
 }
 
 function markSent(pull: Target, url: string) {

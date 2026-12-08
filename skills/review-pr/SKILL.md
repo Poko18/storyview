@@ -78,7 +78,7 @@ leave. You never post to GitHub. The human edits your suggestions in the app and
 
 ```ts
 type Review = {
-  agent: string; // "Claude Code" or "Codex"
+  agent: string; // "Claude Code"
   model: string;
   effort: string;
   createdAt: string; // ISO time

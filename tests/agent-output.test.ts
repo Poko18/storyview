@@ -162,3 +162,9 @@ test("a code block is kept only where the diff has lines to show", () => {
   );
   assert.deepEqual(review.chapters[0].blocks, [{ path: "app/job.py", start: 1, end: 2, side: "RIGHT", note: "x" }]);
 });
+
+test("a code fence inside the review's own text is not taken for the wrapper", () => {
+  const review = { summary: "x", body: "Use ```{ retries: 3 }``` here" };
+  assert.deepEqual(answer(JSON.stringify(review)), review);
+  assert.deepEqual(answer("Here:\n" + JSON.stringify(review)), review);
+});

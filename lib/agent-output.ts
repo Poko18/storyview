@@ -25,13 +25,15 @@ function told(event: Event, place: string | null): Step[] {
 
 // The review object in the agent's last message. Agents sometimes wrap it in a code fence or a sentence.
 function answer(text: string): Partial<Review> {
-  const fenced = text.match(/```(?:json)?\s*(\{[\s\S]*\})\s*```/);
-  const body = fenced ? fenced[1] : text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
-  try {
-    const value: unknown = JSON.parse(body);
-    if (value && typeof value === "object" && !Array.isArray(value)) return value;
-  } catch {
-    // Falls through to the error below.
+  // The widest reading first: a fence inside one of the review's own strings must not be taken for the wrapper.
+  const fenced = text.match(/```(?:json)?\s*(\{[\s\S]*\})\s*```/)?.[1];
+  for (const body of [text, text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1), fenced ?? ""]) {
+    try {
+      const value: unknown = JSON.parse(body);
+      if (value && typeof value === "object" && !Array.isArray(value)) return value;
+    } catch {
+      // The next reading, or the error below.
+    }
   }
   throw new Error("The agent did not return a review the app can read. Run it again, or pick a stronger model.");
 }

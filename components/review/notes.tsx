@@ -20,6 +20,7 @@ type Note = {
   severity?: Severity;
   by: "agent" | "you";
   kept: boolean;
+  head?: string;
 };
 type Spot = Pick<Note, "path" | "line" | "side">;
 

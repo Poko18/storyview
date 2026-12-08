@@ -8,7 +8,7 @@ import { cleanup, start, status, stop } from "@/lib/agent";
 import { TAG, amend, explain, pull, pullTag, submit, token } from "@/lib/github";
 
 // Actions can be called with any arguments, so the pull request is checked again here.
-function checked({ owner, repository, number }: Target) {
+function named({ owner, repository, number }: Target) {
   // These actions use the token of whoever runs the server and start programs on it. With sign-in
   // through a GitHub App the visitor is someone else, so none of them may run.
   if (process.env.AUTH_GITHUB_ID) throw new Error("This needs an app you run yourself, without GitHub App sign-in.");
@@ -17,9 +17,14 @@ function checked({ owner, repository, number }: Target) {
   if (!name.test(owner) || !name.test(repository) || !Number.isInteger(number) || number < 1) {
     throw new Error("Not a pull request.");
   }
+  return { owner, repository, number };
+}
+
+function checked(pr: Target) {
+  const target = named(pr);
   const personal = token();
   if (!personal) throw new Error("Run `gh auth login`, or set GITHUB_TOKEN.");
-  return { personal, target: { owner, repository, number } };
+  return { personal, target };
 }
 
 const failed = async (error: unknown) => ({ error: (await explain(error)).message });
@@ -80,10 +85,10 @@ async function submitReview(
 }
 
 async function keepDraft(pr: Target, of: string | null, draft: Draft) {
-  const { target } = checked(pr);
+  // A draft stays on this machine, so it needs no GitHub token.
+  const target = named(pr);
   if (JSON.stringify(draft).length > 500_000) throw new Error("Too large.");
   saveDraft(target, of, {
-    head: String(draft.head ?? "").slice(0, 40),
     verdict: String(draft.verdict),
     body: String(draft.body),
     notes: draft.notes.map((note) => ({
@@ -95,6 +100,7 @@ async function keepDraft(pr: Target, of: string | null, draft: Draft) {
       severity: note.severity,
       by: note.by === "you" ? "you" : "agent",
       kept: Boolean(note.kept),
+      head: note.head ? String(note.head).slice(0, 40) : undefined,
     })),
   });
 }
