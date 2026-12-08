@@ -18,9 +18,9 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@ui-sdk/react/dialog";
-import { GitPullRequestIcon, SearchIcon } from "lucide-react";
+import { SearchIcon } from "lucide-react";
 import { useState } from "react";
-import { reviews, sections } from "./data";
+import { sections } from "./data";
 
 function CommandPalette() {
   const [open, setOpen] = useState(false);
@@ -38,7 +38,7 @@ function CommandPalette() {
         <Command onAction={() => setOpen(false)}>
           <div>
             <SearchIcon aria-hidden="true" />
-            <CommandInput aria-label="Search" placeholder="Search pages and reviews…" />
+            <CommandInput aria-label="Search" placeholder="Search pages…" />
           </div>
           <CommandEmpty>No results.</CommandEmpty>
           <CommandList>
@@ -55,18 +55,6 @@ function CommandPalette() {
                 ))}
               </CommandGroup>
             ))}
-            <CommandGroup>
-              <CommandGroupLabel>Reviews</CommandGroupLabel>
-              {reviews.map((review) => (
-                <CommandItem key={review.id} value={review.id}>
-                  <CommandItemIcon>
-                    <GitPullRequestIcon />
-                  </CommandItemIcon>
-                  {review.repository} #{review.id}
-                  <span className="text-subtle-foreground">{review.author}</span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
           </CommandList>
         </Command>
       </DialogContent>

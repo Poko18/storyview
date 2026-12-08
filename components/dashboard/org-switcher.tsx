@@ -3,33 +3,29 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@ui-sdk/react/avatar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { ChevronsUpDownIcon } from "lucide-react";
-import { useState } from "react";
-import type { Org } from "@/auth";
+import type { Owner } from "@/lib/github";
+import { useParam } from "./use-param";
 
-const ALL: Org = { login: "All organizations", avatar: "" };
+const ALL: Owner = { login: "All organizations", avatar: "" };
 
-function OrgAvatar({ org }: { org: Org }) {
+function OwnerAvatar({ owner }: { owner: Owner }) {
   return (
     <Avatar className="rounded-lg">
-      {org.avatar && <AvatarImage src={org.avatar} alt="" />}
-      <AvatarFallback>{org.login[0].toUpperCase()}</AvatarFallback>
+      {owner.avatar && <AvatarImage src={owner.avatar} alt="" />}
+      <AvatarFallback>{owner.login[0].toUpperCase()}</AvatarFallback>
     </Avatar>
   );
 }
 
-function OrgSwitcher({ orgs }: { orgs: Org[] }) {
-  const options = [ALL, ...orgs];
-  const [login, setLogin] = useState(ALL.login);
-  const current = options.find((org) => org.login === login) ?? ALL;
+function OrgSwitcher({ owners }: { owners: Owner[] }) {
+  const options = [ALL, ...owners];
+  const [login, setLogin] = useParam("org", ALL.login);
+  const current = options.find((owner) => owner.login === login) ?? ALL;
 
   return (
-    <Select
-      value={login}
-      onValueChange={(value) => setLogin(value ?? ALL.login)}
-      items={options.map((org) => org.login)}
-    >
+    <Select value={current.login} onValueChange={setLogin} items={options.map((owner) => owner.login)}>
       <SelectTrigger aria-label="Organization">
-        <OrgAvatar org={current} />
+        <OwnerAvatar owner={current} />
         <span className="flex-1 truncate font-medium group-data-collapsed/sidebar:hidden">
           <SelectValue />
         </span>
@@ -39,10 +35,10 @@ function OrgSwitcher({ orgs }: { orgs: Org[] }) {
         />
       </SelectTrigger>
       <SelectContent>
-        {options.map((org) => (
-          <SelectItem key={org.login} value={org.login}>
-            <OrgAvatar org={org} />
-            {org.login}
+        {options.map((owner) => (
+          <SelectItem key={owner.login} value={owner.login}>
+            <OwnerAvatar owner={owner} />
+            {owner.login}
           </SelectItem>
         ))}
       </SelectContent>

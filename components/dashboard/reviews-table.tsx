@@ -1,34 +1,26 @@
 "use client";
 
-import { Avatar, AvatarFallback } from "@ui-sdk/react/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@ui-sdk/react/avatar";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxGroup, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Input, InputGroup } from "@ui-sdk/react/input";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { ArrowUpDownIcon, Columns3Icon, PlusIcon, SearchIcon, SlidersHorizontalIcon, Table2Icon } from "lucide-react";
 import { useState } from "react";
-import { repositories, reviews, severities, verdicts, type Review } from "./data";
-import { Swatch } from "./findings-card";
+import type { PullRequest } from "@/lib/github";
+import { checks, verdicts } from "./data";
+import { Swatch } from "./swatch";
 
-const columns = ["Repository", "Severity", "Verdict", "Findings", "Updated"];
+const columns = ["Pull request", "Verdict", "Checks", "Open threads", "Updated"];
 
-const byRepository = reviews.toSorted((a, b) => a.repository.localeCompare(b.repository));
-
-function initials(name: string) {
-  return name
-    .split(" ")
-    .map((part) => part[0])
-    .join("");
-}
-
-function ReviewRows({ rows }: { rows: Review[] }) {
+function ReviewRows({ rows }: { rows: PullRequest[] }) {
   return (
-    <CheckboxGroup aria-label="Selected reviews" allValues={rows.map((row) => row.id)}>
+    <CheckboxGroup aria-label="Selected pull requests" allValues={rows.map((row) => row.id)}>
       <table className="w-full text-left text-base">
         <thead>
           <tr className="border-y border-border text-muted-foreground">
             <th className="w-14 pl-8">
-              <Checkbox parent aria-label="Select all reviews">
+              <Checkbox parent aria-label="Select all pull requests">
                 <CheckboxIndicator />
               </Checkbox>
             </th>
@@ -41,7 +33,7 @@ function ReviewRows({ rows }: { rows: Review[] }) {
               </span>
             </th>
             {columns.map((column) => (
-              <th key={column} className="border-l border-border px-6 font-normal">
+              <th key={column} className="border-l border-border px-6 font-normal whitespace-nowrap">
                 {column}
               </th>
             ))}
@@ -51,62 +43,68 @@ function ReviewRows({ rows }: { rows: Review[] }) {
           {rows.map((row) => (
             <tr key={row.id} className="hover:bg-ink-800">
               <td className="h-16 pl-8">
-                <Checkbox value={row.id} aria-label={`Select review ${row.id} by ${row.author}`}>
+                <Checkbox value={row.id} aria-label={`Select ${row.repository} #${row.number}`}>
                   <CheckboxIndicator />
                 </Checkbox>
               </td>
               <td className="px-6">
-                <span className="flex items-center gap-3">
-                  <Avatar className={`size-7 text-ink-950 ${row.avatar}`}>
-                    <AvatarFallback>{initials(row.author)}</AvatarFallback>
+                <span className="flex items-center gap-3 whitespace-nowrap">
+                  <Avatar className="size-7">
+                    {row.author.avatar && <AvatarImage src={row.author.avatar} alt="" />}
+                    <AvatarFallback>{row.author.login[0].toUpperCase()}</AvatarFallback>
                   </Avatar>
-                  {row.author}
+                  {row.author.login}
+                </span>
+              </td>
+              <td className="w-full max-w-0 px-6">
+                <a href={row.url} target="_blank" rel="noreferrer" className="block truncate hover:underline">
+                  {row.title}
+                </a>
+                <span className="block truncate text-sm text-subtle-foreground">
+                  {row.repository} #{row.number}
                 </span>
               </td>
               <td className="px-6">
-                <span className="flex items-center gap-3">
-                  <Avatar className={`size-7 text-ink-950 ${repositories[row.repository]}`}>
-                    <AvatarFallback>{row.repository[0].toUpperCase()}</AvatarFallback>
-                  </Avatar>
-                  {row.repository}
-                  <span className="text-subtle-foreground">#{row.id}</span>
-                </span>
-              </td>
-              <td className="px-6">
-                <span className="flex items-center gap-2.5">
-                  <Swatch square className={severities[row.severity].swatch} />
-                  {severities[row.severity].label}
-                </span>
-              </td>
-              <td className="px-6">
-                <span className="flex items-center gap-2.5">
-                  <Swatch className={verdicts[row.verdict].swatch} />
+                <span className="flex items-center gap-2.5 whitespace-nowrap">
+                  <Swatch square className={verdicts[row.verdict].swatch} />
                   {verdicts[row.verdict].label}
                 </span>
               </td>
-              <td className="px-6 tabular-nums">{row.findings}</td>
-              <td className="px-6 text-muted-foreground">{row.updated}</td>
+              <td className="px-6">
+                <span className="flex items-center gap-2.5 whitespace-nowrap">
+                  <Swatch className={checks[row.checks].swatch} />
+                  {checks[row.checks].label}
+                </span>
+              </td>
+              <td className="px-6 tabular-nums">
+                {row.unresolved}
+                <span className="text-subtle-foreground"> / {row.threads}</span>
+              </td>
+              <td className="px-6 whitespace-nowrap text-muted-foreground">{row.updated}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      {rows.length === 0 && <p className="p-8 text-center text-muted-foreground">No reviews match.</p>}
+      {rows.length === 0 && <p className="p-8 text-center text-muted-foreground">No pull requests match.</p>}
     </CheckboxGroup>
   );
 }
 
-function ReviewsTable() {
+function ReviewsTable({ pulls }: { pulls: PullRequest[] }) {
   const [query, setQuery] = useState("");
-  const matches = (row: Review) =>
-    `${row.author} ${row.repository} ${row.id}`.toLowerCase().includes(query.trim().toLowerCase());
+  const matches = (row: PullRequest) =>
+    `${row.author.login} ${row.repository} ${row.number} ${row.title}`
+      .toLowerCase()
+      .includes(query.trim().toLowerCase());
+  const byRepository = pulls.toSorted((a, b) => a.repository.localeCompare(b.repository));
 
   return (
     <Tabs defaultValue="all" className="overflow-hidden rounded-3xl border border-border bg-surface">
       <div className="flex items-center gap-6 border-b border-border px-8 pt-3">
-        <TabsList aria-label="Review views" className="border-b-0">
+        <TabsList aria-label="Pull request views" className="border-b-0">
           <TabsTab value="all">
             <Table2Icon aria-hidden="true" className="size-4.5" />
-            All reviews
+            Recent pull requests
           </TabsTab>
           <TabsTab value="repository">
             <Columns3Icon aria-hidden="true" className="size-4.5" />
@@ -123,8 +121,8 @@ function ReviewsTable() {
           <SearchIcon aria-hidden="true" className="size-4" />
           <Input
             type="search"
-            aria-label="Search reviews"
-            placeholder="Search by author, repository…"
+            aria-label="Search pull requests"
+            placeholder="Search by author, repository, title…"
             value={query}
             onValueChange={setQuery}
           />
@@ -139,10 +137,10 @@ function ReviewsTable() {
         </Button>
       </div>
 
-      <TabsPanel value="all">
-        <ReviewRows rows={reviews.filter(matches)} />
+      <TabsPanel value="all" className="overflow-x-auto">
+        <ReviewRows rows={pulls.filter(matches)} />
       </TabsPanel>
-      <TabsPanel value="repository">
+      <TabsPanel value="repository" className="overflow-x-auto">
         <ReviewRows rows={byRepository.filter(matches)} />
       </TabsPanel>
     </Tabs>

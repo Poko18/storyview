@@ -1,36 +1,35 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Proactive Reviewer
 
-## Getting Started
+A dashboard for code review activity across your GitHub repositories: recent pull requests, review verdicts, CI status and open review threads.
 
-First, run the development server:
+## Run it yourself
+
+You need Node.js 22 and a GitHub token. With the [GitHub CLI](https://cli.github.com) signed in:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+GITHUB_TOKEN=$(gh auth token) npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://127.0.0.1:3000. The dashboard shows every organization and repository the token can read.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+A personal access token works too. It needs read access to your repositories and, to list organizations, `read:org`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### What to know
 
-## Learn More
+- **There is no sign-in in this mode.** Anyone who can reach the page sees what the token sees, so the server listens on `127.0.0.1` only. Put it behind your own authentication before you expose it.
+- Nothing is stored. Every number is read live from GitHub and cached for a few minutes.
+- Organizations that restrict tokens or the GitHub CLI do not appear.
 
-To learn more about Next.js, take a look at the following resources:
+## Multi-user hosting
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Leave `GITHUB_TOKEN` empty and people sign in through a GitHub App instead. Sign-in works. Loading pull requests in this mode is not built yet. See `.env.example` for the variables.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Development
 
-## Deploy on Vercel
+```bash
+npm run lint   # ESLint and @shadcn/lint, which rejects colors and values outside the theme
+npm run build
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The brand palette and the ui-sdk theme live in `app/globals.css`. `AGENTS.md` has the rules for working in this codebase.

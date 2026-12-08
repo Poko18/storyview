@@ -9,105 +9,28 @@ import {
   WorkflowIcon,
   type LucideIcon,
 } from "lucide-react";
+import type { Checks, Verdict } from "@/lib/github";
 
-type Severity = "critical" | "high" | "medium" | "low";
-type Verdict = "approved" | "changes" | "reviewing";
+type Badge = { label: string; swatch: string };
 
-type Review = {
-  id: string;
-  author: string;
-  avatar: string;
-  repository: string;
-  severity: Severity;
-  verdict: Verdict;
-  findings: number;
-  updated: string;
-};
-
-const severities: Record<Severity, { label: string; swatch: string }> = {
-  critical: { label: "Critical", swatch: "bg-coral" },
-  high: { label: "High", swatch: "bg-amber" },
-  medium: { label: "Medium", swatch: "bg-iris" },
-  low: { label: "Low", swatch: "bg-lilac" },
-};
-
-const verdicts: Record<Verdict, { label: string; swatch: string }> = {
+const verdicts: Record<Verdict, Badge> = {
   approved: { label: "Approved", swatch: "bg-mint" },
   changes: { label: "Changes requested", swatch: "bg-amber" },
-  reviewing: { label: "Reviewing", swatch: "bg-lilac" },
+  required: { label: "Review required", swatch: "bg-lilac" },
+  none: { label: "No review", swatch: "bg-ink-500" },
+  draft: { label: "Draft", swatch: "bg-sun" },
+  merged: { label: "Merged", swatch: "bg-iris" },
+  closed: { label: "Closed", swatch: "bg-ink-600" },
 };
 
-const reviews: Review[] = [
-  {
-    id: "4812",
-    author: "Kiril Avenchon",
-    avatar: "bg-coral",
-    repository: "api-gateway",
-    severity: "low",
-    verdict: "approved",
-    findings: 3,
-    updated: "2m ago",
-  },
-  {
-    id: "4809",
-    author: "Emily Nilopher",
-    avatar: "bg-iris",
-    repository: "billing-core",
-    severity: "high",
-    verdict: "changes",
-    findings: 11,
-    updated: "14m ago",
-  },
-  {
-    id: "4807",
-    author: "Mimicha Micheline",
-    avatar: "bg-mint",
-    repository: "api-gateway",
-    severity: "medium",
-    verdict: "reviewing",
-    findings: 6,
-    updated: "31m ago",
-  },
-  {
-    id: "4801",
-    author: "Jonas Reiter",
-    avatar: "bg-amber",
-    repository: "web-app",
-    severity: "critical",
-    verdict: "changes",
-    findings: 2,
-    updated: "1h ago",
-  },
-  {
-    id: "4798",
-    author: "Ana Kovač",
-    avatar: "bg-lilac",
-    repository: "infra",
-    severity: "low",
-    verdict: "approved",
-    findings: 0,
-    updated: "3h ago",
-  },
-  {
-    id: "4793",
-    author: "Tomás Ibarra",
-    avatar: "bg-sun",
-    repository: "web-app",
-    severity: "medium",
-    verdict: "approved",
-    findings: 4,
-    updated: "5h ago",
-  },
-];
-
-const repositories: Record<string, string> = {
-  "api-gateway": "bg-coral",
-  "billing-core": "bg-ink-50",
-  "web-app": "bg-iris",
-  infra: "bg-mint",
+const checks: Record<Checks, Badge> = {
+  passing: { label: "Passing", swatch: "bg-mint" },
+  failing: { label: "Failing", swatch: "bg-coral" },
+  pending: { label: "Running", swatch: "bg-amber" },
+  none: { label: "No checks", swatch: "bg-ink-600" },
 };
 
-type NavItem = { label: string; icon: LucideIcon; badge?: string; current?: boolean };
+type NavItem = { label: string; icon: LucideIcon; current?: boolean };
 
 const sections: { title: string; items: NavItem[] }[] = [
   {
@@ -115,7 +38,7 @@ const sections: { title: string; items: NavItem[] }[] = [
     items: [
       { label: "Overview", icon: LayoutGridIcon },
       { label: "Reviews", icon: GitPullRequestIcon, current: true },
-      { label: "Repositories", icon: FolderGit2Icon, badge: "24" },
+      { label: "Repositories", icon: FolderGit2Icon },
       { label: "Rules", icon: BookOpenCheckIcon },
       { label: "Findings", icon: BugIcon },
     ],
@@ -123,43 +46,13 @@ const sections: { title: string; items: NavItem[] }[] = [
   {
     title: "Workflows",
     items: [
-      { label: "Queue", icon: ListTodoIcon, badge: "12" },
+      { label: "Queue", icon: ListTodoIcon },
       { label: "Automations", icon: WorkflowIcon },
       { label: "Reports", icon: BarChart3Icon },
     ],
   },
 ];
 
-const stats = [
-  {
-    label: "Reviews",
-    value: "1,284",
-    delta: "+6.4%",
-    note: "vs 1,207 last month",
-    trend: [18, 19, 21, 20, 23, 24, 27, 26, 29, 31, 34, 36],
-  },
-  {
-    label: "Findings",
-    value: "8,138",
-    delta: "+312",
-    note: "214 awaiting triage",
-    trend: [22, 21, 24, 27, 26, 29, 28, 31, 33, 32, 35, 37],
-  },
-  {
-    label: "Time to review",
-    value: "2.1m",
-    delta: "−0.4m",
-    note: "median per pull request",
-    trend: [30, 31, 29, 30, 27, 28, 25, 26, 23, 22, 23, 20],
-  },
-];
+const ranges = ["3", "6", "12"];
 
-const categories = [
-  { label: "Bugs", share: 42, count: "3,412", swatch: "bg-iris" },
-  { label: "Security", share: 28, count: "2,286", swatch: "bg-mint" },
-  { label: "Performance", share: 14, count: "1,104", swatch: "bg-sun" },
-  { label: "Style", share: 16, count: "1,336", swatch: "bg-ink-600" },
-];
-
-export { categories, repositories, reviews, sections, severities, stats, verdicts };
-export type { Review };
+export { checks, ranges, sections, verdicts };
