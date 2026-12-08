@@ -1,0 +1,255 @@
+@import "@ui-sdk/core/layer.css";
+@import "tailwindcss";
+@import "@ui-sdk/core/web.css" layer(components);
+
+@theme {
+  --font-sans: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
+
+  /* The brand palette replaces Tailwind's, so only these colors exist. */
+  --color-*: initial;
+
+  --color-ink-950: #0a0a0b;
+  --color-ink-900: #0f0f10;
+  --color-ink-850: #141415;
+  --color-ink-800: #19191a;
+  --color-ink-750: #1f1f21;
+  --color-ink-700: #262628;
+  --color-ink-600: #37373a;
+  --color-ink-500: #55555a;
+  --color-ink-400: #7e7e84;
+  --color-ink-300: #a3a3a8;
+  --color-ink-200: #d4d4d8;
+  --color-ink-100: #ededf0;
+  --color-ink-50: #f7f7f8;
+
+  --color-iris: #7c6cf5;
+  --color-lilac: #c4a5f7;
+  --color-mint: #4fe3a5;
+  --color-sun: #f5e31d;
+  --color-amber: #f5bc5e;
+  --color-coral: #f0785a;
+
+  --color-background: var(--color-ink-900);
+  --color-sidebar: var(--color-ink-950);
+  --color-surface: var(--color-ink-850);
+  --color-raised: var(--color-ink-750);
+  --color-border: var(--color-ink-700);
+  --color-border-strong: var(--color-ink-600);
+  --color-foreground: var(--color-ink-50);
+  --color-muted-foreground: var(--color-ink-300);
+  --color-subtle-foreground: var(--color-ink-400);
+  --color-positive: var(--color-mint);
+}
+
+:root {
+  color-scheme: dark;
+
+  --ui-background: var(--color-surface);
+  --ui-foreground: var(--color-foreground);
+  --ui-muted: var(--color-raised);
+  --ui-muted-foreground: var(--color-subtle-foreground);
+  --ui-border: var(--color-border);
+  --ui-input: var(--color-border-strong);
+  --ui-primary: var(--color-iris);
+  --ui-primary-foreground: var(--color-ink-950);
+  --ui-destructive: var(--color-coral);
+  --ui-ring: var(--color-ink-500);
+  --ui-ring-border: var(--color-ink-400);
+  --ui-radius: 0.75rem;
+  --ui-font-size: 0.9375rem;
+  --ui-font-sans: var(--font-sans);
+}
+
+@layer base {
+  body {
+    background: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+@layer components {
+  a {
+    text-decoration: none;
+  }
+
+  [data-slot="tabs-list"] {
+    gap: calc(var(--ui-spacing) * 8);
+  }
+
+  [data-slot="tabs-tab"] {
+    height: calc(var(--ui-spacing) * 12);
+    padding-inline: 0;
+    font-size: 1.0625rem;
+    font-weight: 400;
+
+    &[data-selected] {
+      font-weight: 500;
+    }
+  }
+
+  [data-slot="segmented-control"] {
+    padding: 3px;
+    border: 0;
+    border-radius: 0.875rem;
+  }
+
+  [data-slot="segmented-control-item"] {
+    height: calc(var(--ui-spacing) * 9);
+    padding-inline: calc(var(--ui-spacing) * 4);
+  }
+
+  [data-slot="segmented-control-indicator"] {
+    border: 0;
+    border-radius: 0.6875rem;
+    background: var(--color-ink-900);
+    transition:
+      left 200ms,
+      width 200ms;
+
+    &:not([data-visible]) {
+      display: none;
+    }
+
+    &[data-activation-direction="none"] {
+      transition: none;
+    }
+  }
+
+  [data-slot="button"],
+  [data-slot="input-group"] {
+    height: calc(var(--ui-spacing) * 11);
+    border-color: var(--color-border);
+  }
+
+  [data-slot="button"] {
+    gap: calc(var(--ui-spacing) * 2);
+    padding-inline: calc(var(--ui-spacing) * 4);
+    font-weight: 400;
+  }
+
+  [data-slot="button"][data-variant="ghost"] {
+    border-color: transparent;
+    background: transparent;
+    width: calc(var(--ui-spacing) * 11);
+    padding: 0;
+    color: var(--color-subtle-foreground);
+
+    &:hover {
+      color: var(--color-foreground);
+    }
+  }
+
+  [data-slot="dialog-trigger"][data-variant="search"] {
+    justify-content: flex-start;
+    gap: calc(var(--ui-spacing) * 2.5);
+    width: 20rem;
+    height: calc(var(--ui-spacing) * 11);
+    padding-inline: calc(var(--ui-spacing) * 4);
+    border-color: var(--color-border);
+    background: var(--color-background);
+    color: var(--color-subtle-foreground);
+    font-weight: 400;
+
+    & [data-slot="dialog-shortcut"] {
+      margin-inline-start: auto;
+    }
+  }
+
+  [data-slot="dialog-content"]:has([data-slot="command"]) {
+    width: min(36rem, calc(100% - 2rem));
+    margin-block-start: 15vh;
+    padding: 0;
+  }
+
+  [data-slot="dialog-content"] [data-slot="command"] {
+    width: 100%;
+    border: 0;
+  }
+
+  [data-slot="command-input"] {
+    height: calc(var(--ui-spacing) * 13);
+  }
+
+  [data-slot="command-item"] {
+    min-height: calc(var(--ui-spacing) * 10);
+  }
+
+  [data-slot="input-group"] {
+    align-items: center;
+    gap: calc(var(--ui-spacing) * 2.5);
+    padding-inline: calc(var(--ui-spacing) * 4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--ui-radius);
+    background: var(--color-background);
+
+    &:focus-within {
+      border-color: var(--ui-ring-border);
+    }
+  }
+
+  [data-slot="checkbox"] {
+    width: 1.125rem;
+    height: 1.125rem;
+    border-radius: 0.3125rem;
+    vertical-align: middle;
+
+    &:not([data-checked], [data-indeterminate]) {
+      background: transparent;
+    }
+  }
+
+  [data-slot="resizable"] {
+    height: 100vh;
+    border: 0;
+    border-radius: 0;
+    font-size: inherit;
+  }
+
+  [data-slot="resizable-panel"]:not(:has(> [data-slot="resizable"])) {
+    padding: 0;
+  }
+
+  [data-slot="resizable-handle"]:is(:hover, [data-hovering], [data-dragging], :focus-visible) {
+    background: var(--color-ink-500);
+  }
+
+  [data-slot="select-trigger"] {
+    width: 100%;
+    min-width: 0;
+    height: calc(var(--ui-spacing) * 14);
+    padding-inline: calc(var(--ui-spacing) * 2.5);
+    border-color: var(--color-border);
+    border-radius: 1rem;
+  }
+
+  [data-slot="resizable-panel"][data-collapsed] [data-slot="select-trigger"] {
+    justify-content: center;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+  }
+
+  [data-slot="select-item"] {
+    min-height: calc(var(--ui-spacing) * 10);
+  }
+
+  [data-slot="avatar"] {
+    border-radius: 9999px;
+  }
+
+  [data-slot="meter"] {
+    min-width: 0;
+  }
+
+  [data-slot="meter-track"] {
+    height: 0.25rem;
+    border-radius: 9999px;
+  }
+
+  [data-slot="meter-indicator"] {
+    border-radius: 9999px;
+    background: linear-gradient(90deg, var(--color-iris), var(--color-lilac));
+  }
+}
