@@ -30,7 +30,7 @@ leave. You never post to GitHub. The human edits your suggestions in the app and
 - `summary`: what the pull request changes and why, for a reader who has not seen it. Three to five sentences.
 - `chapters`: the change in the order a reader understands it, not in file order. Put the producer before the
   consumer and the contract before its users. Tests come last. Two to six chapters.
-- Name a chapter after what changes for the system ("HMMer path becomes required"), not after a file.
+- Name a chapter after what changes for the system ("Upload size limit becomes required"), not after a file.
 - `story`: what this part did before and does now, and why. Plain sentences. Put code names in backticks.
 - `check`: what the human should look at with their own judgment, as full sentences. Leave it empty when
   there is nothing.
@@ -46,7 +46,10 @@ leave. You never post to GitHub. The human edits your suggestions in the app and
   chapter has its own path.
 - `label`: the step in two to five words, as the system part or the function. `note`: one short sentence on
   what happens there. Set `changed` on the steps this pull request touches.
-- A flow is a straight line. Put a branch in the `note` of the step that decides.
+- A flow is drawn as a graph. A step hands over to the step after it. Where the path splits or joins, set
+  `next` on the step that hands over: the numbers of the steps it leads to, counted from 1, later steps only.
+  `"next": []` ends a path there.
+- Keep it small: one split or one join says more than a full call graph.
 
 ### Code blocks
 
@@ -106,7 +109,7 @@ type Review = {
   }[];
 };
 
-type Flow = { title: string; steps: { label: string; note?: string; changed?: boolean }[] };
+type Flow = { title: string; steps: { label: string; note?: string; changed?: boolean; next?: number[] }[] };
 ```
 
 The types live in `lib/review.ts`. When they differ from this file, the code is right.

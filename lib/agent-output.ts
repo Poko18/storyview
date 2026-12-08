@@ -41,13 +41,22 @@ const severities = ["major", "minor", "nit", "question"];
 const list = <T>(value: T[] | undefined): T[] => (Array.isArray(value) ? value : []);
 const rows = <T>(value: T[] | undefined) => list(value).filter((item) => item && typeof item === "object");
 
+// The agent counts steps from 1 and may point anywhere. Kept are links to a later step, which is what
+// the drawing can lay out. When a step had to be dropped, the numbers no longer fit and the flow is a line.
 function drawn(flow: Flow | undefined): Flow | undefined {
-  const steps = list(flow?.steps)
+  const all = list(flow?.steps);
+  const steps = all
     .filter((step) => typeof step?.label === "string")
-    .map((step) => ({
+    .map((step, index, kept) => ({
       label: step.label,
       note: step.note ? String(step.note) : undefined,
       changed: Boolean(step.changed),
+      next:
+        Array.isArray(step.next) && kept.length === all.length
+          ? [...new Set(step.next.map((to) => Number(to) - 1))].filter(
+              (to) => Number.isInteger(to) && to > index && to < kept.length,
+            )
+          : undefined,
     }));
   return steps.length > 1 ? { title: String(flow?.title ?? ""), steps } : undefined;
 }

@@ -615,3 +615,76 @@
     width: 100%;
   }
 }
+
+/* A flow diagram in a review: step cards on a dotted canvas, joined by dashed lines. The steps this pull
+   request touches carry the accent and a footer strip. */
+[data-slot="flow"] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+[data-slot="flow"] figcaption {
+  font-size: var(--text-sm);
+  color: var(--color-muted-foreground);
+}
+[data-slot="flow-canvas"] {
+  overflow-x: auto;
+  padding: 2rem;
+  border: 1px solid var(--color-border);
+  border-radius: 1rem;
+  background-color: var(--color-ink-950);
+  background-image: radial-gradient(var(--color-ink-700) 1px, transparent 1px);
+  background-size: 1.25rem 1.25rem;
+}
+[data-slot="flow-step"] {
+  display: flex;
+  flex-direction: column;
+  align-self: center;
+  width: 15rem;
+  overflow: hidden;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 0.875rem;
+  background: var(--color-ink-800);
+}
+[data-slot="flow-step"][data-changed] {
+  border-color: var(--color-iris);
+}
+[data-slot="flow-step-title"] {
+  padding: 0.875rem 1rem 0;
+  font-weight: 500;
+}
+[data-slot="flow-step-note"] {
+  padding: 0.25rem 1rem 0;
+  font-size: var(--text-sm);
+  color: var(--color-muted-foreground);
+}
+[data-slot="flow-step-title"]:last-of-type,
+[data-slot="flow-step-note"] {
+  padding-bottom: 0.875rem;
+}
+[data-slot="flow-step-mark"] {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  border-top: 1px solid color-mix(in oklab, var(--color-iris) 40%, transparent);
+  background: color-mix(in oklab, var(--color-iris) 12%, transparent);
+  font-size: var(--text-xs);
+  color: var(--color-lilac);
+}
+[data-slot="flow-step-mark"]::before {
+  content: "";
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: var(--color-lilac);
+}
+[data-slot="flow-line"],
+[data-slot="flow-arrow"] {
+  fill: none;
+  stroke: var(--color-ink-500);
+  stroke-width: 1.5;
+}
+[data-slot="flow-line"] {
+  stroke-dasharray: 4 4;
+}

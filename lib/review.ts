@@ -9,8 +9,9 @@ type Verdict = "approve" | "request_changes" | "comment";
 
 // Lines are those of the new file, or of the old file when `side` is "LEFT".
 type Block = { path: string; start: number; end: number; side?: "LEFT" | "RIGHT"; note: string };
-// A flow in the order it runs. `changed` marks the steps this pull request touches.
-type Flow = { title: string; steps: { label: string; note?: string; changed?: boolean }[] };
+// A flow in the order it runs. `changed` marks the steps this pull request touches. `next` holds the
+// places in `steps` (from 0) a step hands over to: always later ones, and the step after it when left out.
+type Flow = { title: string; steps: { label: string; note?: string; changed?: boolean; next?: number[] }[] };
 type Chapter = {
   id: string;
   title: string;
