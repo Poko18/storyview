@@ -75,7 +75,8 @@ function Workspace({
   useEffect(() => () => unsaved.current?.(), []);
   useEffect(() => {
     const now = JSON.stringify({ verdict, body, notes });
-    if (now === stored.current) return;
+    // Back at what is stored, for example an edit undone at once: nothing is waiting to be saved.
+    if (now === stored.current) return void (unsaved.current = null);
     const save = () => {
       unsaved.current = null;
       stored.current = now;

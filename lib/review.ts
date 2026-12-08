@@ -92,7 +92,8 @@ const joined = (review: Review, mine: Draft["notes"], typed: Partial<Draft> = {}
 function saveReview(pull: Target, review: Review) {
   const [before, old] = [savedReview(pull), savedDraft(pull)];
   const typed = {
-    body: old && old.body !== (before?.body ?? "") ? old.body : undefined,
+    // An empty summary is not an edit: the page clears it once a review is sent.
+    body: old?.body.trim() && old.body !== before?.body ? old.body : undefined,
     verdict: old && old.verdict !== (before?.verdict ?? "comment") ? old.verdict : undefined,
   };
   const yours = own(old).length || typed.body !== undefined || typed.verdict !== undefined;

@@ -103,6 +103,8 @@ async function clone(pull: Target) {
 
 // A worktree of the local clone at the head of the pull request. Your own branches and folders stay as they are.
 async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal: AbortSignal) {
+  // Every git call ends on Stop, and by itself when it hangs: a run that never ends locks the pull request.
+  const limits = { signal, timeout: 300_000 };
   await note({ kind: "note", text: `Looking for a local clone of ${pull.owner}/${pull.repository}` });
   const repository = await clone(pull);
   if (!repository) {
@@ -115,9 +117,9 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
   const place = worktree(pull);
   await note({ kind: "note", text: `Fetching the pull request into a worktree of ${repository}` });
   try {
-    await exec("git", ["-C", repository, "fetch", "origin", `pull/${pull.number}/head`], { signal, timeout: 300_000 });
+    await exec("git", ["-C", repository, "fetch", "origin", `pull/${pull.number}/head`], limits);
     // The commit the diff was read at, not whatever the fetch brought: the agent must see the same code.
-    await exec("git", ["-C", repository, "cat-file", "-e", `${pull.sha}^{commit}`]);
+    await exec("git", ["-C", repository, "cat-file", "-e", `${pull.sha}^{commit}`], limits);
   } catch (error) {
     signal.throwIfAborted();
     const why = error instanceof Error ? error.message.trim().split("\n").at(-1) : String(error);
@@ -126,12 +128,13 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
   }
   // No git hooks: a clone can point its hooks at a folder inside the tree, which here is the author's.
   const quiet = ["-c", "core.hooksPath=/dev/null"];
-  await exec("git", [...quiet, "-C", place, "checkout", "--detach", pull.sha]).catch(async () => {
+  await exec("git", [...quiet, "-C", place, "checkout", "--detach", pull.sha], limits).catch(async () => {
+    signal.throwIfAborted();
     // A folder left from a clone that has since moved is in the way of the new worktree.
     await rm(place, { recursive: true, force: true });
     await mkdir(path.dirname(place), { recursive: true });
-    await exec("git", ["-C", repository, "worktree", "prune"]);
-    await exec("git", [...quiet, "-C", repository, "worktree", "add", "--detach", place, pull.sha]);
+    await exec("git", ["-C", repository, "worktree", "prune"], limits);
+    await exec("git", [...quiet, "-C", repository, "worktree", "add", "--detach", place, pull.sha], limits);
   });
   return place;
 }
