@@ -6,6 +6,7 @@ import { Input } from "@ui-sdk/react/input";
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { BotIcon, FileIcon } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { keepDraft, submitReview } from "@/app/actions";
 import { ChangedFile } from "@/components/dashboard/changed-file";
@@ -71,17 +72,22 @@ function Workspace({
   // What the database holds, so only a real change is saved: opening the page is not one.
   const stored = useRef(JSON.stringify({ verdict, body, notes }));
   // Leaving the page inside that moment must not lose the last edit.
-  const unsaved = useRef<(() => void) | null>(null);
-  useEffect(() => () => unsaved.current?.(), []);
+  const unsaved = useRef<(() => Promise<void>) | null>(null);
+  useEffect(() => () => void unsaved.current?.(), []);
+  const router = useRouter();
   useEffect(() => {
     const now = JSON.stringify({ verdict, body, notes });
     // Back at what is stored, for example an edit undone at once: nothing is waiting to be saved.
     if (now === stored.current) return void (unsaved.current = null);
     const save = () => {
       unsaved.current = null;
-      stored.current = now;
-      keepDraft(pull, review?.createdAt ?? null, { verdict, body, notes }).catch(() =>
-        setProblem("Your last edits could not be saved. Keep this page open and try again."),
+      // Counted as stored only once it is, so a save that failed goes out again with the next edit.
+      return keepDraft(pull, review?.createdAt ?? null, { verdict, body, notes }).then(
+        () => {
+          stored.current = now;
+          setProblem("");
+        },
+        () => setProblem("Your last edits could not be saved. Change something to try again."),
       );
     };
     unsaved.current = save;
@@ -109,7 +115,17 @@ function Workspace({
         draft,
         setDraft,
         add: (spot, text) => {
-          setNotes([...notes, { ...spot, id: crypto.randomUUID(), body: text, by: "you", kept: true, head: commit }]);
+          setNotes([
+            ...notes,
+            {
+              ...spot, // Plain http under another host name has no randomUUID.
+              id: crypto.randomUUID?.() ?? `mine-${Date.now()}-${notes.length}`,
+              body: text,
+              by: "you",
+              kept: true,
+              head: commit,
+            },
+          ]);
           setDraft(null);
         },
         change: (id, patch) => setNotes(notes.map((note) => (note.id === id ? { ...note, ...patch } : note))),
@@ -131,10 +147,15 @@ function Workspace({
           pull={pull}
           again={Boolean(review)}
           running={running}
-          onRunning={(next) => {
+          onRunning={async (next) => {
             setRunning(next);
-            // Stays open when the run ends, so a failed one can say why. A saved review replaces this page.
-            if (!next) setAgain(true);
+            if (next) return;
+            // Stays open when the run ends, so a failed one can say why.
+            setAgain(true);
+            // A saved review replaces this page. What you wrote in the last moment is saved first,
+            // so the new page starts with it.
+            await unsaved.current?.();
+            router.refresh();
           }}
         />
       )}

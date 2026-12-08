@@ -5,7 +5,6 @@ import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progre
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { ChevronsUpDownIcon, SparklesIcon } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { deleteWorktree, reviewStatus, startReview, stopReview } from "@/app/actions";
 import { agents, efforts, type Target } from "@/lib/agents";
@@ -53,10 +52,11 @@ function Session({
   onChange: (next: Status) => void;
 }) {
   const [error, setError] = useState("");
-  const end = useRef<HTMLLIElement>(null);
+  const list = useRef<HTMLOListElement>(null);
   const count = state?.steps.length ?? 0;
   useEffect(() => {
-    if (running) end.current?.scrollIntoView({ block: "nearest" });
+    // The list scrolls, not the page: you may be reading the diff while the agent works.
+    if (running && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [count, running]);
 
   const failed = error || state?.steps.findLast((step) => step.kind === "error")?.text;
@@ -69,7 +69,7 @@ function Session({
           </ProgressTrack>
         </Progress>
       )}
-      <ol aria-label="Session log" className="flex max-h-80 flex-col gap-1.5 overflow-y-auto text-sm">
+      <ol ref={list} aria-label="Session log" className="flex max-h-80 flex-col gap-1.5 overflow-y-auto text-sm">
         {state?.steps.length === 0 && <li className="text-muted-foreground">No session yet.</li>}
         {state?.steps.map((step, index) => (
           <li key={index} className="flex gap-3">
@@ -81,7 +81,6 @@ function Session({
             )}
           </li>
         ))}
-        <li ref={end} />
       </ol>
       <div className="flex flex-wrap items-center gap-3">
         {running && <Button onClick={() => stopReview(pull)}>Stop</Button>}
@@ -128,7 +127,6 @@ function Start({
   const [log, setLog] = useState(running);
   const [starting, setStarting] = useState(false);
   const [state, setState] = useState<Status | null>(null);
-  const router = useRouter();
 
   // Follows the run whether or not the log is open, so a hidden log still notices the end.
   useEffect(() => {
@@ -142,7 +140,6 @@ function Start({
         // A run that failed must say so, also when the log was hidden.
         if (next.steps.at(-1)?.kind === "error") setLog(true);
         onRunning(false);
-        router.refresh();
       }
     };
     void read();
@@ -151,7 +148,7 @@ function Start({
       live = false;
       clearInterval(timer);
     };
-    // The pull request of a page never changes, and onRunning is a state setter.
+    // The pull request of a page never changes, and onRunning is a new function on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running, log]);
 

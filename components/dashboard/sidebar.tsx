@@ -46,6 +46,8 @@ async function Orgs() {
 async function Footer() {
   const { user, signedIn } = await account();
 
+  // Without a GitHub App there is nothing to sign in to: the page says how to give the app a token.
+  if (!user && !process.env.AUTH_GITHUB_ID) return null;
   if (!user) {
     return (
       <form
