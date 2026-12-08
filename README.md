@@ -1,19 +1,19 @@
-# Proactive Reviewer
+# Storyview
 
 A dashboard for code review activity across your GitHub repositories: recent pull requests, review verdicts, CI status and open review threads.
 
 ## Run it yourself
 
-You need Node.js 22 and a GitHub token. With the [GitHub CLI](https://cli.github.com) signed in:
+You need Node.js 22 and the [GitHub CLI](https://cli.github.com), signed in (`gh auth login`).
 
 ```bash
 npm install
-GITHUB_TOKEN=$(gh auth token) npm run dev
+npm run dev
 ```
 
-Open http://127.0.0.1:3000. The dashboard shows every organization and repository the token can read.
+Open http://127.0.0.1:3000. The dashboard uses the GitHub CLI's sign-in, so it shows every organization and repository you can read there. No GitHub App and no configuration.
 
-A personal access token works too. It needs read access to your repositories and, to list organizations, `read:org`.
+Without the GitHub CLI, set `GITHUB_TOKEN` to a personal access token. It needs read access to your repositories and, to list organizations, `read:org`.
 
 ### What to know
 
@@ -23,7 +23,7 @@ A personal access token works too. It needs read access to your repositories and
 
 ## Multi-user hosting
 
-Leave `GITHUB_TOKEN` empty and people sign in through a GitHub App instead. Sign-in works. Loading pull requests in this mode is not built yet. See `.env.example` for the variables.
+Set `AUTH_GITHUB_ID` and people sign in through a GitHub App instead. Sign-in works. Loading pull requests in this mode is not built yet. See `.env.example` for the variables.
 
 ## Development
 
@@ -33,3 +33,18 @@ npm run build
 ```
 
 The brand palette and the ui-sdk theme live in `app/globals.css`. `AGENTS.md` has the rules for working in this codebase.
+
+## Agent reviews
+
+On a pull request page, **Start review** runs a coding agent on your machine and saves what it writes. Nothing is
+sent to GitHub. It needs:
+
+- The [Claude Code](https://claude.com/claude-code) command line tool, installed and signed in (`claude`).
+- `git`, and a local clone of the repository in one of the folders in `REVIEW_REPOS` (see `.env.example`). The
+  agent works in a worktree of that clone, under `~/.storyview/worktrees`, so your branches stay as they
+  are. Without a clone it reviews from the diff alone.
+
+The agent may read and search the code and read its git history. It cannot edit files, reach the network or
+run programs, and it loads no Claude settings, MCP servers or hooks: a pull request holds code from someone
+else, and a line hidden in it must not be able to act as you. This works when you run the app yourself. A
+hosted instance has no access to your clones or your agent.
