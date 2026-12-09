@@ -73,18 +73,14 @@ function Session({
           </ProgressTrack>
         </Progress>
       )}
-      <ol ref={list} aria-label="Session log" className="flex max-h-80 flex-col gap-1.5 overflow-y-auto text-sm">
-        {state?.steps.length === 0 && <li className="text-muted-foreground">No session yet.</li>}
+      <ol ref={list} aria-label="Session log" data-slot="terminal">
+        {state?.steps.length === 0 && <li data-kind="note">No session yet.</li>}
         {state?.steps.map((step, index) => (
-          <li key={index} className="flex gap-3">
-            <span className="w-14 shrink-0 text-subtle-foreground">{step.kind}</span>
-            {step.kind === "tool" || step.kind === "resume" ? (
-              <code className="font-mono break-all text-muted-foreground">{step.text}</code>
-            ) : (
-              <span className={step.kind === "error" ? "text-coral" : "whitespace-pre-wrap"}>{step.text}</span>
-            )}
+          <li key={index} data-kind={step.kind}>
+            {step.text}
           </li>
         ))}
+        {running && <li data-kind="cursor" aria-hidden="true" />}
       </ol>
       <div className="flex flex-wrap items-center gap-3">
         {running && <Button onClick={() => stopReview(pull).catch(() => setError(lost().error))}>Stop</Button>}

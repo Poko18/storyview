@@ -27,6 +27,21 @@ test("a tool call becomes one log line without the worktree path", () => {
 
 test("events that are not the agent speaking give no log lines", () => {
   assert.deepEqual(told({ type: "user" }, null), []);
+  assert.deepEqual(
+    told({ type: "assistant", message: { content: [{ type: "text", text: '{"verdict":1}' }] } }, null),
+    [],
+  );
+});
+
+test("what a tool printed is shown, cut to its first lines", () => {
+  const long = Array.from({ length: 20 }, (_, index) => `/work/tree/file${index}.py`).join("\n");
+  const [step] = told(
+    { type: "user", message: { content: [{ type: "tool_result", content: [{ type: "text", text: long }] }] } },
+    "/work/tree",
+  );
+  assert.equal(step.kind, "out");
+  assert.equal(step.text.split("\n").length, 13);
+  assert.ok(step.text.startsWith("file0.py") && step.text.endsWith("… 8 more lines"));
 });
 
 test("the review is found bare, fenced, and inside a sentence", () => {
