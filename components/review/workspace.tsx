@@ -103,7 +103,8 @@ function Workspace({
         // Whether the summary and the verdict are your own by now, and not the agent's.
         {
           body: Boolean(body.trim()) && body !== (review?.body ?? ""),
-          verdict: verdict !== (review?.verdict ?? "comment"),
+          // A verdict that already went to GitHub is not a choice for the next review.
+          verdict: !sent && verdict !== (review?.verdict ?? "comment"),
         },
       ).then(
         () => {

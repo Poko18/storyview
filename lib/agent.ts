@@ -150,15 +150,18 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
   // A worktree you resumed a session in may hold your own changes. The agent must not judge them as part
   // of the pull request, and they are not the app's to throw away.
   // A folder git cannot read counts as changed too: it may be a worktree whose clone has moved.
-  const changes = await exec("git", ["-C", place, "status", "--porcelain"], limits).then(
-    (out) => out.stdout.trim(),
-    () =>
-      readdir(place).then(
-        () => "unreadable",
-        () => "",
-      ),
+  const state = () => exec("git", ["-C", place, "status", "--porcelain"], limits).then((out) => out.stdout.trim());
+  const changes = await state().catch(() =>
+    readdir(place).then(
+      () => "unreadable",
+      () => "",
+    ),
   );
-  if (changes) throw new Error(`The worktree ${place} has changes of its own. Move them, or delete the worktree.`);
+  // Compared with what git said right after the app's own checkout: in some repositories (line endings,
+  // names that differ only by case) a fresh checkout is never clean.
+  const fresh = `${place}.status`;
+  if (changes !== (await readFile(fresh, "utf8").catch(() => "")))
+    throw new Error(`The worktree ${place} has changes of its own. Move them, or delete the worktree.`);
   // No git hooks: a clone can point its hooks at a folder inside the tree, which here is the author's.
   const quiet = ["-c", "core.hooksPath=/dev/null"];
   await exec("git", [...quiet, "-C", place, "checkout", "--detach", pull.sha], limits).catch(async () => {
@@ -167,6 +170,7 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
     await exec("git", ["-C", repository, "worktree", "prune"], limits);
     await exec("git", [...quiet, "-C", repository, "worktree", "add", "--detach", place, pull.sha], limits);
   });
+  await writeFile(fresh, await state());
   return place;
 }
 
@@ -331,6 +335,7 @@ async function cleanup(pull: Target) {
     .then((common) => exec("git", ["-C", path.dirname(common.stdout.trim()), "worktree", "remove", "--force", place]))
     // Its clone is gone or moved, so git cannot remove it. The folder is the app's own, under ~/.storyview.
     .catch(() => rm(place, { recursive: true, force: true }));
+  await rm(`${place}.status`, { force: true });
 }
 
 export { cleanup, running, start, status, stop };

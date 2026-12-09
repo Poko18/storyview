@@ -137,7 +137,7 @@ function markSent(pull: Target, url: string, out: { body: string; comments: Plac
     const notes = draft.notes.map((note) =>
       out.comments.some((sent) => same(sent, note)) ? { ...note, kept: false } : note,
     );
-    const body = draft.body === out.body ? "" : draft.body;
+    const body = draft.body.trim() === out.body ? "" : draft.body;
     write(pull, "draft", JSON.stringify({ ...draft, body, notes } satisfies Draft));
   }
   write(pull, "sent", JSON.stringify({ at: new Date().toISOString(), url } satisfies Sent));

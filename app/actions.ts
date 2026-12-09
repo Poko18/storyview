@@ -46,12 +46,13 @@ async function startReview(pr: Target, choice: { agent: string; model: string; e
   }
 }
 
+// Both touch only this machine, so they work without a GitHub token, also one lost during a run.
 async function reviewStatus(pr: Target) {
-  return status(checked(pr).target);
+  return status(named(pr));
 }
 
 async function stopReview(pr: Target) {
-  stop(checked(pr).target);
+  stop(named(pr));
 }
 
 async function changePull(pr: Target, kind: "reviewer" | "label" | "assignee", value: string, on: boolean) {
