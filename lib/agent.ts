@@ -35,6 +35,11 @@ const commands: Record<string, (model: string, effort: string, inside: boolean, 
     "--setting-sources",
     "",
     ...(inside ? ["--tools", "Read,Grep,Glob,Bash"] : ["--tools", ""]),
+    // A remote address can hold a token.
+    "--disallowedTools",
+    "Bash(git remote:*)",
+    "Bash(git config:*)",
+    "Bash(git ls-remote:*)",
     // Left out on purpose: MCP servers, which reach live systems.
     "--strict-mcp-config",
     "--settings",
@@ -42,10 +47,15 @@ const commands: Record<string, (model: string, effort: string, inside: boolean, 
   ],
 };
 
-// The agent runs with your environment, as `claude` does in your terminal, minus what belongs to this app.
+// The agent gets only what `claude` needs to start and sign in, so no other secret of the server's
+// environment is within its reach. What your sign-in needs beyond this goes in `env` of your Claude settings.
 const bare = () =>
   Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !/^(GITHUB_TOKEN|GH_TOKEN|GH_ENTERPRISE_TOKEN|AUTH_.*)$/.test(name)),
+    Object.entries(process.env).filter(([name]) =>
+      /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_.*|TERM|TMPDIR|TZ|XDG_.*|ANTHROPIC_.*|CLAUDE_.*|(HTTPS?|NO|ALL)_PROXY|NODE_EXTRA_CA_CERTS|SSL_CERT_.*)$/i.test(
+        name,
+      ),
+    ),
   ) as NodeJS.ProcessEnv;
 
 // No hooks (they restyle the answer). From your own Claude settings only how to sign in is taken over.
@@ -132,17 +142,20 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
   }
   // A worktree you resumed a session in may hold your own changes. The agent must not judge them as part
   // of the pull request, and they are not the app's to throw away.
+  // A folder git cannot read counts as changed too: it may be a worktree whose clone has moved.
   const changes = await exec("git", ["-C", place, "status", "--porcelain"], limits).then(
     (out) => out.stdout.trim(),
-    () => "",
+    () =>
+      readdir(place).then(
+        () => "unreadable",
+        () => "",
+      ),
   );
   if (changes) throw new Error(`The worktree ${place} has changes of its own. Move them, or delete the worktree.`);
   // No git hooks: a clone can point its hooks at a folder inside the tree, which here is the author's.
   const quiet = ["-c", "core.hooksPath=/dev/null"];
   await exec("git", [...quiet, "-C", place, "checkout", "--detach", pull.sha], limits).catch(async () => {
     signal.throwIfAborted();
-    // A folder left from a clone that has since moved is in the way of the new worktree.
-    await rm(place, { recursive: true, force: true });
     await mkdir(path.dirname(place), { recursive: true });
     await exec("git", ["-C", repository, "worktree", "prune"], limits);
     await exec("git", [...quiet, "-C", repository, "worktree", "add", "--detach", place, pull.sha], limits);
@@ -218,7 +231,7 @@ async function work(pull: Pull, choice: Choice, note: (step: Step) => Promise<vo
           // Resumed with the limits it ran under: the folder still holds the author's code.
           void note({
             kind: "resume",
-            text: `cd ${place} && claude --resume ${event.session_id} --setting-sources "" --strict-mcp-config --tools "Read,Grep,Glob,Bash"`,
+            text: `cd ${place} && claude --resume ${event.session_id} --setting-sources "" --strict-mcp-config --tools "Read,Grep,Glob,Bash" --disallowedTools "Bash(git remote:*)" "Bash(git config:*)" "Bash(git ls-remote:*)"`,
           });
         }
         if (event.type === "result") final = String(event.result ?? "");

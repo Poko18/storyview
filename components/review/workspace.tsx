@@ -108,8 +108,12 @@ function Workspace({
         () => setUnkept("Your last edits could not be saved. Change something to try again."),
       );
     };
-    unsaved.current = save;
     const timer = setTimeout(save, 800);
+    // Saving now takes the place of the waiting save, so that one cannot land later over newer state.
+    unsaved.current = () => {
+      clearTimeout(timer);
+      return save();
+    };
     return () => clearTimeout(timer);
     // The pull request of a page never changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -455,6 +459,9 @@ function Workspace({
               disabled={sending || (verdict !== "approve" && !body.trim() && kept.length === 0)}
               onClick={() =>
                 send(async () => {
+                  // A save still waiting would land after the send and bring back what just went out.
+                  await unsaved.current?.();
+                  const gone = new Set(kept.map((note) => note.id));
                   const result = await submitReview(pull, {
                     commit: sha,
                     verdict,
@@ -465,8 +472,9 @@ function Workspace({
                   if (!("url" in result)) return;
                   setSent({ at: new Date().toISOString(), url: result.url });
                   // What went out is unchecked and the summary cleared, so a next review does not repeat it.
-                  setNotes(notes.map((note) => ({ ...note, kept: false })));
-                  setBody("");
+                  // Only that: a comment added while it was sending stays.
+                  setNotes((now) => now.map((note) => (gone.has(note.id) ? { ...note, kept: false } : note)));
+                  setBody((now) => (now === body ? "" : now));
                 })
               }
             >
