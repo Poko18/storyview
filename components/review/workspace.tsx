@@ -38,6 +38,7 @@ const folder = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"), 0
 const typed = new Map<string, Map<string, string>>();
 const spots = new Map<string, Spot | null>();
 const shown = new Map<string, string | undefined>();
+const mine = new Map<string, Note[]>();
 
 function Workspace({
   pull,
@@ -94,16 +95,22 @@ function Workspace({
   // Set again when a save lands on something other than what the page now shows.
   const [behind, setBehind] = useState(0);
   const latest = useRef("");
-  const [notes, setNotes] = useState<Note[]>(
+  const [saved] = useState<Note[]>(
     () =>
       kept0?.notes ??
       review?.comments.map((comment) => ({ side: "RIGHT", ...comment, by: "agent", kept: true, head: review.head })) ??
       [],
   );
+  // With the comments you wrote on this page a moment ago: the server may have rendered a new review
+  // before their save landed.
+  const [notes, setNotes] = useState<Note[]>(() => [
+    ...saved,
+    ...(mine.get(which) ?? []).filter((note) => !saved.some((other) => other.id === note.id)),
+  ]);
   const [verdict, setVerdict] = useState<string>(kept0?.verdict ?? review?.verdict ?? "comment");
   const [body, setBody] = useState(kept0?.body ?? review?.body ?? "");
   // What the database holds, so only a real change is saved: opening the page is not one.
-  const stored = useRef(JSON.stringify({ verdict, body, notes }));
+  const stored = useRef(JSON.stringify({ verdict, body, notes: saved }));
   // Leaving the page inside that moment must not lose the last edit.
   const unsaved = useRef<(() => Promise<void>) | null>(null);
   useEffect(() => () => void unsaved.current?.(), []);
@@ -111,6 +118,12 @@ function Workspace({
   useEffect(() => {
     const now = JSON.stringify({ verdict, body, notes });
     latest.current = now;
+    mine.set(
+      which,
+      notes.filter((note) => note.by === "you"),
+    );
+    // Not during a send: a save that lands after it would bring back what just went out. It runs after.
+    if (sending) return;
     // Back at what is stored, for example an edit undone at once: nothing is waiting to be saved.
     if (now === stored.current) return void (unsaved.current = null);
     const save = () => {
@@ -145,7 +158,7 @@ function Workspace({
     return () => clearTimeout(timer);
     // The pull request of a page never changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [verdict, body, notes, behind]);
+  }, [verdict, body, notes, behind, sending]);
 
   const parsed = Object.fromEntries(files.map((file) => [file.path, file.patch ? parse(file.patch) : []]));
   // What you wrote in the last moment is saved first, so the new page starts with it.
