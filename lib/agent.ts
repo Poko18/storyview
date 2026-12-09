@@ -343,8 +343,12 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
           head: pull.commit,
         });
         appendLog(pull, JSON.stringify({ kind: "done", text: "Review saved." }));
-        if (choice.unattended) session.stopped.abort();
-      } catch {}
+      } catch {
+        if (choice.unattended)
+          appendLog(pull, JSON.stringify({ kind: "error", text: "The agent ended its turn without a review." }));
+      }
+      // Whatever the turn gave: nobody is there to go on with it.
+      if (choice.unattended) session.stopped.abort();
     }
   }, 1000);
 }
@@ -403,7 +407,10 @@ async function open(pull: Pull, session: Session, choice: Choice, place: string,
   });
   session.stopped.signal.addEventListener("abort", () => session.term?.kill());
   // How the session was started, to resume it after it ends or the server restarts.
-  appendLog(pull, JSON.stringify({ kind: "run", text: JSON.stringify({ ...choice, extra: undefined, id }) }));
+  appendLog(
+    pull,
+    JSON.stringify({ kind: "run", text: JSON.stringify({ ...choice, extra: undefined, unattended: undefined, id }) }),
+  );
   follow(pull, session, id, choice, place, Boolean(resume));
 }
 

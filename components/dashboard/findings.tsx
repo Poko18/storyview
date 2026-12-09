@@ -22,8 +22,8 @@ import { agents, efforts } from "@/lib/agents";
 import type { Finding, Scan } from "@/lib/findings";
 import { Board, BoardColumn } from "./board";
 import { Choices } from "./choices";
+import { FindingStory } from "./finding-story";
 import { Picker, type Option } from "./picker";
-import { StatCards } from "./stat-cards";
 import { Toolbar, type Picked } from "./toolbar";
 
 const focuses: Option[] = [
@@ -94,7 +94,13 @@ const steps: Record<Finding["status"], [label: string, to: Finding["status"]][]>
   dismissed: [["Reopen", "new"]],
 };
 const task = (finding: Finding) =>
-  `In ${finding.repository}, ${finding.file}:${finding.line}\n${finding.title}\n\n${finding.detail}\n\nSuggested: ${finding.suggestion}`;
+  [
+    `In ${finding.repository}, ${finding.file}:${finding.line}\n${finding.title}`,
+    finding.detail,
+    ...finding.steps.map((step, index) => `${index + 1}. ${step.note} (${step.file}:${step.line})\n${step.code}`),
+    `Suggested: ${finding.suggestion}`,
+    ...finding.fixes.map((fix) => `${fix.file}:${fix.line}\nNow:\n${fix.before}\nInstead:\n${fix.after}`),
+  ].join("\n\n");
 const copy = (finding: Finding) => void navigator.clipboard?.writeText(task(finding)).catch(() => {});
 
 // The bug finder: start a scan of a repository, follow it, and sort what it found.
@@ -145,7 +151,6 @@ function Findings({ scans, findings, repositories }: { scans: Scan[]; findings: 
             : order[a.severity] - order[b.severity] || b.id - a.id),
     );
   const of = (status: Finding["status"]) => shown.filter((finding) => finding.status === status);
-  const waiting = findings.filter((finding) => finding.status === "new" || finding.status === "kept");
 
   return (
     <>
@@ -164,31 +169,6 @@ function Findings({ scans, findings, repositories }: { scans: Scan[]; findings: 
           New scan
         </Button>
       </div>
-
-      <StatCards
-        stats={[
-          {
-            label: "To triage",
-            value: String(findings.filter((finding) => finding.status === "new").length),
-            note: `${findings.filter((finding) => finding.status === "new" && finding.severity === "major").length} major`,
-          },
-          {
-            label: "To fix",
-            value: String(findings.filter((finding) => finding.status === "kept").length),
-            note: `in ${new Set(waiting.map((finding) => finding.repository)).size} repositories`,
-          },
-          {
-            label: "Fixed",
-            value: String(findings.filter((finding) => finding.status === "fixed").length),
-            note: `${findings.filter((finding) => finding.status === "dismissed").length} dismissed`,
-          },
-          {
-            label: "Scans",
-            value: String(scans.length),
-            note: busy ? `${scans.filter((item) => item.state === "running").length} running` : "none running",
-          },
-        ]}
-      />
 
       {scans.length > 0 && (
         <section aria-label="Scans" className="shrink-0 overflow-hidden rounded-3xl border border-border bg-surface">
@@ -324,7 +304,7 @@ function Findings({ scans, findings, repositories }: { scans: Scan[]; findings: 
 
       <Dialog open={open !== null} onOpenChange={(next) => !next && setOpen(null)}>
         <DialogBackdrop />
-        <DialogContent data-variant="form">
+        <DialogContent data-variant="story">
           <DialogTitle>{open?.title}</DialogTitle>
           {open && (
             <div className="flex flex-col gap-4">
@@ -339,12 +319,7 @@ function Findings({ scans, findings, repositories }: { scans: Scan[]; findings: 
                   {open.line > 0 && `:${open.line}`}
                 </p>
               )}
-              <p className="whitespace-pre-wrap">{open.detail}</p>
-              {open.suggestion && (
-                <p className="rounded-2xl bg-ink-800 p-4 text-sm whitespace-pre-wrap text-muted-foreground">
-                  {open.suggestion}
-                </p>
-              )}
+              <FindingStory finding={open} />
               <p className="flex flex-wrap justify-end gap-3">
                 <Button onClick={() => copy(open)}>Copy task</Button>
                 {steps[open.status].map(([label, to]) => (

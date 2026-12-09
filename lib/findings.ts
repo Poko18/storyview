@@ -18,6 +18,12 @@ const severities = ["major", "minor", "nit"] as const;
 // new: nobody has decided. kept: you want it fixed. fixed: it is. dismissed: not worth it, or not true.
 const statuses = ["new", "kept", "fixed", "dismissed"] as const;
 
+// One step of how the code gets to the wrong result, with the lines that show it. `checked` says the
+// app found those lines in the file itself, at the commit that was scanned.
+type Step = { note: string; file: string; line: number; code: string; checked: boolean };
+// A change that would fix it: the lines as they are, and as they should be.
+type Fix = { file: string; line: number; before: string; after: string };
+
 type Finding = {
   id: number;
   scan: number;
@@ -30,6 +36,10 @@ type Finding = {
   line: number;
   detail: string;
   suggestion: string;
+  // What somebody would notice. With `steps` and `fixes` kept as JSON in the column `more`.
+  impact: string;
+  steps: Step[];
+  fixes: Fix[];
   status: (typeof statuses)[number];
   at: string;
 };
@@ -37,7 +47,14 @@ type Finding = {
 // Plain objects: a row of SQLite has no prototype, and such a value cannot go to the page.
 const all = <T>(sql: string) => (db().prepare(sql).all() as T[]).map((row) => ({ ...row }));
 const scans = () => all<Scan>("SELECT * FROM scans ORDER BY id DESC");
-const findings = () => all<Finding>("SELECT * FROM findings ORDER BY id DESC");
+const findings = () =>
+  all<Finding & { more: string }>("SELECT * FROM findings ORDER BY id DESC").map(({ more, ...row }): Finding => ({
+    ...row,
+    impact: "",
+    steps: [],
+    fixes: [],
+    ...JSON.parse(more),
+  }));
 
 function openScan(repository: string, branch: string, focus: string) {
   const { lastInsertRowid } = db()
@@ -56,14 +73,19 @@ const noteScan = (id: number, change: Partial<Pick<Scan, "state" | "note" | "too
     .run(change.state ?? null, change.note ?? null, change.tools ?? null, id);
 
 // What the agent reported, with every value brought to a kind the board knows. Returns how many were kept.
-function saveFindings(scan: number, written: unknown) {
+// `quoted` says whether a file of the scanned commit holds the lines a step quotes.
+function saveFindings(scan: number, written: unknown, quoted: (file: string, code: string) => boolean = () => false) {
   const { repository, branch } = db().prepare("SELECT repository, branch FROM scans WHERE id = ?").get(scan) as Scan;
   const rows = Array.isArray(written) ? written.filter((row) => row && typeof row === "object" && row.title) : [];
   const pick = <T extends string>(value: unknown, known: readonly T[], other: T) =>
     known.includes(value as T) ? (value as T) : other;
+  const text = (value: unknown, most = 4000) => String(value ?? "").slice(0, most);
+  const line = (value: unknown) => (Number.isInteger(value) ? (value as number) : 0);
+  const list = (value: unknown) =>
+    Array.isArray(value) ? value.filter((item) => item && typeof item === "object") : [];
   const add = db().prepare(
-    `INSERT INTO findings (scan, repository, branch, kind, severity, title, file, line, detail, suggestion, status, at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?)`,
+    `INSERT INTO findings (scan, repository, branch, kind, severity, title, file, line, detail, suggestion, more, status, at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?)`,
   );
   for (const row of rows.slice(0, 50))
     add.run(
@@ -72,11 +94,28 @@ function saveFindings(scan: number, written: unknown) {
       branch,
       pick(row.kind, kinds, "improvement"),
       pick(row.severity, severities, "minor"),
-      String(row.title).slice(0, 200),
-      String(row.file ?? "").slice(0, 500),
-      Number.isInteger(row.line) ? row.line : 0,
-      String(row.detail ?? "").slice(0, 4000),
-      String(row.suggestion ?? "").slice(0, 4000),
+      text(row.title, 200),
+      text(row.file, 500),
+      line(row.line),
+      text(row.detail),
+      text(row.suggestion),
+      JSON.stringify({
+        impact: text(row.impact, 500),
+        steps: list(row.steps)
+          .slice(0, 8)
+          .map((step): Step => {
+            const [file, code] = [text(step.file, 500), text(step.code)];
+            return { note: text(step.note, 1000), file, line: line(step.line), code, checked: quoted(file, code) };
+          }),
+        fixes: list(row.fixes)
+          .slice(0, 5)
+          .map((fix): Fix => ({
+            file: text(fix.file, 500),
+            line: line(fix.line),
+            before: text(fix.before),
+            after: text(fix.after),
+          })),
+      }),
       new Date().toISOString(),
     );
   return Math.min(rows.length, 50);
@@ -100,4 +139,4 @@ function removeScan(id: number) {
 }
 
 export { findings, kinds, known, moveFinding, noteScan, openScan, removeScan, saveFindings, scans, severities };
-export type { Finding, Scan };
+export type { Finding, Fix, Scan, Step };

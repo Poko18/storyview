@@ -53,7 +53,8 @@ async function Loaded({ searchParams }: { searchParams: Params }) {
       me={data.me}
       now={now.toISOString()}
       days={Array.from({ length: 14 }, (_, index) => {
-        const day = new Date(now.getTime() - (13 - index) * DAY);
+        // By the calendar, not by 24 hours: a day with a clock change is not that long.
+        const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (13 - index));
         return { key: dayKey(day), label: day.toLocaleDateString("en-US", { month: "short", day: "numeric" }) };
       })}
       mine={rows("mine")}

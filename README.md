@@ -83,7 +83,9 @@ to look for: bugs, security, performance, improvements or missing tests. For eac
 of your local clone at that branch and runs Claude Code in it without a terminal, with reading tools only and the
 same limits as a review. What the agent reports lands on a board with four columns: To triage (decide), To fix (you want it fixed, and can
 copy it as a task for an agent), Fixed and Dismissed. Findings are grouped by repository, and the bar above the
-board searches them and filters by repository, kind and severity. A later scan is told what earlier ones reported,
+board searches them and filters by repository, kind and severity. Open a finding to read it as a story: what somebody would notice, how the code gets there step by step with the
+lines that show it, and the change that would fix it as a diff. The app looks up every quoted line in the scanned
+commit and says whether it found it. A later scan is told what earlier ones reported,
 so fixed and dismissed findings do not come back. The scans are listed above the board with their progress. The
 worktree is removed when a scan ends, and the tokens of a scan show on the Usage page.
 

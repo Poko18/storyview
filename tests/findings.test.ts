@@ -7,14 +7,32 @@ const { findings, known, moveFinding, noteScan, openScan, removeScan, saveFindin
 
 test("what the agent reports is saved with kinds the board knows, and goes with its scan", () => {
   const id = openScan("acme/api", "", "bug");
-  const kept = saveFindings(id, [
-    { title: "Off by one", kind: "bug", severity: "major", file: "a.ts", line: 3, detail: "d", suggestion: "s" },
-    { title: "Odd", kind: "nonsense", severity: "huge", line: "x" },
-    { kind: "bug" },
-    "text",
-  ]);
+  const steps = [{ note: "reads one too many", file: "a.ts", line: 3, code: "i <= n" }, "junk"];
+  const fixes = [{ file: "a.ts", line: 3, before: "i <= n", after: "i < n" }];
+  const row = {
+    title: "Off by one",
+    kind: "bug",
+    severity: "major",
+    file: "a.ts",
+    line: 3,
+    detail: "d",
+    suggestion: "s",
+  };
+  const quoted = (file: string, code: string) => file === "a.ts" && code === "i <= n";
+  const kept = saveFindings(
+    id,
+    [
+      { ...row, impact: "The last row is lost.", steps, fixes },
+      { title: "Odd", kind: "nonsense", severity: "huge", line: "x" },
+      { kind: "bug" },
+      "text",
+    ],
+    quoted,
+  );
   assert.equal(kept, 2);
   const [odd, first] = findings();
+  assert.deepEqual(first.steps, [{ note: "reads one too many", file: "a.ts", line: 3, code: "i <= n", checked: true }]);
+  assert.deepEqual([first.impact, first.fixes, odd.steps, odd.fixes], ["The last row is lost.", fixes, [], []]);
   assert.deepEqual([first.kind, first.severity, first.line, first.status], ["bug", "major", 3, "new"]);
   assert.deepEqual([odd.kind, odd.severity, odd.line, odd.repository], ["improvement", "minor", 0, "acme/api"]);
   assert.equal(saveFindings(id, "not a list"), 0);

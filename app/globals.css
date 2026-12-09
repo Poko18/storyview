@@ -523,6 +523,13 @@
     width: min(40rem, calc(100% - 2rem));
   }
 
+  /* A finding with its code: wide enough for a diff, and it scrolls when the story is long. */
+  [data-slot="dialog-content"][data-variant="story"] {
+    width: min(56rem, calc(100% - 2rem));
+    max-height: calc(100dvh - 4rem);
+    overflow-y: auto;
+  }
+
   /* The dialog is the frame of the start panel inside it. */
   [data-slot="dialog-content"][data-variant="review"] {
     width: min(72rem, calc(100% - 2rem));

@@ -72,6 +72,7 @@ function db() {
       line INTEGER NOT NULL,
       detail TEXT NOT NULL,
       suggestion TEXT NOT NULL,
+      more TEXT NOT NULL DEFAULT '{}', -- impact, steps and fixes as JSON
       status TEXT NOT NULL,        -- new, kept, fixed or dismissed
       at TEXT NOT NULL
     );
@@ -80,6 +81,10 @@ function db() {
       rule TEXT NOT NULL           -- as JSON, see lib/rules.ts
     );
   `);
+  // A table made before the column existed. SQLite has no "add if missing", so a second try fails and is ignored.
+  try {
+    opened.exec("ALTER TABLE findings ADD COLUMN more TEXT NOT NULL DEFAULT '{}'");
+  } catch {}
   return (store.storyviewDb = opened);
 }
 
@@ -105,8 +110,12 @@ function write(pull: Target, column: Column, value: string | null) {
 
 function appendLog(pull: Target, line: string) {
   db()
-    .prepare("UPDATE reviews SET log = log || ? WHERE owner = ? AND repository = ? AND number = ?")
-    .run(line + "\n", ...at(pull));
+    .prepare(
+      // Also for a pull request that has no row yet, so a start that failed leaves its reason.
+      `INSERT INTO reviews (owner, repository, number, log) VALUES (?, ?, ?, ?)
+       ON CONFLICT (owner, repository, number) DO UPDATE SET log = coalesce(log, '') || excluded.log`,
+    )
+    .run(...at(pull), line + "\n");
 }
 
 // Every pull request the agent has reviewed, with when, and when you last sent a review of it.

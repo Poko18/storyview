@@ -1,6 +1,7 @@
 import "server-only";
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -43,7 +44,8 @@ const prompt = (ask: Ask) =>
         ]
       : []),
     ...(ask.extra ? [`The reviewer asks, for this scan:\n${ask.extra}`] : []),
-    `The message that ends your work is a JSON object only, no text around it and no code fence: {"findings": [{"title": "one line", "kind": "${kinds.join(" | ")}", "severity": "major | minor | nit", "file": "path from the repository root", "line": 1, "detail": "what is wrong and how you know", "suggestion": "what to do about it"}]}`,
+    `The message that ends your work is a JSON object only, no text around it and no code fence: {"findings": [{"title": "one line", "kind": "${kinds.join(" | ")}", "severity": "major | minor | nit", "file": "path from the repository root", "line": 1, "impact": "one sentence: what somebody using it would notice", "detail": "what is wrong, in two or three sentences", "steps": [{"note": "what happens here", "file": "path", "line": 1, "code": "the lines, copied exactly"}], "suggestion": "what to do about it", "fixes": [{"file": "path", "line": 1, "before": "the lines as they are, copied exactly", "after": "the lines as they should be"}]}]}`,
+    "`steps` tell how the code gets to the wrong result, in the order it runs: two to five of them, each quoting at most 12 lines exactly as they are in the file, since the quotes are checked against the files. `fixes` hold the smallest change that solves it, and stay empty when that takes more than a few lines.",
   ].join("\n\n");
 
 // One scan: a worktree of your local clone at the branch, the agent in it with reading tools only, and
@@ -62,11 +64,16 @@ async function run(id: number, ask: Ask, signal: AbortSignal) {
       signal,
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
     });
-  noteScan(id, { note: `Fetching ${ask.branch || "the default branch"}` });
-  await git("fetch", found.remote, ask.branch || "HEAD");
-  const sha = (await git("rev-parse", "FETCH_HEAD")).stdout.trim();
-  await git("worktree", "add", "--force", "--detach", place, sha);
+  // A ref of its own: FETCH_HEAD belongs to whichever fetch in this clone came last.
+  const ref = `refs/storyview/scan-${id}`;
   try {
+    noteScan(id, { note: `Fetching ${ask.branch || "the default branch"}` });
+    await git("fetch", found.remote, `+${ask.branch || "HEAD"}:${ref}`);
+    const sha = (await git("rev-parse", ref)).stdout.trim();
+    // A scan cut off earlier may have left this folder, and SQLite hands out the number of a removed scan again.
+    await rm(place, { recursive: true, force: true });
+    await git("worktree", "prune");
+    await git("worktree", "add", "--force", "--detach", place, sha);
     const session = randomUUID();
     const { command, flags, env } = await launch(ask.model, ask.effort);
     noteScan(id, { note: "The agent starts" });
@@ -81,6 +88,8 @@ async function run(id: number, ask: Ask, signal: AbortSignal) {
     let rest = "";
     let result = "";
     let complaint = "";
+    child.stdout!.setEncoding("utf8");
+    child.stderr!.setEncoding("utf8");
     child.stderr!.on("data", (text) => (complaint = (complaint + text).slice(-2000)));
     child.stdout!.on("data", (chunk) => {
       const rows = (rest + chunk).split("\n");
@@ -101,13 +110,24 @@ async function run(id: number, ask: Ask, signal: AbortSignal) {
     const file = await transcript(session);
     if (file) saveUsage(`${ask.repository}@${ask.branch || "HEAD"}`, session, await readFile(file, "utf8"));
     if (code !== 0) throw new Error(complaint.trim().split("\n").at(-1) || `claude exited with ${code}.`);
-    const count = saveFindings(id, (answer(result) as { findings?: unknown }).findings);
+    // Whether the checkout holds the quoted lines, whatever their indentation. Only inside the checkout.
+    const squash = (text: string) => text.replace(/\s+/g, " ").trim();
+    const quoted = (file: string, code: string) => {
+      const target = path.resolve(place, file);
+      if (!code.trim() || !target.startsWith(place + path.sep)) return false;
+      try {
+        return squash(readFileSync(target, "utf8")).includes(squash(code));
+      } catch {
+        return false;
+      }
+    };
+    const count = saveFindings(id, (answer(result) as { findings?: unknown }).findings, quoted);
     noteScan(id, { state: "done", note: `${count} ${count === 1 ? "finding" : "findings"} at ${sha.slice(0, 7)}` });
   } finally {
     // Not through `git` above: its switch is already thrown after a stop, and the worktree must still go.
-    await exec("git", ["-C", found.repository, "worktree", "remove", "--force", place], { timeout: 60_000 }).catch(() =>
-      rm(place, { recursive: true, force: true }),
-    );
+    const tidy = (...args: string[]) => exec("git", ["-C", found.repository, ...args], { timeout: 60_000 });
+    await tidy("worktree", "remove", "--force", place).catch(() => rm(place, { recursive: true, force: true }));
+    await tidy("update-ref", "-d", ref).catch(() => {});
   }
 }
 
@@ -140,8 +160,10 @@ const stopScan = (id: number) => void running.get(Number(id))?.abort();
 // The scans, with one that this server no longer runs marked as failed: it was cut off by a restart.
 function listScans() {
   for (const scan of scans())
-    if (scan.state === "running" && !running.has(scan.id))
+    if (scan.state === "running" && !running.has(scan.id)) {
       noteScan(scan.id, { state: "failed", note: "Cut off by a restart of the app." });
+      void rm(path.join(homedir(), ".storyview", "scans", String(scan.id)), { recursive: true, force: true });
+    }
   return scans();
 }
 
