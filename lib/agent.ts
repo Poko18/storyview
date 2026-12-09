@@ -236,7 +236,8 @@ async function work(pull: Pull, choice: Choice, note: (step: Step) => Promise<vo
     `Diff, with line numbers:\n${numbered(pull.files)}`,
   ].join("\n\n");
 
-  const [command, ...flags] = commands[choice.agent](model, effort, Boolean(place), await settings());
+  const file = await settings();
+  const [command, ...flags] = commands[choice.agent](model, effort, Boolean(place), file);
   await note({ kind: "note", text: `${choice.agent} started with ${choice.model}, ${effort} effort` });
   const reply = await new Promise<string>((resolve, reject) => {
     // Outside a checkout it runs away from this repository, so it does not pick up its instructions.
@@ -267,7 +268,7 @@ async function work(pull: Pull, choice: Choice, note: (step: Step) => Promise<vo
           // Resumed with the limits it ran under: the folder still holds the author's code.
           void note({
             kind: "resume",
-            text: `cd ${place} && claude --resume ${event.session_id} --setting-sources "" --strict-mcp-config --tools "Read,Grep,Glob,Bash" --disallowedTools "Bash(git remote:*)" "Bash(git config:*)" "Bash(git ls-remote:*)"`,
+            text: `cd ${place} && claude --resume ${event.session_id} --setting-sources "" --settings ${file} --strict-mcp-config --tools "Read,Grep,Glob,Bash" --disallowedTools "Bash(git remote:*)" "Bash(git config:*)" "Bash(git ls-remote:*)"`,
           });
         }
         if (event.type === "result") final = String(event.result ?? "");
@@ -358,12 +359,18 @@ function stop(pull: Target) {
 async function cleanup(pull: Target) {
   if (running(pull)) throw new Error("The review is still running. Stop it first.");
   const place = worktree(pull);
-  // Your own edits or commits there are not the app's to delete. A folder git cannot read is: its
-  // clone is gone, and nothing can be compared.
-  // One with no record is the app's own unfinished checkout.
-  const now = await shape(place).catch(() => null);
+  // Your own edits or commits there are not the app's to delete. A folder that is no git worktree
+  // any more is: its clone is gone, and nothing can be compared. One with no record is the app's own
+  // unfinished checkout. When git does not answer in time, nothing is deleted.
+  const tree = await exec("git", ["-C", place, "rev-parse", "--git-dir"], { timeout: 60_000 }).then(
+    () => true,
+    (error) => {
+      if (error.killed) throw new Error("git did not answer, so the worktree stays.");
+      return false;
+    },
+  );
   const recorded = await readFile(`${place}.status`, "utf8").catch(() => null);
-  if (now !== null && recorded !== null && now !== recorded)
+  if (tree && recorded !== null && (await shape(place)) !== recorded)
     throw new Error(
       `The worktree has changes of its own, so the app leaves it. Move them, then run: git worktree remove --force ${place}`,
     );

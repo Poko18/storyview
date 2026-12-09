@@ -2,7 +2,7 @@
 
 import { updateTag } from "next/cache";
 import { outgoing } from "@/lib/review-check";
-import { markSent, saveDraft, type Draft } from "@/lib/review";
+import { markSent, saveDraft, savedSent, type Draft } from "@/lib/review";
 import type { Target } from "@/lib/agents";
 import { cleanup, start, status, stop } from "@/lib/agent";
 import { TAG, amend, explain, pull, pullTag, submit, token } from "@/lib/github";
@@ -72,12 +72,15 @@ async function changePull(pr: Target, kind: "reviewer" | "label" | "assignee", v
 // place the app writes a review, and it runs only when you press Submit.
 async function submitReview(
   pr: Target,
-  review: { commit: string; verdict: string; body: string; comments: unknown[] },
+  review: { commit: string; verdict: string; body: string; comments: unknown[]; sent: string | null },
 ) {
   try {
     const { personal, target } = checked(pr);
     // The commit the page showed: the line numbers of the comments are those of its diff.
     if (!/^[0-9a-f]{40}$/.test(String(review.commit))) throw new Error("Not a commit.");
+    // A page that missed a send still shows what went out as waiting, and would post it again.
+    if ((savedSent(target)?.at ?? null) !== (review.sent ?? null))
+      throw new Error("A review was sent since this page loaded. Reload the page before you send another.");
     const out = outgoing(review);
     const url = await submit(personal, target, { commit: review.commit, ...out });
     // GitHub has the review by now. A local record that fails must not make it look unsent.

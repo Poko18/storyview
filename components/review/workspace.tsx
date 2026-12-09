@@ -557,6 +557,7 @@ function Workspace({
                   const gone = new Set(kept.map((note) => note.id));
                   const result = await submitReview(pull, {
                     commit: sha,
+                    sent: sent?.at ?? null,
                     verdict,
                     body,
                     comments: kept.map(({ path, line, side, body }) => ({ path, line, side, body })),
