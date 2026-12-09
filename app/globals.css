@@ -178,6 +178,18 @@
     overflow: hidden;
   }
 
+  /* A meter fills as its value grows, and the rest of its track stays in view. */
+  [data-variant="meter"] [data-slot="progress-track"] {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--color-ink-700);
+  }
+
+  [data-variant="meter"] [data-slot="progress-indicator"] {
+    border-radius: 999px;
+    background: currentColor;
+  }
+
   [data-slot="progress-indicator"][data-indeterminate] {
     inset-inline: auto;
     width: 40%;
