@@ -204,7 +204,11 @@ async function work(pull: Pull, choice: Choice, note: (step: Step) => Promise<vo
           continue;
         }
         if (event.type === "system" && event.subtype === "init" && place) {
-          void note({ kind: "resume", text: `cd ${place} && claude --resume ${event.session_id}` });
+          // Resumed with the limits it ran under: the folder still holds the author's code.
+          void note({
+            kind: "resume",
+            text: `cd ${place} && claude --resume ${event.session_id} --setting-sources "" --strict-mcp-config --tools "Read,Grep,Glob,Bash"`,
+          });
         }
         if (event.type === "result") final = String(event.result ?? "");
         for (const step of told(event, place)) void note(step);
@@ -215,7 +219,9 @@ async function work(pull: Pull, choice: Choice, note: (step: Step) => Promise<vo
     child.on("close", (code, signal) =>
       code === 0
         ? resolve(final)
-        : reject(new Error(signal ? "Stopped." : `${command} stopped: ${(problem || all).trim().slice(-400)}`)),
+        : reject(
+            new Error(signal ? "Stopped." : `${command} stopped: ${(final || problem || all).trim().slice(-400)}`),
+          ),
     );
     child.stdin.end(prompt);
   });

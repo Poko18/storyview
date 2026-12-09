@@ -94,7 +94,8 @@ function saveReview(pull: Target, review: Review) {
   const typed = {
     // An empty summary is not an edit: the page clears it once a review is sent.
     body: old?.body.trim() && old.body !== before?.body ? old.body : undefined,
-    verdict: old && old.verdict !== (before?.verdict ?? "comment") ? old.verdict : undefined,
+    // A verdict that already went to GitHub is not a choice for the next review.
+    verdict: old && !savedSent(pull) && old.verdict !== (before?.verdict ?? "comment") ? old.verdict : undefined,
   };
   const yours = own(old).length || typed.body !== undefined || typed.verdict !== undefined;
   write(pull, "review", JSON.stringify(review));
