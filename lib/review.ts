@@ -125,12 +125,20 @@ function saveDraft(
 
 // What went out is unchecked and the summary cleared here, not only on the page, so a closed tab cannot
 // leave it queued for a second send.
-function markSent(pull: Target, url: string) {
+type Place = { path: string; line: number; side: "LEFT" | "RIGHT"; body: string };
+
+// Only what went out: the page that sent it may have shown an older review than the one saved by now.
+function markSent(pull: Target, url: string, out: { body: string; comments: Place[] }) {
   const review = savedReview(pull);
   const draft = savedDraft(pull) ?? (review && joined(review, []));
   if (draft) {
-    const notes = draft.notes.map((note) => ({ ...note, kept: false }));
-    write(pull, "draft", JSON.stringify({ ...draft, body: "", notes } satisfies Draft));
+    const same = (a: Place, b: Place) =>
+      a.path === b.path && a.line === b.line && a.side === b.side && a.body === b.body;
+    const notes = draft.notes.map((note) =>
+      out.comments.some((sent) => same(sent, note)) ? { ...note, kept: false } : note,
+    );
+    const body = draft.body === out.body ? "" : draft.body;
+    write(pull, "draft", JSON.stringify({ ...draft, body, notes } satisfies Draft));
   }
   write(pull, "sent", JSON.stringify({ at: new Date().toISOString(), url } satisfies Sent));
 }

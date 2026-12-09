@@ -70,6 +70,10 @@ function Workspace({
   const [again, setAgain] = useState(false);
   const [read, setRead] = useState<string[]>([]);
   const [draft, setDraft] = useState<Spot | null>(null);
+  const [typing] = useState(() => new Map<string, string>());
+  // Set again when a save lands on something other than what the page now shows.
+  const [behind, setBehind] = useState(0);
+  const latest = useRef("");
   const [notes, setNotes] = useState<Note[]>(
     () =>
       kept0?.notes ??
@@ -86,6 +90,7 @@ function Workspace({
   const router = useRouter();
   useEffect(() => {
     const now = JSON.stringify({ verdict, body, notes });
+    latest.current = now;
     // Back at what is stored, for example an edit undone at once: nothing is waiting to be saved.
     if (now === stored.current) return void (unsaved.current = null);
     const save = () => {
@@ -104,6 +109,8 @@ function Workspace({
         () => {
           stored.current = now;
           setUnkept("");
+          // An edit undone while this save was on its way: what is stored is now the undone state.
+          if (latest.current !== now) setBehind((count) => count + 1);
         },
         () => setUnkept("Your last edits could not be saved. Change something to try again."),
       );
@@ -117,7 +124,7 @@ function Workspace({
     return () => clearTimeout(timer);
     // The pull request of a page never changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [verdict, body, notes]);
+  }, [verdict, body, notes, behind]);
 
   const parsed = Object.fromEntries(files.map((file) => [file.path, file.patch ? parse(file.patch) : []]));
   // What you wrote in the last moment is saved first, so the new page starts with it.
@@ -130,10 +137,13 @@ function Workspace({
   const stale = kept.filter((note) => note.head && note.head !== commit).length;
   // Go to a comment, chapter or file. One the story does not show is in the full diff.
   const jump = (id: string) => {
-    const target = document.getElementById(id);
+    // Not `getElementById`: Next keeps pages you left mounted but hidden, and their ids repeat.
+    const find = () =>
+      [...document.querySelectorAll(`[id="${CSS.escape(id)}"]`)].find((element) => element.checkVisibility());
+    const target = find();
     if (target) return target.scrollIntoView({ block: "start", behavior: "smooth" });
     setMode("Files");
-    setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: "start" }), 50);
+    setTimeout(() => find()?.scrollIntoView({ block: "start" }), 50);
   };
 
   return (
@@ -142,6 +152,7 @@ function Workspace({
         notes,
         draft,
         setDraft,
+        typing,
         add: (spot, text) => {
           setNotes([
             ...notes,
@@ -181,7 +192,7 @@ function Workspace({
             // Stays open when the run ends, so a failed one can say why.
             setAgain(true);
             // A saved review replaces this page, so not while a comment is being written.
-            if (document.querySelector('[data-slot="thread"] [data-slot="markdown-editor"]')) setWaiting(true);
+            if (typing.size) setWaiting(true);
             else void load();
           }}
         />

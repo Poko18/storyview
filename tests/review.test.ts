@@ -67,7 +67,7 @@ test("what already went to GitHub is not carried into the next review", () => {
   const pull = fresh();
   saveReview(pull, review("1"));
   saveDraft(pull, "1", { verdict: "approve", body: "", notes: [mine("x")] });
-  markSent(pull, "https://example.com/review");
+  markSent(pull, "https://example.com/review", { body: "", comments: [mine("x")] });
   saveReview(pull, review("2", { body: "second summary", verdict: "request_changes" }));
   assert.deepEqual([savedDraft(pull)?.body, savedDraft(pull)?.verdict], ["second summary", "request_changes"]);
 });
@@ -94,7 +94,26 @@ test("a late save from a page showing the older review cannot replace the new sh
 test("a sent review leaves nothing queued, also when the page never saved again", () => {
   const pull = fresh();
   saveReview(pull, review("1"));
-  markSent(pull, "https://example.com/review");
+  const agent = { path: "a.ts", line: 1, side: "RIGHT" as const, body: "agent" };
+  markSent(pull, "https://example.com/review", { body: "agent summary", comments: [agent] });
   const draft = savedDraft(pull)!;
   assert.deepEqual([draft.body, draft.notes.map((note) => note.kept)], ["", [false]]);
+});
+
+test("sending from a page that showed an older review leaves the newer suggestions alone", () => {
+  const pull = fresh();
+  saveDraft(pull, null, { verdict: "comment", body: "", notes: [mine("x")] });
+  saveReview(pull, review("1"));
+  markSent(pull, "https://example.com/review", { body: "", comments: [mine("x")] });
+  const draft = savedDraft(pull)!;
+  assert.deepEqual(
+    [draft.body, draft.notes.map((note) => [note.id, note.kept])],
+    [
+      "agent summary",
+      [
+        ["c1", true],
+        ["x", false],
+      ],
+    ],
+  );
 });

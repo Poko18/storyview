@@ -13,7 +13,14 @@ import { saveReview } from "@/lib/review";
 
 const exec = promisify(execFile);
 
-type Pull = Target & { title: string; body: string; commit: string; sha: string; files: ChangedFile[] };
+type Pull = Target & {
+  title: string;
+  body: string;
+  commit: string;
+  sha: string;
+  changedFiles: number;
+  files: ChangedFile[];
+};
 type Choice = { agent: string; model: string; effort: string };
 
 // How each agent in `lib/agents.ts` is started. `inside` says whether it sits in a checkout of the pull request.
@@ -197,6 +204,11 @@ async function work(pull: Pull, choice: Choice, note: (step: Step) => Promise<vo
     `${pull.owner}/${pull.repository} #${pull.number}`,
     `Title: ${pull.title}`,
     `Description:\n${pull.body}`,
+    ...(pull.changedFiles > pull.files.length || pull.files.some((file) => !file.patch)
+      ? [
+          `The diff below is not the whole change: ${pull.changedFiles} files changed, ${pull.files.length} are listed, and a file that is large or binary has no lines. Read the rest in the checkout if you can, and say in "reason" what you did not see.`,
+        ]
+      : []),
     `Diff, with line numbers:\n${numbered(pull.files)}`,
   ].join("\n\n");
 

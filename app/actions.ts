@@ -77,8 +77,9 @@ async function submitReview(
     const { personal, target } = checked(pr);
     // The commit the page showed: the line numbers of the comments are those of its diff.
     if (!/^[0-9a-f]{40}$/.test(String(review.commit))) throw new Error("Not a commit.");
-    const url = await submit(personal, target, { commit: review.commit, ...outgoing(review) });
-    markSent(target, url);
+    const out = outgoing(review);
+    const url = await submit(personal, target, { commit: review.commit, ...out });
+    markSent(target, url, out);
     updateTag(pullTag(target.owner, target.repository, target.number));
     return { url };
   } catch (error) {

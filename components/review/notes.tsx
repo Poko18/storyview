@@ -38,7 +38,18 @@ const Notes = createContext<{
   add: (spot: Spot, body: string) => void;
   change: (id: string, patch: Partial<Note>) => void;
   remove: (id: string) => void;
-}>({ notes: [], draft: null, setDraft: () => {}, add: () => {}, change: () => {}, remove: () => {} });
+  // Text in an open comment box, by note id or "new". The diff lines unmount when the view changes
+  // or a file is collapsed, and the text must outlive that.
+  typing: Map<string, string>;
+}>({
+  notes: [],
+  draft: null,
+  setDraft: () => {},
+  add: () => {},
+  change: () => {},
+  remove: () => {},
+  typing: new Map(),
+});
 
 function Prose({ text }: { text: string }) {
   return text.split("`").map((part, index) =>
@@ -53,26 +64,42 @@ function Prose({ text }: { text: string }) {
 }
 
 function Editor({
+  id,
   start = "",
   action,
   original,
   onSave,
   onCancel,
 }: {
+  id: string;
   start?: string;
   action: string;
   original?: string;
   onSave: (body: string) => void;
   onCancel: () => void;
 }) {
-  const [body, setBody] = useState(start);
+  const { typing } = use(Notes);
+  const [body, setBody] = useState(typing.get(id) ?? start);
+  const done = (then: () => void) => {
+    typing.delete(id);
+    then();
+  };
 
   return (
     <div className="flex flex-col gap-2">
-      <MarkdownEditor autoFocus label="Comment" value={body} onChange={setBody} original={original} />
+      <MarkdownEditor
+        autoFocus
+        label="Comment"
+        value={body}
+        onChange={(next) => {
+          typing.set(id, next);
+          setBody(next);
+        }}
+        original={original}
+      />
       <div className="flex justify-end gap-2">
-        <Button onClick={onCancel}>Cancel</Button>
-        <Button data-variant="primary" disabled={!body.trim()} onClick={() => onSave(body.trim())}>
+        <Button onClick={() => done(onCancel)}>Cancel</Button>
+        <Button data-variant="primary" disabled={!body.trim()} onClick={() => done(() => onSave(body.trim()))}>
           {action}
         </Button>
       </div>
@@ -81,8 +108,8 @@ function Editor({
 }
 
 function NoteCard({ note, original }: { note: Note; original?: string }) {
-  const { change, remove } = use(Notes);
-  const [editing, setEditing] = useState(false);
+  const { change, remove, typing } = use(Notes);
+  const [editing, setEditing] = useState(typing.has(note.id));
 
   return (
     <article
@@ -122,6 +149,7 @@ function NoteCard({ note, original }: { note: Note; original?: string }) {
       </header>
       {editing ? (
         <Editor
+          id={note.id}
           start={note.body}
           original={original}
           action="Save"
@@ -185,6 +213,7 @@ function Lines({ path, lines }: { path: string; lines: Line[] }) {
                       ))}
                       {here(draft) && spot && (
                         <Editor
+                          id="new"
                           action="Add comment"
                           original={line.text.slice(1)}
                           onCancel={() => setDraft(null)}
