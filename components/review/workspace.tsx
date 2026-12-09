@@ -55,6 +55,9 @@ function Workspace({
   const [sending, send] = useTransition();
   const [sent, setSent] = useState(sent0);
   const [problem, setProblem] = useState("");
+  const [unkept, setUnkept] = useState("");
+  // An agent run ended while you were writing a comment: the page waits with loading its result.
+  const [waiting, setWaiting] = useState(false);
   const [running, setRunning] = useState(started);
   const [mode, setMode] = useState(review ? "Story" : "Files");
   const [filter, setFilter] = useState("");
@@ -85,9 +88,9 @@ function Workspace({
       return keepDraft(pull, review?.createdAt ?? null, { verdict, body, notes }).then(
         () => {
           stored.current = now;
-          setProblem("");
+          setUnkept("");
         },
-        () => setProblem("Your last edits could not be saved. Change something to try again."),
+        () => setUnkept("Your last edits could not be saved. Change something to try again."),
       );
     };
     unsaved.current = save;
@@ -98,6 +101,12 @@ function Workspace({
   }, [verdict, body, notes]);
 
   const parsed = Object.fromEntries(files.map((file) => [file.path, file.patch ? parse(file.patch) : []]));
+  // What you wrote in the last moment is saved first, so the new page starts with it.
+  const load = async () => {
+    setWaiting(false);
+    await unsaved.current?.();
+    router.refresh();
+  };
   const kept = notes.filter((note) => note.kept);
   const stale = kept.filter((note) => note.head && note.head !== commit).length;
   // Go to a comment, chapter or file. One the story does not show is in the full diff.
@@ -152,12 +161,23 @@ function Workspace({
             if (next) return;
             // Stays open when the run ends, so a failed one can say why.
             setAgain(true);
-            // A saved review replaces this page. What you wrote in the last moment is saved first,
-            // so the new page starts with it.
-            await unsaved.current?.();
-            router.refresh();
+            // A saved review replaces this page, so not while a comment is being written.
+            if (draft) setWaiting(true);
+            else void load();
           }}
         />
+      )}
+      {waiting && (
+        <p role="status" className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+          The agent run has ended. Finish your comment, then load its result.
+          <Button onClick={load}>Load result</Button>
+        </p>
+      )}
+      {review && review.head !== commit && (
+        <p className="text-sm text-amber">
+          The pull request has new commits since this review ({review.head} → {commit}). The story and its comments
+          describe the older code, and the lines shown under them may have moved. Review again to be sure.
+        </p>
       )}
 
       <div className="@container">
@@ -437,6 +457,11 @@ function Workspace({
             >
               {sending ? "Sending…" : sent ? "Submit another review" : "Submit review to GitHub"}
             </Button>
+            {unkept && (
+              <p role="alert" className="text-sm text-coral">
+                {unkept}
+              </p>
+            )}
             {problem && (
               <p role="alert" className="text-sm text-coral">
                 {problem}
