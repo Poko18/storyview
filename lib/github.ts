@@ -267,8 +267,8 @@ const PAGES = 10;
 // 1,000 results per query and pages only one after another, so the range is read in week-long windows side by side.
 // ponytail: a window with more than 1,000 pull requests is cut off there. Shrink WINDOW if that happens.
 // One week of opened pull requests, counted per day and outcome. A past week is kept for hours, because it
-// rarely changes and the year costs about 60 requests. The current week is kept for minutes, so a new pull
-// request shows up soon.
+// rarely changes and the year costs about 60 requests. The last five weeks are kept for minutes: new pull
+// requests show up soon, and recent ones are still being merged and closed.
 async function week(token: string, scope: string, index: number, current: boolean) {
   "use cache";
   if (current) cacheLife("minutes");
@@ -311,7 +311,7 @@ async function calendar(token: string, owners: string[]): Promise<Day[]> {
   const first = Math.floor(start / (WINDOW * DAY));
   const last = Math.floor(today / (WINDOW * DAY));
   const weeks = await Promise.all(
-    Array.from({ length: last - first + 1 }, (_, index) => week(token, scope, first + index, first + index === last)),
+    Array.from({ length: last - first + 1 }, (_, index) => week(token, scope, first + index, first + index > last - 5)),
   );
   const counted = Object.assign({}, ...weeks) as Record<string, number[]>;
 

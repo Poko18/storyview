@@ -12,7 +12,8 @@ function db() {
   // STORYVIEW_DB moves the file, and ":memory:" keeps it out of the disk for tests.
   const file = process.env.STORYVIEW_DB || path.join(process.cwd(), "data", "storyview.db");
   if (file !== ":memory:") mkdirSync(path.dirname(file), { recursive: true });
-  const opened = new DatabaseSync(file);
+  // Waits for another process that holds the file, and does not fail at once.
+  const opened = new DatabaseSync(file, { timeout: 5000 });
   opened.exec(`
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS reviews (

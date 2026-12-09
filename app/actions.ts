@@ -82,11 +82,14 @@ async function submitReview(
     const url = await submit(personal, target, { commit: review.commit, ...out });
     // GitHub has the review by now. A local record that fails must not make it look unsent.
     let at = new Date().toISOString();
+    let unrecorded = false;
     try {
       at = markSent(target, url, out).at;
-    } catch {}
+    } catch {
+      unrecorded = true;
+    }
     updateTag(pullTag(target.owner, target.repository, target.number));
-    return { url, at };
+    return { url, at, unrecorded };
   } catch (error) {
     return failed(error);
   }

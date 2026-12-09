@@ -124,7 +124,14 @@ function saveDraft(
   const next: Draft = {
     verdict: typed.verdict ? draft.verdict : now.verdict,
     body: typed.body ? draft.body : now.body,
-    notes: [...now.notes.filter((note) => note.by === "agent"), ...own(draft)],
+    notes: [
+      ...now.notes.filter((note) => note.by === "agent"),
+      // A comment unchecked here, for example because it was sent, is not checked again by a page that
+      // does not know of it.
+      ...own(draft).map((note) =>
+        now.notes.some((other) => other.id === note.id && !other.kept) ? { ...note, kept: false } : note,
+      ),
+    ],
   };
   if (JSON.stringify(next) !== JSON.stringify(now)) write(pull, "draft", JSON.stringify(next));
 }

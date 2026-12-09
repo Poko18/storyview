@@ -48,6 +48,7 @@ function Workspace({
   commit,
   sha,
   sent: sent0,
+  trouble,
   draft: kept0,
 }: {
   pull: Target;
@@ -57,6 +58,7 @@ function Workspace({
   commit: string;
   sha: string;
   sent: Sent | null;
+  trouble: string | null;
   draft: Draft | null;
 }) {
   const [sending, send] = useTransition();
@@ -247,6 +249,11 @@ function Workspace({
             else void load();
           }}
         />
+      )}
+      {trouble && !running && !again && (
+        <p role="alert" className="text-sm text-coral">
+          The last agent run did not finish: {trouble}
+        </p>
       )}
       {waiting && (
         <p role="status" className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
@@ -557,7 +564,13 @@ function Workspace({
                     error:
                       "The app did not answer, so it is not known whether the review went out. Check on GitHub before you send it again.",
                   }));
-                  setProblem("error" in result ? result.error : "");
+                  setProblem(
+                    "error" in result
+                      ? result.error
+                      : result.unrecorded
+                        ? "GitHub has the review, but the app could not record that. After a reload it will look unsent: do not send it again."
+                        : "",
+                  );
                   if (!("url" in result)) return;
                   setSent({ at: result.at, url: result.url });
                   // What went out is unchecked and the summary cleared, so a next review does not repeat it.

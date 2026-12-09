@@ -130,3 +130,21 @@ test("a page that missed a send cannot queue what went out again", () => {
   assert.deepEqual(ids(savedDraft(pull)), ["x"]);
   assert.equal(before, null);
 });
+
+test("a late save does not check a comment again that was unchecked since", () => {
+  const pull = fresh();
+  saveDraft(pull, null, { verdict: "comment", body: "", notes: [mine("x")] });
+  saveReview(pull, review("1"));
+  markSent(pull, "https://example.com/review", { body: "", comments: [mine("x")] });
+  saveReview(pull, review("2"));
+  saveDraft(pull, "1", { verdict: "comment", body: "", notes: [mine("x"), mine("y")] });
+  assert.deepEqual(
+    savedDraft(pull)
+      ?.notes.filter((note) => note.by === "you")
+      .map((note) => [note.id, note.kept]),
+    [
+      ["x", false],
+      ["y", true],
+    ],
+  );
+});

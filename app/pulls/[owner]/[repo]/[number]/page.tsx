@@ -17,7 +17,7 @@ import { Description, Details } from "@/components/review/details";
 import { PinnedBar } from "@/components/review/pinned-bar";
 import { Workspace } from "@/components/review/workspace";
 import { explain, pull, token, viewer, type Owner } from "@/lib/github";
-import { running } from "@/lib/agent";
+import { running, status } from "@/lib/agent";
 import { savedDraft, savedSent, savedReview } from "@/lib/review";
 
 type Params = Promise<{ owner: string; repo: string; number: string }>;
@@ -86,6 +86,8 @@ async function Detail({ params }: { params: Params }) {
 
   const target = { owner, repository: repo, number: Number(number) };
   const review = savedReview(target);
+  // A run that failed while you were away must still say so.
+  const last = (await status(target)).steps.at(-1);
   // Everyone asked or with a verdict, then those who only left comments.
   const known = new Set([data.author.login, ...data.reviewers.map((reviewer) => reviewer.login)]);
   const reviewers = [
@@ -179,6 +181,7 @@ async function Detail({ params }: { params: Params }) {
         sent={savedSent(target)}
         draft={savedDraft(target)}
         running={running({ owner, repository: repo, number: Number(number) })}
+        trouble={last?.kind === "error" ? last.text : null}
       />
       {data.changedFiles > data.files.length && (
         <p className="text-muted-foreground">The first {data.files.length} files are shown. See the rest on GitHub.</p>
