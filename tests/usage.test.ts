@@ -47,7 +47,7 @@ test("the cost follows the price of each kind of token", () => {
 });
 
 test("saving a session again replaces its numbers", () => {
-  const pull = { owner: "acme", repository: "api", number: 7 };
+  const pull = "acme/api#7";
   saveUsage(pull, "s1", transcript);
   saveUsage(pull, "s1", transcript);
   assert.equal(used().length, 1);

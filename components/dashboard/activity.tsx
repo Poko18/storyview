@@ -2,7 +2,7 @@
 
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { CircleAlertIcon, CircleCheckIcon, CircleDashedIcon, CircleDotIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PullRequest } from "@/lib/github";
 import { Board, BoardColumn } from "./board";
 import { DayBars } from "./day-bars";
@@ -86,7 +86,11 @@ function Activity({
   const [who, setWho] = useState("people");
   // The time of the last visit, read after the first paint so the server and the browser draw the same.
   const [seen, setSeen] = useState("");
+  // Once: in development React runs an effect twice, and the second run would read what the first wrote.
+  const read = useRef(false);
   useEffect(() => {
+    if (read.current) return;
+    read.current = true;
     let before = "";
     try {
       before = localStorage.getItem(SEEN) ?? "";
@@ -110,8 +114,11 @@ function Activity({
         mine: event.pull.author === me,
         review: asked.has(id(event.pull)),
         everyone: by(event.pull.author) || by(event.actor.login),
-      })[scope] &&
-      (who === "all" || (event.actor.login !== me && (who === "bots" || !event.actor.bot))),
+      })[scope],
+  );
+  // Whose events the feed lists. The numbers and the chart count everyone's.
+  const listed = inScope.filter(
+    (event) => who === "all" || (event.actor.login !== me && (who === "bots" || !event.actor.bot)),
   );
 
   const placed = columns.map((column, index) => ({
@@ -221,9 +228,9 @@ function Activity({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="flex items-baseline gap-3 text-xl font-medium">
             What happened
-            {seen && inScope.some((event) => event.at > seen) && (
+            {seen && listed.some((event) => event.at > seen) && (
               <span className="text-sm font-normal text-lilac">
-                {inScope.filter((event) => event.at > seen).length} new since your last visit
+                {listed.filter((event) => event.at > seen).length} new since your last visit
               </span>
             )}
           </h2>
@@ -234,8 +241,13 @@ function Activity({
             <SegmentedControlItem value="all">Everything</SegmentedControlItem>
           </SegmentedControl>
         </div>
-        {inScope.length === 0 && <p className="text-muted-foreground">Nothing in the last two weeks.</p>}
-        <Feed events={inScope.map((event) => ({ ...event, fresh: Boolean(seen) && event.at > seen }))} />
+        {scope === "everyone" && (
+          <p className="text-sm text-subtle-foreground">
+            The feed and the numbers above cover the pull requests you are part of, not everyone&apos;s.
+          </p>
+        )}
+        {listed.length === 0 && <p className="text-muted-foreground">Nothing in the last two weeks.</p>}
+        <Feed events={listed.map((event) => ({ ...event, fresh: Boolean(seen) && event.at > seen }))} />
       </section>
     </>
   );

@@ -27,7 +27,8 @@ const holds = (row: PullRequest) =>
     },
     row.verdict !== "draft" &&
       row.verdict !== "approved" &&
-      row.reviewers.length === 0 && { label: "No reviewer", tone: "text-sun" },
+      row.reviewers.length === 0 &&
+      !row.reviewed && { label: "No reviewer", tone: "text-sun" },
     row.verdict === "approved" && { label: "Approved", tone: "text-mint" },
   ].filter((hold) => hold !== false);
 

@@ -3,9 +3,10 @@
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import type { ChangedFile as File } from "@/lib/github";
 
-function ChangedFile({ file, children }: { file: File; children: React.ReactNode }) {
+// `anchor` is off for a second listing of the same files on one page: a jump goes to the first.
+function ChangedFile({ file, anchor = true, children }: { file: File; anchor?: boolean; children: React.ReactNode }) {
   return (
-    <Collapsible defaultOpen id={file.path} className="scroll-mt-8">
+    <Collapsible defaultOpen id={anchor ? file.path : undefined} className="scroll-mt-8">
       <CollapsibleTrigger>
         <span className="truncate font-mono text-sm">{file.path}</span>
         <span className="ml-auto flex shrink-0 items-center gap-3 text-sm tabular-nums">

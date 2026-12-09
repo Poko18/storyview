@@ -247,7 +247,14 @@ function Workspace({
           Reviewed by {review.agent} with {review.model}, {review.effort} effort, at commit
           <code className="font-mono">{review.head}</code>
           {!running && (
-            <Button data-variant="quiet" aria-expanded={again} onClick={() => setAgain(!again)}>
+            <Button
+              data-variant="quiet"
+              aria-expanded={again}
+              onClick={() => {
+                setAsk("");
+                setAgain(!again);
+              }}
+            >
               Review again
             </Button>
           )}
@@ -260,6 +267,7 @@ function Workspace({
           again={Boolean(review)}
           ask={ask}
           onStarted={() => {
+            setAsk("");
             setAgain(false);
             setRunning(true);
             setMode("Session");
@@ -299,8 +307,16 @@ function Workspace({
             {!running && (
               <Button
                 onClick={() => {
+                  // A new session has not seen the earlier review, and its answer replaces it. So the earlier
+                  // comments go along, as many as the instructions have room for.
                   setAsk(
-                    `New commits were pushed since your last review at ${review.head}. Review what changed between ${review.head} and ${commit} (git diff ${review.head}..${commit} in the checkout). Say which earlier comments were addressed, and keep the ones that still apply.`,
+                    [
+                      `New commits were pushed since your last review at ${review.head}. Look closely at what changed between ${review.head} and ${commit} (git diff ${review.head}..${commit} in the checkout), then write the whole review again for the pull request as it is now.`,
+                      "Say in the reply which of the earlier comments were addressed. Keep the ones that still apply, at their line in the new code. The earlier comments:",
+                      ...review.comments.map((note) => `- ${note.path}:${note.line} (${note.severity}) ${note.body}`),
+                    ]
+                      .join("\n")
+                      .slice(0, 4000),
                   );
                   setAgain(true);
                 }}
@@ -332,7 +348,7 @@ function Workspace({
                 ))}
               </ul>
               {newer.files.map((file) => (
-                <ChangedFile key={file.path} file={file}>
+                <ChangedFile key={file.path} file={file} anchor={false}>
                   {file.patch ? (
                     <Diff patch={file.patch} />
                   ) : (

@@ -13,6 +13,7 @@ import { useState } from "react";
 import { dropRule, keepRule } from "@/app/actions";
 import { agents, efforts } from "@/lib/agents";
 import type { Rule } from "@/lib/rules";
+import { Choices } from "./choices";
 import { Picker, type Option } from "./picker";
 
 type Form = Omit<Rule, "id"> & { id?: number };
@@ -212,30 +213,18 @@ function Rules({ rules, repositories, people }: { rules: Rule[]; repositories: O
               </label>
               {form.start && (
                 <div className="flex flex-col gap-4 rounded-2xl border border-border p-4">
-                  {(
-                    [
-                      ["Model", Object.keys(agents["Claude Code"]), form.model, (model: string) => set({ model })],
-                      ["Effort", efforts, form.effort, (effort: string) => set({ effort })],
+                  <Choices
+                    rows={[
+                      ["Model", Object.keys(agents["Claude Code"]), form.model, (model) => set({ model })],
+                      ["Effort", efforts, form.effort, (effort) => set({ effort })],
                       [
                         "Permissions",
                         ["Read only", "Auto"],
                         form.auto ? "Auto" : "Read only",
-                        (value: string) => set({ auto: value === "Auto" }),
+                        (value) => set({ auto: value === "Auto" }),
                       ],
-                    ] as const
-                  ).map(([label, options, value, change]) => (
-                    <div key={label} className="flex flex-wrap items-center justify-between gap-3">
-                      <span className="text-sm text-muted-foreground">{label}</span>
-                      <SegmentedControl aria-label={label} value={value} onValueChange={(next) => next && change(next)}>
-                        <SegmentedControlIndicator />
-                        {options.map((option) => (
-                          <SegmentedControlItem key={option} value={option}>
-                            {option}
-                          </SegmentedControlItem>
-                        ))}
-                      </SegmentedControl>
-                    </div>
-                  ))}
+                    ]}
+                  />
                   {form.auto && (
                     <p className="text-sm text-amber">
                       In auto mode the agent can run programs, use ssh and reach the network, on code nobody has looked

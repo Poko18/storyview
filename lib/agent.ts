@@ -29,7 +29,8 @@ type Pull = Target & {
   files: ChangedFile[];
 };
 // `extra` is what you typed for this one review. `auto` lets the agent run programs (see `commands`).
-type Choice = { agent: string; model: string; effort: string; extra?: string; auto?: boolean };
+// `unattended` ends the session once its review is saved: nobody sits at its terminal.
+type Choice = { agent: string; model: string; effort: string; extra?: string; auto?: boolean; unattended?: boolean };
 
 // How each agent in `lib/agents.ts` is started. `inside` says whether it sits in a checkout of the pull request.
 const commands: Record<
@@ -97,6 +98,19 @@ async function settings() {
   await writeFile(next, JSON.stringify({ env, apiKeyHelper, statusLine, theme }), { mode: 0o600 });
   await rename(next, own);
   return own;
+}
+
+// How to start an agent outside a terminal, with reading tools only: the same limits as a review.
+async function launch(model: string, effort: string) {
+  if (!chosen({ agent: "Claude Code", model, effort })) throw new Error("Unknown model or effort.");
+  const [command, ...flags] = commands["Claude Code"](
+    models["Claude Code"][model],
+    effort.toLowerCase(),
+    true,
+    await settings(),
+    false,
+  );
+  return { command, flags, env: bare(false) };
 }
 
 // Runs outlive the request that started them, and in development the reload of this file.
@@ -310,7 +324,7 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
       session.busy = false;
       // Counted at the end of every turn, so a session that goes on keeps its numbers right.
       void readFile(file, "utf8")
-        .then((all) => saveUsage(pull, id, all))
+        .then((all) => saveUsage(`${pull.owner}/${pull.repository}#${pull.number}`, id, all))
         .catch(() => {});
       // In auto mode the agent may have left files in the worktree. They are the app's, not yours.
       if (choice.auto)
@@ -329,6 +343,7 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
           head: pull.commit,
         });
         appendLog(pull, JSON.stringify({ kind: "done", text: "Review saved." }));
+        if (choice.unattended) session.stopped.abort();
       } catch {}
     }
   }, 1000);
@@ -380,6 +395,11 @@ async function open(pull: Pull, session: Session, choice: Choice, place: string,
     session.busy = false;
     session.term = undefined;
     say(session, "The session has ended. Resume it to go on.");
+    // A session ended in the middle of a turn spent tokens that no end of a turn has counted.
+    void transcript(id)
+      .then((file) => file && readFile(file, "utf8"))
+      .then((all) => all && saveUsage(`${pull.owner}/${pull.repository}#${pull.number}`, id, all))
+      .catch(() => {});
   });
   session.stopped.signal.addEventListener("abort", () => session.term?.kill());
   // How the session was started, to resume it after it ends or the server restarts.
@@ -533,8 +553,12 @@ async function status(pull: Target) {
     () => false,
   );
   const started = steps.some((step) => step.kind === "run");
-  const saved = steps.at(-1)?.kind === "done";
-  const error = steps.at(-1)?.kind === "error" ? steps.at(-1)!.text : undefined;
+  // A resumed session logs another start after the review was saved. The outcome is the last step that is not a start.
+  const last = steps.findLast((step) => step.kind !== "run");
+  const saved = last?.kind === "done";
+  const error = last?.kind === "error" ? last.text : undefined;
+  // Said by `checkout` when the agent got no checkout to read.
+  const blind = steps.find((step) => step.text.includes("reads the diff only"))?.text;
   const live = Boolean(session && !session.ended);
   const at = (done: boolean, active: boolean) => (done ? "done" : active ? "active" : error ? "failed" : "todo");
   return {
@@ -542,8 +566,8 @@ async function status(pull: Target) {
     tasks: [
       {
         label: "Check out the pull request",
-        note: started ? undefined : (error ?? steps.findLast((step) => step.kind === "note")?.text),
-        state: at(started, live),
+        note: blind ?? (started ? undefined : (error ?? steps.findLast((step) => step.kind === "note")?.text)),
+        state: blind ? "failed" : at(started, live),
       },
       {
         label: "Read the code and judge the change",
@@ -627,7 +651,7 @@ async function countMissing() {
     for (const line of row.log.split("\n")) {
       const id = /"kind":"run".*?\\"id\\":\\"([0-9a-f-]{36})/.exec(line)?.[1];
       const file = id && !known.has(id) && (await transcript(id));
-      if (file) saveUsage(row, id, await readFile(file, "utf8"));
+      if (file) saveUsage(`${row.owner}/${row.repository}#${row.number}`, id, await readFile(file, "utf8"));
     }
 }
 
@@ -674,4 +698,21 @@ async function remove(place: string) {
   await rm(`${place}.status`, { force: true });
 }
 
-export { countMissing, cleanup, listen, resize, resume, running, sessions, start, status, stop, type, withAgent };
+export {
+  clone,
+  countMissing,
+  cleanup,
+  launch,
+  named,
+  listen,
+  resize,
+  resume,
+  running,
+  sessions,
+  start,
+  status,
+  stop,
+  transcript,
+  type,
+  withAgent,
+};

@@ -49,6 +49,32 @@ function db() {
       at TEXT NOT NULL,            -- time of the last answer
       PRIMARY KEY (session, model)
     );
+    -- Runs of the bug finder and what they found. See lib/findings.ts.
+    CREATE TABLE IF NOT EXISTS scans (
+      id INTEGER PRIMARY KEY,
+      repository TEXT NOT NULL,
+      branch TEXT NOT NULL,        -- empty for the default branch
+      focus TEXT NOT NULL,
+      state TEXT NOT NULL,
+      note TEXT NOT NULL,
+      tools INTEGER NOT NULL,
+      at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS findings (
+      id INTEGER PRIMARY KEY,
+      scan INTEGER NOT NULL,
+      repository TEXT NOT NULL,
+      branch TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      severity TEXT NOT NULL,
+      title TEXT NOT NULL,
+      file TEXT NOT NULL,
+      line INTEGER NOT NULL,
+      detail TEXT NOT NULL,
+      suggestion TEXT NOT NULL,
+      status TEXT NOT NULL,        -- new, kept or dismissed
+      at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS rules (
       id INTEGER PRIMARY KEY,
       rule TEXT NOT NULL           -- as JSON, see lib/rules.ts

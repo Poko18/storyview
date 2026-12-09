@@ -1,4 +1,3 @@
-import type { Target } from "./agents.ts";
 import { db } from "./db.ts";
 
 type Tokens = { input: number; output: number; write5m: number; write1h: number; read: number };
@@ -81,7 +80,8 @@ function tally(transcript: string) {
 }
 
 // Replaces what is stored for the session: a transcript is always counted from its start.
-function saveUsage(pull: Target, session: string, transcript: string) {
+// `pull` names what the session worked on: "owner/repository#number", or "owner/repository@branch" for a scan.
+function saveUsage(pull: string, session: string, transcript: string) {
   const save = db().prepare(
     `INSERT INTO usage (session, model, pull, input, output, write5m, write1h, read, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (session, model) DO UPDATE SET input = excluded.input, output = excluded.output,
@@ -90,8 +90,8 @@ function saveUsage(pull: Target, session: string, transcript: string) {
   for (const row of tally(transcript))
     save.run(
       session,
-      row.model,
-      `${pull.owner}/${pull.repository}#${pull.number}`,
+      row.model, // In one case, like the reviews: a pull request opened under two spellings is still one.
+      pull.toLowerCase(),
       row.input,
       row.output,
       row.write5m,

@@ -76,6 +76,15 @@ local database.
 While the agent works, the Session view of a pull request ticks off the steps of the run (check out, read and judge,
 save) and shows how many tools the agent has used and the last one.
 
+## Findings
+
+The Findings page is a bug finder. Pick up to five repositories, a branch (the default one when left empty) and what
+to look for: bugs, security, performance, improvements or missing tests. For each repository the app makes a worktree
+of your local clone at that branch and runs Claude Code in it without a terminal, with reading tools only and the
+same limits as a review. What the agent reports lands on a board: the scans with their progress, then New, To fix and
+Dismissed. Open a finding to read it, sort it, or copy it as a task for an agent. The worktree is removed when the
+scan ends, and the tokens of a scan show on the Usage page.
+
 ## Usage
 
 The Usage page adds up the tokens of every agent session, read from Claude Code's own transcripts at the end of

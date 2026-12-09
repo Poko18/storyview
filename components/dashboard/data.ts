@@ -2,7 +2,6 @@ import {
   BarChart3Icon,
   BookOpenCheckIcon,
   BugIcon,
-  FolderGit2Icon,
   GitPullRequestIcon,
   LayoutGridIcon,
   SquareTerminalIcon,
@@ -49,8 +48,7 @@ const sections: { title: string; items: NavItem[] }[] = [
     items: [
       { label: "Activity", icon: LayoutGridIcon, href: "/activity" },
       { label: "Reviews", icon: GitPullRequestIcon, href: "/" },
-      { label: "Repositories", icon: FolderGit2Icon },
-      { label: "Findings", icon: BugIcon },
+      { label: "Findings", icon: BugIcon, href: "/findings" },
     ],
   },
   {

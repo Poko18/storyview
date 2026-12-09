@@ -1,6 +1,7 @@
 import "server-only";
 import { execFile } from "node:child_process";
 import { start } from "@/lib/agent";
+import { appendLog } from "@/lib/db";
 import { freshPull, token } from "@/lib/github";
 import { starter } from "@/lib/rules";
 import { record, type Request } from "@/lib/requests";
@@ -50,20 +51,28 @@ async function check() {
       url: item.html_url,
       at,
     })),
-  ).forEach((request) => {
+  ).forEach((request, index) => {
     announce(request);
-    void begin(personal, request).catch(() => {});
+    // ponytail: at most three automatic reviews per round, so a week of requests found at startup does not
+    // start as many agents at once. The rest are announced only. Queue them if that is ever missed.
+    if (index < 3) void begin(personal, request);
   });
 }
 
-// A rule can start the review of a request by itself. A failure is left to the pull request's own page.
+// A rule can start the review of a request by itself. A failure is written to the session log of the
+// pull request, where its page shows it.
 async function begin(personal: string, request: Request) {
   const [, owner, repository, number] = request.pull.match(/^(.+)\/(.+)#(\d+)$/) ?? [];
   const target = { owner, repository, number: Number(number) };
   const choice = owner && starter(target, request.author);
   if (!choice) return;
-  const data = await freshPull(personal, owner, repository, target.number);
-  if (data) await start({ ...target, ...data }, choice);
+  try {
+    const data = await freshPull(personal, owner, repository, target.number);
+    if (data) await start({ ...target, ...data }, { ...choice, unattended: true });
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    appendLog(target, JSON.stringify({ kind: "error", text: `The automatic review did not start: ${why}` }));
+  }
 }
 
 // Checks once a minute for as long as the server runs. Started once, also across reloads in development.

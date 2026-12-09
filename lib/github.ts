@@ -13,7 +13,10 @@ type PullRequest = {
   url: string;
   repository: string;
   author: Owner;
+  // The people still asked for a review. GitHub drops one from here once they have reviewed.
   reviewers: Owner[];
+  // Somebody has reviewed it.
+  reviewed: boolean;
   verdict: Verdict;
   checks: Checks;
   threads: number;
@@ -49,6 +52,7 @@ type PullNode = {
   repository: { nameWithOwner: string };
   author: { login: string; avatarUrl: string } | null;
   reviewRequests: { nodes: { requestedReviewer: { login?: string; name?: string; avatarUrl?: string } | null }[] };
+  reviews: { totalCount: number };
   reviewThreads: { totalCount: number; nodes: { isResolved: boolean }[] };
   commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
 };
@@ -229,6 +233,7 @@ async function list(token: string, filter: string, first: number) {
                 }
               }
             }
+            reviews(first: 1) { totalCount }
             reviewThreads(first: 100) { totalCount nodes { isResolved } }
             commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
           }
@@ -256,6 +261,7 @@ async function list(token: string, filter: string, first: number) {
       // ponytail: counted in the first 100 threads. Page through them when a pull request has more.
       unresolved: node.reviewThreads.nodes.filter((thread) => !thread.isResolved).length,
       conflict: node.mergeable === "CONFLICTING",
+      reviewed: node.reviews.totalCount > 0,
       updated: ago(node.updatedAt),
       updatedAt: node.updatedAt,
       createdAt: node.createdAt,
@@ -554,8 +560,10 @@ async function feed(token: string, owners: string[], everywhere: boolean): Promi
   }
   // A merge also closes the pull request, which GitHub lists as a second event.
   const merged = new Set(happenings.filter((item) => item.kind === "merged").map((item) => item.pull));
+  // A pull request touched this fortnight brings its older events along. They are not part of the feed.
+  const since = new Date(Date.now() - 14 * DAY).toISOString();
   return happenings
-    .filter((item) => item.kind !== "closed" || !merged.has(item.pull))
+    .filter((item) => item.at >= since && (item.kind !== "closed" || !merged.has(item.pull)))
     .toSorted((a, b) => b.at.localeCompare(a.at))
     .slice(0, 200);
 }

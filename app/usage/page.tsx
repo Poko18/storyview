@@ -96,6 +96,9 @@ function Table({ caption, head, rows }: { caption: string; head: string[]; rows:
 async function Usage() {
   // Read from this machine on every visit.
   await connection();
+  // What is stored here belongs to whoever runs the app, not to every visitor who signs in.
+  if (process.env.AUTH_GITHUB_ID)
+    return <p className="text-muted-foreground">This page needs an app you run yourself.</p>;
   await countMissing().catch(() => {});
   const rows = used();
   if (!rows.length)
@@ -137,9 +140,13 @@ async function Usage() {
       />
       <Table
         caption="By session"
-        head={["Pull request", "Model", "When", "Input", "Output", "Cached", "Cost"]}
+        head={["Pull request or scan", "Model", "When", "Input", "Output", "Cached", "Cost"]}
         rows={rows.map((row) => [
-          <Link key="pull" href={`/pulls/${row.pull.replace("#", "/")}`} className="text-foreground hover:underline">
+          <Link
+            key="pull"
+            href={row.pull.includes("#") ? `/pulls/${row.pull.replace("#", "/")}` : "/findings"}
+            className="text-foreground hover:underline"
+          >
             {row.pull.slice(row.pull.indexOf("/") + 1).replace("#", " #")}
           </Link>,
           row.model,
