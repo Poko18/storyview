@@ -1,6 +1,7 @@
 import "server-only";
 import { execFileSync } from "node:child_process";
 import { cacheLife, cacheTag } from "next/cache";
+import { kept } from "@/lib/kept";
 
 type Owner = { login: string; avatar: string };
 type Verdict = "merged" | "closed" | "draft" | "approved" | "changes" | "required" | "none";
@@ -159,11 +160,7 @@ function change(trend: number[]) {
   return `${percent < 0 ? "−" : "+"}${Math.abs(percent)}%`;
 }
 
-async function viewer(token: string) {
-  "use cache";
-  cacheLife("minutes");
-  cacheTag(TAG);
-
+async function viewerRaw(token: string) {
   const data = await graphql(
     token,
     `
@@ -281,12 +278,7 @@ const PAGES = 10;
 // One week of opened pull requests, counted per day and outcome. A past week is kept for hours, because it
 // rarely changes and the year costs about 60 requests. The last five weeks are kept for minutes: new pull
 // requests show up soon, and recent ones are still being merged and closed.
-async function week(token: string, scope: string, index: number, current: boolean) {
-  "use cache";
-  if (current) cacheLife("minutes");
-  else cacheLife("hours");
-  cacheTag(TAG);
-
+async function weekRaw(token: string, scope: string, index: number) {
   const from = index * WINDOW * DAY;
   const counted: Record<string, number[]> = {};
   let after = "";
@@ -310,12 +302,7 @@ async function week(token: string, scope: string, index: number, current: boolea
   return counted;
 }
 
-async function calendar(token: string, owners: string[]): Promise<Day[]> {
-  // Rebuilt every few minutes from the weeks, which keep their own, longer cache.
-  "use cache";
-  cacheLife("minutes");
-  cacheTag(TAG);
-
+async function calendarRaw(token: string, owners: string[]): Promise<Day[]> {
   const scope = owners.map((owner) => `user:${owner}`).join(" ");
   const today = Date.now();
   const start = today - DAYS * DAY;
@@ -333,11 +320,7 @@ async function calendar(token: string, owners: string[]): Promise<Day[]> {
   });
 }
 
-async function pullViews(token: string, owners: string[], everywhere: boolean): Promise<View[]> {
-  "use cache";
-  cacheLife("minutes");
-  cacheTag(TAG);
-
+async function pullViewsRaw(token: string, owners: string[], everywhere: boolean): Promise<View[]> {
   const scope = owners.map((owner) => `user:${owner}`).join(" ");
   // With no organization picked, your own views also reach repositories outside your organizations.
   const lists = await Promise.all(
@@ -349,11 +332,7 @@ async function pullViews(token: string, owners: string[], everywhere: boolean): 
 // The pull requests opened on one day, which the heatmap asks for when a day is clicked. Cached apart from
 // the views, so a click costs one request and not four.
 // Whatever their outcome: the table narrows the day by its own filters, which you can then widen again.
-async function openedOn(token: string, owners: string[], date: string): Promise<View> {
-  "use cache";
-  cacheLife("minutes");
-  cacheTag(TAG);
-
+async function openedOnRaw(token: string, owners: string[], date: string): Promise<View> {
   const scope = owners.map((owner) => `user:${owner}`).join(" ");
   return { id: "day", label: date, ...(await list(token, `created:${date} ${scope}`, 100)) };
 }
@@ -362,11 +341,7 @@ async function openedOn(token: string, owners: string[], date: string): Promise<
 // first, and the people of your organizations. An organization lists its own repositories: your list alone
 // leaves out the ones you reach through a team.
 // ponytail: the first 100 of each. Search GitHub as you type when someone has more.
-async function choices(token: string) {
-  "use cache";
-  cacheLife("hours");
-  cacheTag(TAG);
-
+async function choicesRaw(token: string) {
   const data = await graphql(
     token,
     `
@@ -470,11 +445,7 @@ const eventKinds: Record<string, Happening["kind"]> = {
 // ponytail: the 30 most recently updated pull requests and the last 50 events of each, so a busy pull
 // request shows fewer of its older days. Page through both
 // when someone is part of more than that.
-async function feed(token: string, owners: string[], everywhere: boolean): Promise<Happening[]> {
-  "use cache";
-  cacheLife("minutes");
-  cacheTag(TAG);
-
+async function feedRaw(token: string, owners: string[], everywhere: boolean): Promise<Happening[]> {
   const scope = everywhere ? "" : owners.map((owner) => `user:${owner}`).join(" ");
   const data = await graphql(
     token,
@@ -792,11 +763,7 @@ async function submit(
   return answer.html_url as string;
 }
 
-async function numbers(token: string, owners: string[], everywhere: boolean) {
-  "use cache";
-  cacheLife("minutes");
-  cacheTag(TAG);
-
+async function numbersRaw(token: string, owners: string[], everywhere: boolean) {
   const scope = owners.map((owner) => `user:${owner}`).join(" ");
   const today = Date.now();
   const weeks = Array.from({ length: WEEKS }, (_, index) => {
@@ -870,6 +837,89 @@ async function numbers(token: string, owners: string[], everywhere: boolean) {
     })),
   };
 }
+
+// Every read above comes in three: the fetch itself, a copy in Next's cache for an app that many people sign
+// in to, and the one the pages call. For the app you run yourself that one keeps the answer in the
+// database (lib/kept.ts), for `ttl` seconds as fresh, and fetches with whatever token is current by then.
+function stored<A extends unknown[], T>(
+  name: string,
+  ttl: number | ((...args: A) => number),
+  raw: (token: string, ...args: A) => Promise<T>,
+  cached: (token: string, ...args: A) => Promise<T>,
+) {
+  return (personal: string, ...args: A) =>
+    process.env.AUTH_GITHUB_ID
+      ? cached(personal, ...args)
+      : kept(`${name}:${JSON.stringify(args)}`, typeof ttl === "number" ? ttl : ttl(...args), () =>
+          raw(token() ?? personal, ...args),
+        );
+}
+
+async function viewerCached(token: string) {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(TAG);
+  return viewerRaw(token);
+}
+async function weekCached(token: string, scope: string, index: number, current: boolean) {
+  "use cache";
+  if (current) cacheLife("minutes");
+  else cacheLife("hours");
+  cacheTag(TAG);
+  return weekRaw(token, scope, index);
+}
+async function calendarCached(token: string, owners: string[]) {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(TAG);
+  return calendarRaw(token, owners);
+}
+async function pullViewsCached(token: string, owners: string[], everywhere: boolean) {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(TAG);
+  return pullViewsRaw(token, owners, everywhere);
+}
+async function openedOnCached(token: string, owners: string[], date: string) {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(TAG);
+  return openedOnRaw(token, owners, date);
+}
+async function choicesCached(token: string) {
+  "use cache";
+  cacheLife("hours");
+  cacheTag(TAG);
+  return choicesRaw(token);
+}
+async function feedCached(token: string, owners: string[], everywhere: boolean) {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(TAG);
+  return feedRaw(token, owners, everywhere);
+}
+async function numbersCached(token: string, owners: string[], everywhere: boolean) {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(TAG);
+  return numbersRaw(token, owners, everywhere);
+}
+
+const HOUR = 3600;
+const viewer = stored("viewer", HOUR, viewerRaw, viewerCached);
+// A past week rarely changes, and the year costs about 60 requests.
+const week = stored(
+  "week",
+  (_scope, _index, current) => (current ? 300 : 6 * HOUR),
+  (personal: string, scope: string, index: number, current: boolean) => (void current, weekRaw(personal, scope, index)),
+  weekCached,
+);
+const calendar = stored("calendar", 300, calendarRaw, calendarCached);
+const pullViews = stored("views", 45, pullViewsRaw, pullViewsCached);
+const openedOn = stored("opened", 120, openedOnRaw, openedOnCached);
+const choices = stored("choices", HOUR, choicesRaw, choicesCached);
+const feed = stored("feed", 45, feedRaw, feedCached);
+const numbers = stored("numbers", 120, numbersRaw, numbersCached);
 
 export {
   TAG,

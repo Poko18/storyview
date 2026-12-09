@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { start } from "@/lib/agent";
 import type { Target } from "@/lib/agents";
 import { appendLog } from "@/lib/db";
+import { adopt, warm } from "@/lib/kept";
 import { freshPull, token } from "@/lib/github";
 import { starter } from "@/lib/rules";
 import { record, type Request } from "@/lib/requests";
@@ -85,9 +86,13 @@ async function begin(personal: string, target: Target, choice: NonNullable<Retur
 
 // Checks once a minute for as long as the server runs. Started once, also across reloads in development.
 function watch() {
+  adopt();
   const store = globalThis as { storyviewWatch?: NodeJS.Timeout };
   clearInterval(store.storyviewWatch);
-  const round = () => void check().catch(() => {});
+  const round = () => {
+    void check().catch(() => {});
+    warm();
+  };
   store.storyviewWatch = setInterval(round, 60_000);
   round();
 }

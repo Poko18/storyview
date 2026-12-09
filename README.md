@@ -34,6 +34,14 @@ npm run build
 
 The brand palette and the ui-sdk theme live in `app/globals.css`. `AGENTS.md` has the rules for working in this codebase.
 
+## Speed
+
+What GitHub answers is kept in the database, so a page shows at once from the last answer, also after a restart.
+When that answer is older than about a minute the app fetches a new one behind the page: the header says "Getting
+fresh data" while it does, redraws the page when it is in, and then says how old the data is. The app also fetches
+again, once a minute, whatever a page asked for in the last half hour. A single pull request is not kept this way:
+its page always reads the head commit from GitHub.
+
 ## Agent reviews
 
 On a pull request page, **Start review** runs a coding agent on your machine and saves what it writes. Nothing is

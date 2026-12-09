@@ -1,6 +1,7 @@
 "use server";
 
 import { updateTag } from "next/cache";
+import { expire, freshness } from "@/lib/kept";
 import { outgoing } from "@/lib/review-check";
 import { markSent, saveDraft, savedSent, type Draft } from "@/lib/review";
 import type { Target } from "@/lib/agents";
@@ -33,8 +34,14 @@ function checked(pr: Target) {
 
 const failed = async (error: unknown) => ({ error: (await explain(error)).message });
 
+// Whether what the pages show is being fetched again, and how many seconds old the oldest of it is.
+async function fresh() {
+  return process.env.AUTH_GITHUB_ID ? null : freshness();
+}
+
 async function refresh() {
   updateTag(TAG);
+  expire();
 }
 
 async function startReview(
@@ -85,6 +92,7 @@ async function setPullState(pr: Target, to: "draft" | "ready" | "closed") {
     if (!["draft", "ready", "closed"].includes(to)) throw new Error("Bad value.");
     await setState(personal, target, to);
     updateTag(TAG);
+    expire();
     updateTag(pullTag(target.owner, target.repository, target.number));
   } catch (error) {
     return failed(error);
@@ -201,6 +209,7 @@ async function approveRequest(pr: Target) {
     } catch {}
     dismiss(`${target.owner}/${target.repository}#${target.number}`);
     updateTag(TAG);
+    expire();
   } catch (error) {
     return failed(error);
   }
@@ -299,6 +308,7 @@ async function deleteWorktree(pr: Target) {
 
 export {
   askLimits,
+  fresh,
   setPullState,
   changesSince,
   dropRule,

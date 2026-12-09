@@ -76,6 +76,12 @@ function db() {
       status TEXT NOT NULL,        -- new, kept, fixed or dismissed
       at TEXT NOT NULL
     );
+    -- What GitHub last answered, per question. See lib/kept.ts.
+    CREATE TABLE IF NOT EXISTS github (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,         -- as JSON
+      at INTEGER NOT NULL          -- milliseconds since 1970, or 0 once it counts as old
+    );
     -- How much of the Claude subscription is used, per window, as Claude Code last reported it.
     CREATE TABLE IF NOT EXISTS limits (
       window TEXT PRIMARY KEY,     -- five_hour, seven_day and the like
