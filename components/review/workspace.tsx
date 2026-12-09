@@ -171,7 +171,15 @@ function Workspace({
     await unsaved.current?.();
     router.refresh();
   };
-  const kept = notes.filter((note) => note.kept);
+  // A comment needs its line in the diff shown: GitHub refuses a whole review for one that has none.
+  const placed = (note: Note) =>
+    parsed[note.path]?.some((line) =>
+      note.side === "LEFT"
+        ? line.kind === "removed" && line.before === note.line
+        : line.kind !== "removed" && line.kind !== "hunk" && line.after === note.line,
+    );
+  const kept = notes.filter((note) => note.kept && placed(note));
+  const adrift = notes.filter((note) => note.kept && !placed(note));
   const stale = kept.filter((note) => note.head && note.head !== commit).length;
   // Go to a comment, chapter or file. One the story does not show is in the full diff.
   const jump = (id: string) => {
@@ -497,6 +505,30 @@ function Workspace({
                 </label>
               ))}
             </RadioGroup>
+            {adrift.length > 0 && (
+              <div className="flex flex-col gap-2 text-sm text-amber">
+                <p>
+                  {adrift.length === 1 ? "One comment is" : `${adrift.length} comments are`} on a line that is no longer
+                  in the diff, and will not be sent:
+                </p>
+                {adrift.map((note) => (
+                  <p key={note.id} className="flex items-start gap-2 text-muted-foreground">
+                    <span className="min-w-0 flex-1 break-words">
+                      <code className="font-mono">
+                        {note.path}:{note.line}
+                      </code>{" "}
+                      {note.body}
+                    </span>
+                    <Button
+                      data-variant="quiet"
+                      onClick={() => setNotes((now) => now.filter((other) => other.id !== note.id))}
+                    >
+                      Remove
+                    </Button>
+                  </p>
+                ))}
+              </div>
+            )}
             {stale > 0 && (
               <p className="text-sm text-amber">
                 {stale} of the comments to send {stale === 1 ? "was" : "were"} written before the newest commit (

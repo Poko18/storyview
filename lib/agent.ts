@@ -111,12 +111,12 @@ async function clone(pull: Target) {
   for (const root of roots()) {
     const first = await folders(root);
     for (const place of [...first, ...(await Promise.all(first.map(folders))).flat()]) {
-      const origin = await readFile(path.join(place, ".git", "config"), "utf8").then(
-        (config) => config.match(/\[remote "origin"\][^[]*?url\s*=\s*(\S+)/)?.[1] ?? "",
-        () => "",
-      );
-      const tail = origin.toLowerCase().replace(/\.git$/, "");
-      if (tail.endsWith("/" + wanted) || tail.endsWith(":" + wanted)) return place;
+      const config = await readFile(path.join(place, ".git", "config"), "utf8").catch(() => "");
+      // Any remote: in a clone of your fork the repository of the pull request is often `upstream`.
+      for (const [, remote, url] of config.matchAll(/\[remote "([^"]+)"\][^[]*?url\s*=\s*(\S+)/g)) {
+        const tail = url.toLowerCase().replace(/\.git$/, "");
+        if (tail.endsWith("/" + wanted) || tail.endsWith(":" + wanted)) return { repository: place, remote };
+      }
     }
   }
   return null;
@@ -127,8 +127,8 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
   // Every git call ends on Stop, and by itself when it hangs: a run that never ends locks the pull request.
   const limits = { signal, timeout: 300_000 };
   await note({ kind: "note", text: `Looking for a local clone of ${pull.owner}/${pull.repository}` });
-  const repository = await clone(pull);
-  if (!repository) {
+  const { repository, remote } = (await clone(pull)) ?? {};
+  if (!repository || !remote) {
     await note({
       kind: "note",
       text: `No local clone of ${pull.owner}/${pull.repository} found, so the agent reads the diff only. Set REVIEW_REPOS to the folder that holds your clones.`,
@@ -138,7 +138,7 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
   const place = worktree(pull);
   await note({ kind: "note", text: `Fetching the pull request into a worktree of ${repository}` });
   try {
-    await exec("git", ["-C", repository, "fetch", "origin", `pull/${pull.number}/head`], limits);
+    await exec("git", ["-C", repository, "fetch", remote, `pull/${pull.number}/head`], limits);
     // The commit the diff was read at, not whatever the fetch brought: the agent must see the same code.
     await exec("git", ["-C", repository, "cat-file", "-e", `${pull.sha}^{commit}`], limits);
   } catch (error) {
