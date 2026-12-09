@@ -352,13 +352,83 @@ async function openedOn(token: string, owners: string[], date: string): Promise<
   return { id: "day", label: date, ...(await list(token, `created:${date} ${scope}`, 100)) };
 }
 
+// What a rule can be limited to: your repositories and those of your organizations, most recently pushed
+// first, and the people of your organizations. An organization lists its own repositories: your list alone
+// leaves out the ones you reach through a team.
+// ponytail: the first 100 of each. Search GitHub as you type when someone has more.
+async function choices(token: string) {
+  "use cache";
+  cacheLife("hours");
+  cacheTag(TAG);
+
+  const data = await graphql(
+    token,
+    `
+      {
+        viewer {
+          login
+          avatarUrl
+          repositories(
+            first: 100
+            orderBy: { field: PUSHED_AT, direction: DESC }
+            affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER]
+          ) {
+            nodes {
+              nameWithOwner
+            }
+          }
+          organizations(first: 20) {
+            nodes {
+              login
+              repositories(first: 100, orderBy: { field: PUSHED_AT, direction: DESC }) {
+                nodes {
+                  nameWithOwner
+                }
+              }
+              membersWithRole(first: 100) {
+                nodes {
+                  login
+                  avatarUrl
+                }
+              }
+            }
+          }
+        }
+      }
+    `,
+  );
+  type Person = { login: string; avatarUrl: string };
+  type Named = { nameWithOwner: string };
+  const orgs = (
+    data.viewer.organizations.nodes as {
+      login: string;
+      repositories: { nodes: Named[] };
+      membersWithRole: { nodes: Person[] };
+    }[]
+  ).filter(Boolean);
+  const people = new Map<string, string>([[data.viewer.login, data.viewer.avatarUrl]]);
+  for (const person of orgs.flatMap((org) => org.membersWithRole.nodes).filter(Boolean))
+    people.set(person.login, person.avatarUrl);
+  return {
+    owners: [data.viewer.login as string, ...orgs.map((org) => org.login)],
+    repositories: [
+      ...new Set(
+        [...orgs.flatMap((org) => org.repositories.nodes), ...(data.viewer.repositories.nodes as Named[])]
+          .filter(Boolean)
+          .map((node) => node.nameWithOwner),
+      ),
+    ],
+    people: [...people].map(([login, avatar]) => ({ login, avatar })),
+  };
+}
+
 // Something that happened on a pull request you are part of.
 type Happening = {
   id: string;
   kind: "commits" | "comment" | "review" | "merged" | "closed" | "reopened" | "requested" | "pushed" | "ready";
   actor: Owner & { bot: boolean };
   at: string;
-  pull: { repository: string; number: number; title: string };
+  pull: { repository: string; number: number; title: string; author: string };
   // The words of a comment or review, the title of the last commit, or who was asked.
   text?: string;
   count?: number;
@@ -391,7 +461,8 @@ const eventKinds: Record<string, Happening["kind"]> = {
 };
 
 // The last two weeks on the pull requests you opened, review, are assigned to or commented on.
-// ponytail: the 30 most recently updated pull requests and the last 25 events of each. Page through both
+// ponytail: the 30 most recently updated pull requests and the last 50 events of each, so a busy pull
+// request shows fewer of its older days. Page through both
 // when someone is part of more than that.
 async function feed(token: string, owners: string[], everywhere: boolean): Promise<Happening[]> {
   "use cache";
@@ -405,8 +476,8 @@ async function feed(token: string, owners: string[], everywhere: boolean): Promi
       pulls: search(type: ISSUE, first: 30, query: "is:pr involves:@me sort:updated-desc updated:>=${day(Date.now() - 14 * DAY)} ${scope}") {
         nodes {
           ... on PullRequest {
-            number title repository { nameWithOwner }
-            timelineItems(last: 25, itemTypes: [PULL_REQUEST_COMMIT, ISSUE_COMMENT, PULL_REQUEST_REVIEW, MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT, REVIEW_REQUESTED_EVENT, HEAD_REF_FORCE_PUSHED_EVENT, READY_FOR_REVIEW_EVENT]) {
+            number title repository { nameWithOwner } author { login }
+            timelineItems(last: 50, itemTypes: [PULL_REQUEST_COMMIT, ISSUE_COMMENT, PULL_REQUEST_REVIEW, MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT, REVIEW_REQUESTED_EVENT, HEAD_REF_FORCE_PUSHED_EVENT, READY_FOR_REVIEW_EVENT]) {
               nodes {
                 __typename
                 ... on PullRequestCommit { id commit { messageHeadline committedDate author { name user { __typename login avatarUrl } } } }
@@ -429,17 +500,23 @@ async function feed(token: string, owners: string[], everywhere: boolean): Promi
   const person = (actor: Actor | undefined, name?: string | null) => ({
     login: actor?.login ?? name ?? "ghost",
     avatar: actor?.avatarUrl ?? "",
-    bot: actor?.__typename === "Bot",
+    bot: actor?.__typename === "Bot" || Boolean(actor?.login.endsWith("[bot]")),
   });
   const happenings: Happening[] = [];
   type Node = {
     number: number;
     title: string;
     repository: { nameWithOwner: string };
+    author: Actor;
     timelineItems: { nodes: Event[] };
   };
   for (const node of (data.pulls.nodes as (Node | null)[]).filter((item): item is Node => Boolean(item?.number))) {
-    const pull = { repository: node.repository.nameWithOwner, number: node.number, title: node.title };
+    const pull = {
+      repository: node.repository.nameWithOwner,
+      number: node.number,
+      title: node.title,
+      author: node.author?.login ?? "ghost",
+    };
     let pushing: Happening | undefined;
     for (const event of node.timelineItems.nodes.filter(Boolean)) {
       if (event.__typename === "PullRequestCommit" && event.commit) {
@@ -768,6 +845,7 @@ export {
   TAG,
   amend,
   calendar,
+  choices,
   explain,
   feed,
   freshPull,

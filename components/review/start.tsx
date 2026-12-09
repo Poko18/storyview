@@ -8,6 +8,7 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import { ChevronsUpDownIcon, SparklesIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { deleteWorktree, resumeSession, reviewStatus, startReview, stopReview } from "@/app/actions";
+import { Checklist } from "@/components/dashboard/checklist";
 import { agents, efforts, type Target } from "@/lib/agents";
 
 // A call to the app itself that got no answer: a restarted server, a new build, a dropped connection.
@@ -98,13 +99,7 @@ function Run({ pull, state, onChange }: { pull: Target; state: Status | null; on
           </ProgressTrack>
         </Progress>
       )}
-      <ol className="flex flex-col gap-2 text-muted-foreground">
-        {state?.steps.map((step, index) => (
-          <li key={index} className={step.kind === "error" ? "text-coral" : step.kind === "done" ? "text-mint" : ""}>
-            {step.text}
-          </li>
-        ))}
-      </ol>
+      {state && state.steps.length > 0 && <Checklist title="Review" tasks={state.tasks} />}
       {state?.live && (
         <p className="text-subtle-foreground">
           This is Claude Code itself. Type in the terminal to ask it more or to have it change the review. It goes on

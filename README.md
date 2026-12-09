@@ -66,10 +66,15 @@ approve as it is, or dismiss. Requests that were already there when the app firs
 
 ## Rules
 
-The Rules page holds standing instructions for the agent and automatic reviews, per repository (`owner/name`,
-`owner/*`, or every repository). A rule's instructions are added to every review of a matching pull request. A rule
-can also start a review by itself when your review is requested, with the model, effort and permissions it names.
-Each rule has a switch, so it can be turned off without deleting it. Rules are stored in the local database.
+The Rules page holds standing instructions for the agent and automatic reviews. A rule is limited by picking
+repositories (a whole owner counts as one pick) and authors; with none picked it applies to all of them. Its
+instructions are added to every review of a matching pull request, or only to reviews of pull requests that wait for
+your review. A rule can also start a review by itself when your review is requested, with the model, effort and
+permissions it names. Each rule has a switch, so it can be turned off without deleting it. Rules are stored in the
+local database.
+
+While the agent works, the Session view of a pull request ticks off the steps of the run (check out, read and judge,
+save) and shows how many tools the agent has used and the last one.
 
 ## Usage
 
@@ -77,12 +82,14 @@ The Usage page adds up the tokens of every agent session, read from Claude Code'
 each turn, and shows what they would cost through the Claude API at list prices (`lib/usage.ts` holds the price
 table). With a Claude subscription you are not billed per token, so the cost is a measure of use, not an invoice.
 
-## Overview
+## Activity
 
-The Overview page shows your open pull requests grouped by what holds them (conflicts, failing checks, requested
-changes, open threads, no reviewer, waiting, ready to merge, draft), and a feed of the last two weeks on every pull
-request you are part of: commits, comments, reviews, merges and review requests. The feed hides your own actions and
-bots unless you ask for them, and marks what is new since your last visit.
+The Activity page shows where pull requests stand and what happened on them. One filter on top picks whose: yours
+and the ones that wait for your review, only yours, only the ones to review, or everyone's (with a picker for
+authors). Below it are the numbers, the open pull requests by status with the activity of each day, a board with one
+card per pull request (Draft, Needs work, In review, Ready to merge), and a feed of the last two weeks grouped by day
+and pull request. The feed hides your own actions and bots unless you ask for them, and marks what is new since your
+last visit.
 
 ## Changes since a review
 

@@ -26,7 +26,10 @@ const waiting = () =>
     // Plain objects: a row of SQLite has no prototype, and such a value cannot go to the page.
     .map((row) => ({ ...row }) as Request);
 
+// Your review of this pull request ("owner/name#1") is requested right now, dealt with or not.
+const asked = (pull: string) => Boolean(db().prepare("SELECT 1 FROM requests WHERE pull = ? COLLATE NOCASE").get(pull));
+
 const dismiss = (pull: string) => void db().prepare("UPDATE requests SET seen = 1 WHERE pull = ?").run(pull);
 
-export { dismiss, record, waiting };
+export { asked, dismiss, record, waiting };
 export type { Request };

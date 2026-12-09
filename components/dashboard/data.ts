@@ -47,7 +47,7 @@ const sections: { title: string; items: NavItem[] }[] = [
   {
     title: "Core",
     items: [
-      { label: "Overview", icon: LayoutGridIcon, href: "/overview" },
+      { label: "Activity", icon: LayoutGridIcon, href: "/activity" },
       { label: "Reviews", icon: GitPullRequestIcon, href: "/" },
       { label: "Repositories", icon: FolderGit2Icon },
       { label: "Findings", icon: BugIcon },

@@ -5,12 +5,25 @@ import { Rules } from "@/components/dashboard/rules";
 import { Shell } from "@/components/dashboard/shell";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { TableSkeleton } from "@/components/dashboard/skeletons";
+import { choices, token } from "@/lib/github";
 import { rules } from "@/lib/rules";
 
 async function List() {
   // Read from this machine's database on every visit.
   await connection();
-  return <Rules rules={rules()} />;
+  const personal = token();
+  // The pickers are a convenience: with no answer from GitHub a rule can still be switched and deleted.
+  const found = personal ? await choices(personal).catch(() => null) : null;
+  return (
+    <Rules
+      rules={rules()}
+      repositories={[
+        ...(found?.owners ?? []).map((owner) => ({ value: `${owner}/*`, note: "every repository" })),
+        ...(found?.repositories ?? []).map((value) => ({ value })),
+      ]}
+      people={(found?.people ?? []).map((person) => ({ value: person.login, avatar: person.avatar }))}
+    />
+  );
 }
 
 export default function RulesPage() {

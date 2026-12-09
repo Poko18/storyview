@@ -60,7 +60,7 @@ async function check() {
 async function begin(personal: string, request: Request) {
   const [, owner, repository, number] = request.pull.match(/^(.+)\/(.+)#(\d+)$/) ?? [];
   const target = { owner, repository, number: Number(number) };
-  const choice = owner && starter(target);
+  const choice = owner && starter(target, request.author);
   if (!choice) return;
   const data = await freshPull(personal, owner, repository, target.number);
   if (data) await start({ ...target, ...data }, choice);

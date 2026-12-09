@@ -13,12 +13,15 @@ import { useState } from "react";
 import { dropRule, keepRule } from "@/app/actions";
 import { agents, efforts } from "@/lib/agents";
 import type { Rule } from "@/lib/rules";
+import { Picker, type Option } from "./picker";
 
 type Form = Omit<Rule, "id"> & { id?: number };
 const blank: Form = {
   name: "",
   on: true,
-  repository: "",
+  repositories: [],
+  authors: [],
+  requested: false,
   instructions: "",
   start: false,
   model: "Opus 5.5",
@@ -28,7 +31,8 @@ const blank: Form = {
 
 const does = (rule: Rule) =>
   [
-    rule.instructions && "Adds instructions to every review",
+    rule.instructions &&
+      (rule.requested ? "Adds instructions when your review is requested" : "Adds instructions to every review"),
     rule.start &&
       `Starts a review when yours is requested: ${rule.model}, ${rule.effort.toLowerCase()} effort, ${rule.auto ? "auto permissions" : "read only"}`,
   ]
@@ -36,7 +40,7 @@ const does = (rule: Rule) =>
     .join(". ");
 
 // Standing instructions and automatic reviews, one list. Each can be switched off without losing it.
-function Rules({ rules }: { rules: Rule[] }) {
+function Rules({ rules, repositories, people }: { rules: Rule[]; repositories: Option[]; people: Option[] }) {
   const router = useRouter();
   const [form, setForm] = useState<Form | null>(null);
   const [problem, setProblem] = useState("");
@@ -86,8 +90,9 @@ function Rules({ rules }: { rules: Rule[] }) {
               <div className={`flex min-w-0 flex-1 flex-col gap-1 ${rule.on ? "" : "opacity-50"}`}>
                 <p className="flex flex-wrap items-baseline gap-x-3">
                   <span className="font-medium">{rule.name}</span>
-                  <span className="font-mono text-sm text-muted-foreground">
-                    {rule.repository || "every repository"}
+                  <span className="text-sm text-muted-foreground">
+                    {rule.repositories.join(", ") || "every repository"}
+                    {rule.authors.length > 0 && `, by ${rule.authors.join(", ")}`}
                   </span>
                 </p>
                 <p className="text-sm text-muted-foreground">{does(rule)}</p>
@@ -145,13 +150,25 @@ function Rules({ rules }: { rules: Rule[] }) {
                 />
               </Field>
               <Field>
-                <FieldLabel>Repository</FieldLabel>
-                <Input
-                  placeholder="owner/name or owner/*"
-                  value={form.repository}
-                  onChange={(event) => set({ repository: event.target.value })}
+                <FieldLabel>Repositories</FieldLabel>
+                <Picker
+                  label="Repositories"
+                  placeholder="Every repository"
+                  options={repositories}
+                  value={form.repositories}
+                  onChange={(next) => set({ repositories: next })}
                 />
-                <FieldDescription>Leave empty for every repository.</FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel>Authors</FieldLabel>
+                <Picker
+                  label="Authors"
+                  placeholder="Anyone"
+                  options={people}
+                  value={form.authors}
+                  onChange={(next) => set({ authors: next })}
+                />
+                <FieldDescription>Only pull requests these people opened.</FieldDescription>
               </Field>
               <Field>
                 <FieldLabel>Instructions for the agent</FieldLabel>
@@ -162,8 +179,26 @@ function Rules({ rules }: { rules: Rule[] }) {
                   value={form.instructions}
                   onChange={(event) => set({ instructions: event.target.value })}
                 />
-                <FieldDescription>Added to every review of a matching pull request.</FieldDescription>
               </Field>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="flex flex-col">
+                  Use the instructions
+                  <span className="text-sm text-muted-foreground">
+                    {form.requested
+                      ? "Only in reviews of pull requests that wait for your review."
+                      : "In every review of a matching pull request."}
+                  </span>
+                </span>
+                <SegmentedControl
+                  aria-label="Use the instructions"
+                  value={form.requested ? "requested" : "always"}
+                  onValueChange={(next) => next && set({ requested: next === "requested" })}
+                >
+                  <SegmentedControlIndicator />
+                  <SegmentedControlItem value="always">Every review</SegmentedControlItem>
+                  <SegmentedControlItem value="requested">When my review is requested</SegmentedControlItem>
+                </SegmentedControl>
+              </div>
               <label className="flex items-center justify-between gap-4">
                 <span className="flex flex-col">
                   Start a review when my review is requested
