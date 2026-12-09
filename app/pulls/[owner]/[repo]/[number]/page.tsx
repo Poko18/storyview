@@ -182,6 +182,7 @@ async function Detail({ params }: { params: Params }) {
         draft={savedDraft(target)}
         running={running({ owner, repository: repo, number: Number(number) })}
         trouble={last?.kind === "error" ? last.text : null}
+        own={me !== "" && me === data.author.login}
       />
       {data.changedFiles > data.files.length && (
         <p className="text-muted-foreground">The first {data.files.length} files are shown. See the rest on GitHub.</p>

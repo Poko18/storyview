@@ -5,7 +5,7 @@ import {
   FolderGit2Icon,
   GitPullRequestIcon,
   LayoutGridIcon,
-  ListTodoIcon,
+  SquareTerminalIcon,
   WorkflowIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -34,18 +34,22 @@ const checks: Record<Checks, Badge> = {
 const agentStates: Record<string, Badge> = {
   none: { label: "Not reviewed", swatch: "bg-ink-600" },
   working: { label: "Agent at work", swatch: "bg-amber" },
+  // On the Sessions page only: Claude Code is open and idle, or has exited.
+  waiting: { label: "Agent waits for you", swatch: "bg-iris" },
+  ended: { label: "Session ended", swatch: "bg-ink-500" },
   reviewed: { label: "Agent reviewed", swatch: "bg-lilac" },
   sent: { label: "Review sent", swatch: "bg-mint" },
 };
 
-type NavItem = { label: string; icon: LucideIcon; current?: boolean };
+// An item with no `href` has no page yet.
+type NavItem = { label: string; icon: LucideIcon; href?: string };
 
 const sections: { title: string; items: NavItem[] }[] = [
   {
     title: "Core",
     items: [
       { label: "Overview", icon: LayoutGridIcon },
-      { label: "Reviews", icon: GitPullRequestIcon, current: true },
+      { label: "Reviews", icon: GitPullRequestIcon, href: "/" },
       { label: "Repositories", icon: FolderGit2Icon },
       { label: "Rules", icon: BookOpenCheckIcon },
       { label: "Findings", icon: BugIcon },
@@ -54,7 +58,7 @@ const sections: { title: string; items: NavItem[] }[] = [
   {
     title: "Workflows",
     items: [
-      { label: "Queue", icon: ListTodoIcon },
+      { label: "Sessions", icon: SquareTerminalIcon, href: "/sessions" },
       { label: "Automations", icon: WorkflowIcon },
       { label: "Reports", icon: BarChart3Icon },
     ],

@@ -1,14 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams, usePathname, useSearchParams } from "next/navigation";
 import type { ComponentProps } from "react";
 
-// A link to the list of reviews that keeps the organization you are in.
-function HomeLink(props: Omit<ComponentProps<typeof Link>, "href">) {
+// A link of the sidebar. It keeps the organization you are in and marks the page you are on.
+function NavLink({ to, ...props }: { to: string } & Omit<ComponentProps<typeof Link>, "href">) {
   const { owner } = useParams<{ owner?: string }>();
   const org = useSearchParams().get("org") ?? owner;
-  return <Link href={org ? `/?org=${encodeURIComponent(org)}` : "/"} {...props} />;
+  const path = usePathname();
+  // A pull request is one of the reviews.
+  const current = to === "/" ? path === "/" || path.startsWith("/pulls") : path.startsWith(to);
+  return (
+    <Link
+      href={org ? `${to}?org=${encodeURIComponent(org)}` : to}
+      aria-current={current ? "page" : undefined}
+      {...props}
+    />
+  );
 }
 
-export { HomeLink };
+export { NavLink };
