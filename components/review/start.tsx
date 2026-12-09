@@ -5,7 +5,7 @@ import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progre
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { ChevronsUpDownIcon, SparklesIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { deleteWorktree, reviewStatus, startReview, stopReview } from "@/app/actions";
 import { agents, efforts, type Target } from "@/lib/agents";
 
@@ -128,6 +128,8 @@ function Start({
   const [starting, setStarting] = useState(false);
   const [state, setState] = useState<Status | null>(null);
 
+  // The handler of the latest render: it looks at what is on the page when the run ends, not when it began.
+  const ended = useEffectEvent(() => onRunning(false));
   // Follows the run whether or not the log is open, so a hidden log still notices the end.
   useEffect(() => {
     if (!running && !log) return;
@@ -139,7 +141,7 @@ function Start({
       if (running && !next.running) {
         // A run that failed must say so, also when the log was hidden.
         if (next.steps.at(-1)?.kind === "error") setLog(true);
-        onRunning(false);
+        ended();
       }
     };
     void read();
@@ -148,7 +150,7 @@ function Start({
       live = false;
       clearInterval(timer);
     };
-    // The pull request of a page never changes, and onRunning is a new function on every render.
+    // The pull request of a page never changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running, log]);
 

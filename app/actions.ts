@@ -86,25 +86,30 @@ async function submitReview(
   }
 }
 
-async function keepDraft(pr: Target, of: string | null, draft: Draft) {
+async function keepDraft(pr: Target, of: string | null, draft: Draft, typed: { body: boolean; verdict: boolean }) {
   // A draft stays on this machine, so it needs no GitHub token.
   const target = named(pr);
   if (JSON.stringify(draft).length > 500_000) throw new Error("Too large.");
-  saveDraft(target, of, {
-    verdict: String(draft.verdict),
-    body: String(draft.body),
-    notes: draft.notes.map((note) => ({
-      id: String(note.id),
-      path: String(note.path),
-      line: Number(note.line),
-      side: note.side === "LEFT" ? "LEFT" : "RIGHT",
-      body: String(note.body),
-      severity: note.severity,
-      by: note.by === "you" ? "you" : "agent",
-      kept: Boolean(note.kept),
-      head: note.head ? String(note.head).slice(0, 40) : undefined,
-    })),
-  });
+  saveDraft(
+    target,
+    of,
+    {
+      verdict: String(draft.verdict),
+      body: String(draft.body),
+      notes: draft.notes.map((note) => ({
+        id: String(note.id),
+        path: String(note.path),
+        line: Number(note.line),
+        side: note.side === "LEFT" ? "LEFT" : "RIGHT",
+        body: String(note.body),
+        severity: note.severity,
+        by: note.by === "you" ? "you" : "agent",
+        kept: Boolean(note.kept),
+        head: note.head ? String(note.head).slice(0, 40) : undefined,
+      })),
+    },
+    { body: Boolean(typed?.body), verdict: Boolean(typed?.verdict) },
+  );
 }
 
 async function deleteWorktree(pr: Target) {

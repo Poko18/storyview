@@ -85,7 +85,16 @@ function Workspace({
     const save = () => {
       unsaved.current = null;
       // Counted as stored only once it is, so a save that failed goes out again with the next edit.
-      return keepDraft(pull, review?.createdAt ?? null, { verdict, body, notes }).then(
+      return keepDraft(
+        pull,
+        review?.createdAt ?? null,
+        { verdict, body, notes },
+        // Whether the summary and the verdict are your own by now, and not the agent's.
+        {
+          body: Boolean(body.trim()) && body !== (review?.body ?? ""),
+          verdict: verdict !== (review?.verdict ?? "comment"),
+        },
+      ).then(
         () => {
           stored.current = now;
           setUnkept("");
@@ -162,7 +171,7 @@ function Workspace({
             // Stays open when the run ends, so a failed one can say why.
             setAgain(true);
             // A saved review replaces this page, so not while a comment is being written.
-            if (draft) setWaiting(true);
+            if (document.querySelector('[data-slot="thread"] [data-slot="markdown-editor"]')) setWaiting(true);
             else void load();
           }}
         />

@@ -1,6 +1,5 @@
-import "server-only";
-import type { Target } from "@/lib/agents";
-import { read, write } from "@/lib/db";
+import type { Target } from "./agents.ts";
+import { read, write } from "./db.ts";
 
 // What the review agent writes for one pull request. `skills/review-pr/SKILL.md` tells the agent how.
 type Severity = "major" | "minor" | "nit" | "question";
@@ -104,14 +103,24 @@ function saveReview(pull: Target, review: Review) {
 }
 
 // `of` is the review the edits were made on. A page still showing an older review must not overwrite the
-// sheet of a newer one, so from such a late save only your own new comments are taken.
-function saveDraft(pull: Target, of: string | null, draft: Draft) {
+// sheet of a newer one. From such a late save only what is yours is taken: your comments as they now
+// are, and the summary and verdict when `typed` says you changed them.
+function saveDraft(
+  pull: Target,
+  of: string | null,
+  draft: Draft,
+  typed: { body: boolean; verdict: boolean } = { body: false, verdict: false },
+) {
   const review = savedReview(pull);
   if ((review?.createdAt ?? null) === of) return write(pull, "draft", JSON.stringify(draft));
   if (!review) return;
   const now = savedDraft(pull) ?? joined(review, []);
-  const late = own(draft).filter((note) => !now.notes.some((other) => other.id === note.id));
-  if (late.length) write(pull, "draft", JSON.stringify({ ...now, notes: [...now.notes, ...late] }));
+  const next: Draft = {
+    verdict: typed.verdict ? draft.verdict : now.verdict,
+    body: typed.body ? draft.body : now.body,
+    notes: [...now.notes.filter((note) => note.by === "agent"), ...own(draft)],
+  };
+  if (JSON.stringify(next) !== JSON.stringify(now)) write(pull, "draft", JSON.stringify(next));
 }
 
 function markSent(pull: Target, url: string) {
