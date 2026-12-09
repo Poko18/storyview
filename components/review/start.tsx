@@ -9,6 +9,9 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { deleteWorktree, reviewStatus, startReview, stopReview } from "@/app/actions";
 import { agents, efforts, type Target } from "@/lib/agents";
 
+// A call to the app itself that got no answer: a restarted server, a new build, a dropped connection.
+const lost = () => ({ error: "The app did not answer. Reload the page and try again." });
+
 function Pick({
   label,
   value,
@@ -83,12 +86,13 @@ function Session({
         ))}
       </ol>
       <div className="flex flex-wrap items-center gap-3">
-        {running && <Button onClick={() => stopReview(pull)}>Stop</Button>}
+        {running && <Button onClick={() => stopReview(pull).catch(() => setError(lost().error))}>Stop</Button>}
         {!running && state?.worktree && (
           <Button
             onClick={async () => {
-              setError((await deleteWorktree(pull))?.error ?? "");
-              onChange(await reviewStatus(pull));
+              setError((await deleteWorktree(pull).catch(lost))?.error ?? "");
+              const next = await reviewStatus(pull).catch(() => null);
+              if (next) onChange(next);
             }}
           >
             Delete worktree
@@ -135,8 +139,9 @@ function Start({
     if (!running && !log) return;
     let live = true;
     const read = async () => {
-      const next = await reviewStatus(pull);
-      if (!live) return;
+      // No answer, for example while the server restarts: the next round asks again.
+      const next = await reviewStatus(pull).catch(() => null);
+      if (!live || !next) return;
       setState(next);
       if (running && !next.running) {
         // A run that failed must say so, also when the log was hidden.
@@ -195,11 +200,13 @@ function Start({
               disabled={starting}
               onClick={async () => {
                 setStarting(true);
-                const problem = (await startReview(pull, { agent, model, effort }))?.error ?? "";
+                const problem = (await startReview(pull, { agent, model, effort }).catch(lost))?.error ?? "";
                 setStarting(false);
                 setError(problem);
-                setLog(!problem);
-                onRunning(!problem);
+                // A run that did not start has not ended either.
+                if (problem) return;
+                setLog(true);
+                onRunning(true);
               }}
             >
               Start review
@@ -220,4 +227,4 @@ function Start({
   );
 }
 
-export { Start };
+export { Start, lost };

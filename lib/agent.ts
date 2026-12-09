@@ -160,22 +160,27 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
     () => false,
   );
   const fresh = `${place}.status`;
-  // While the app's own checkout runs the file says so: a checkout cut short by Stop leaves a tree that
-  // matches nothing, and it is still the app's.
-  const busy = "checkout in progress";
-  const before = await readFile(fresh, "utf8").catch(() => "");
-  if (exists && before !== busy && (await state().catch(() => null)) !== before)
+  if (exists && (await state().catch(() => null)) !== (await readFile(fresh, "utf8").catch(() => "")))
     throw new Error(`The worktree ${place} has changes of its own. Move them, or delete the worktree.`);
   await mkdir(path.dirname(place), { recursive: true });
-  await writeFile(fresh, busy);
   // No git hooks: a clone can point its hooks at a folder inside the tree, which here is the author's.
   const quiet = ["-c", "core.hooksPath=/dev/null"];
-  if (exists) await exec("git", [...quiet, "-C", place, "checkout", "--force", "--detach", pull.sha], limits);
-  else {
+  try {
+    if (exists) await exec("git", [...quiet, "-C", place, "checkout", "--force", "--detach", pull.sha], limits);
     // By force: git may still list this path from a worktree whose folder was deleted by hand.
-    await exec("git", [...quiet, "-C", repository, "worktree", "add", "--force", "--detach", place, pull.sha], limits);
+    else
+      await exec(
+        "git",
+        [...quiet, "-C", repository, "worktree", "add", "--force", "--detach", place, pull.sha],
+        limits,
+      );
+    await writeFile(fresh, await state());
+  } catch (error) {
+    // A checkout cut short, by Stop or a timeout, leaves a tree that matches nothing. It was the app's
+    // own a moment ago, so it goes, and the next run starts from a new one.
+    await remove(place);
+    throw error;
   }
-  await writeFile(fresh, await state());
   return place;
 }
 
@@ -340,7 +345,10 @@ function stop(pull: Target) {
 
 async function cleanup(pull: Target) {
   if (running(pull)) throw new Error("The review is still running. Stop it first.");
-  const place = worktree(pull);
+  await remove(worktree(pull));
+}
+
+async function remove(place: string) {
   await exec("git", ["-C", place, "rev-parse", "--path-format=absolute", "--git-common-dir"])
     .then((common) => exec("git", ["-C", path.dirname(common.stdout.trim()), "worktree", "remove", "--force", place]))
     // Its clone is gone or moved, so git cannot remove it. The folder is the app's own, under ~/.storyview.

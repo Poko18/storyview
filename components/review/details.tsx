@@ -6,6 +6,7 @@ import { Menu, MenuCheckboxItem, MenuContent, MenuItemIndicator, MenuTrigger } f
 import { CheckIcon, RefreshCwIcon, SettingsIcon } from "lucide-react";
 import { useState, useTransition, type ReactNode } from "react";
 import { changePull } from "@/app/actions";
+import { lost } from "./start";
 import { Swatch } from "@/components/dashboard/swatch";
 import type { Target } from "@/lib/agents";
 import type { Owner, Reviewer } from "@/lib/github";
@@ -98,7 +99,7 @@ function Details({
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
   const change = (kind: Kind, value: string, on: boolean) =>
-    start(async () => setError((await changePull(pull, kind, value, on))?.error ?? ""));
+    start(async () => setError((await changePull(pull, kind, value, on).catch(lost))?.error ?? ""));
   const logins = people.map((person) => person.login);
   const none = <p className="text-muted-foreground">None yet</p>;
 

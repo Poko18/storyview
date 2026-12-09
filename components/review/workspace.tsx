@@ -95,6 +95,7 @@ function Workspace({
   // Set again when a save lands on something other than what the page now shows.
   const [behind, setBehind] = useState(0);
   const latest = useRef("");
+  const typedBody = useRef(kept0?.body ?? review?.body ?? "");
   const [saved] = useState<Note[]>(
     () =>
       kept0?.notes ??
@@ -149,7 +150,10 @@ function Workspace({
         () => setUnkept("Your last edits could not be saved. Change something to try again."),
       );
     };
-    const timer = setTimeout(save, 800);
+    // Typing in the summary waits for a pause. A comment added, changed or removed is saved at once,
+    // so a reload right after it does not lose it.
+    const timer = setTimeout(save, body === typedBody.current ? 0 : 800);
+    typedBody.current = body;
     // Saving now takes the place of the waiting save, so that one cannot land later over newer state.
     unsaved.current = () => {
       clearTimeout(timer);
@@ -512,7 +516,10 @@ function Workspace({
                     verdict,
                     body,
                     comments: kept.map(({ path, line, side, body }) => ({ path, line, side, body })),
-                  });
+                  }).catch(() => ({
+                    error:
+                      "The app did not answer, so it is not known whether the review went out. Check on GitHub before you send it again.",
+                  }));
                   setProblem("error" in result ? result.error : "");
                   if (!("url" in result)) return;
                   setSent({ at: new Date().toISOString(), url: result.url });
