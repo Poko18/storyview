@@ -1,5 +1,6 @@
 import "server-only";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cacheLife, cacheTag } from "next/cache";
 import { kept } from "@/lib/kept";
 
@@ -477,7 +478,8 @@ async function feedRaw(token: string, owners: string[], everywhere: boolean): Pr
   const person = (actor: Actor | undefined, name?: string | null) => ({
     login: actor?.login ?? name ?? "ghost",
     avatar: actor?.avatarUrl ?? "",
-    bot: actor?.__typename === "Bot" || Boolean(actor?.login.endsWith("[bot]")),
+    // A commit by a bot comes with no account, only its name.
+    bot: actor?.__typename === "Bot" || Boolean((actor?.login ?? name)?.endsWith("[bot]")),
   });
   const happenings: Happening[] = [];
   type Node = {
@@ -647,11 +649,8 @@ async function freshPull(token: string, owner: string, repository: string, numbe
 
 // What was pushed after a commit: the commits and the diff from that commit to the head. `from` may be the
 // short form of a commit. After a rebase GitHub compares from where the two histories part.
+// Not cached: it runs when you press a button, and a cache would swap its error text in a production build.
 async function since(token: string, owner: string, repository: string, from: string, to: string) {
-  "use cache";
-  cacheLife("minutes");
-  cacheTag(TAG);
-
   const response = await fetch(`https://api.github.com/repos/${owner}/${repository}/compare/${from}...${to}`, {
     headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
   });
@@ -840,18 +839,23 @@ async function numbersRaw(token: string, owners: string[], everywhere: boolean) 
 
 // Every read above comes in three: the fetch itself, a copy in Next's cache for an app that many people sign
 // in to, and the one the pages call. For the app you run yourself that one keeps the answer in the
-// database (lib/kept.ts), for `ttl` seconds as fresh, and fetches with whatever token is current by then.
+// database (lib/kept.ts), for `ttl` seconds as fresh.
 function stored<A extends unknown[], T>(
   name: string,
   ttl: number | ((...args: A) => number),
   raw: (token: string, ...args: A) => Promise<T>,
   cached: (token: string, ...args: A) => Promise<T>,
+  wait = false,
 ) {
   return (personal: string, ...args: A) =>
     process.env.AUTH_GITHUB_ID
       ? cached(personal, ...args)
-      : kept(`${name}:${JSON.stringify(args)}`, typeof ttl === "number" ? ttl : ttl(...args), () =>
-          raw(token() ?? personal, ...args),
+      : kept(
+          // Per account, told by its token: after `gh auth switch` the answers of the other one do not fit.
+          `${name}:${createHash("sha256").update(personal).digest("hex").slice(0, 8)}:${JSON.stringify(args)}`,
+          typeof ttl === "number" ? ttl : ttl(...args),
+          () => raw(personal, ...args),
+          wait,
         );
 }
 
@@ -907,19 +911,23 @@ async function numbersCached(token: string, owners: string[], everywhere: boolea
 
 const HOUR = 3600;
 const viewer = stored("viewer", HOUR, viewerRaw, viewerCached);
-// A past week rarely changes, and the year costs about 60 requests.
+// A week more than five weeks back hardly changes, and the year costs about 60 requests.
 const week = stored(
   "week",
-  (_scope, _index, current) => (current ? 300 : 6 * HOUR),
+  (_scope, _index, current) => (current ? 300 : 7 * 24 * HOUR),
   (personal: string, scope: string, index: number, current: boolean) => (void current, weekRaw(personal, scope, index)),
   weekCached,
+  // The calendar is built from the weeks, so an old week would make an old calendar that counts as new.
+  true,
 );
 const calendar = stored("calendar", 300, calendarRaw, calendarCached);
-const pullViews = stored("views", 45, pullViewsRaw, pullViewsCached);
+// How long each counts as fresh is also how often an open page asks GitHub again: the lists every minute,
+// the heavier feed and the counts less often.
+const pullViews = stored("views", 60, pullViewsRaw, pullViewsCached);
 const openedOn = stored("opened", 120, openedOnRaw, openedOnCached);
 const choices = stored("choices", HOUR, choicesRaw, choicesCached);
-const feed = stored("feed", 45, feedRaw, feedCached);
-const numbers = stored("numbers", 120, numbersRaw, numbersCached);
+const feed = stored("feed", 180, feedRaw, feedCached);
+const numbers = stored("numbers", 300, numbersRaw, numbersCached);
 
 export {
   TAG,

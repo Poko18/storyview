@@ -7,10 +7,22 @@ type Loader = { load: () => Promise<unknown>; ttl: number; read: number };
 type Kept = {
   loaders: Map<string, Loader>;
   busy: Map<string, Promise<unknown>>;
+  // The last fetch of a key that failed, until one succeeds.
+  failed: Map<string, { message: string; at: number }>;
+  // Counts the changes after which every answer is old. See `refresh`.
+  changes: number;
+  // No fetch behind a page before this moment: GitHub said the rate limit is used up.
+  quiet: number;
   outside?: <T>(run: () => T) => T;
 };
 const store = globalThis as { storyviewKept?: Kept };
-const state: Kept = (store.storyviewKept ??= { loaders: new Map(), busy: new Map() });
+// Filled in part by part: in development the object outlives a reload of this file, also one that added a part.
+const state = (store.storyviewKept ??= {} as Kept);
+state.loaders ??= new Map();
+state.busy ??= new Map();
+state.failed ??= new Map();
+state.changes ??= 0;
+state.quiet ??= 0;
 
 const saved = (key: string) =>
   db().prepare("SELECT value, at FROM github WHERE key = ?").get(key) as { value: string; at: number } | undefined;
@@ -24,47 +36,87 @@ const adopt = () => void (state.outside = AsyncLocalStorage.snapshot());
 function refresh(key: string, load: () => Promise<unknown>, behind = false) {
   let going = state.busy.get(key);
   if (!going) {
+    const changes = state.changes;
     going = (behind && state.outside ? state.outside(load) : load())
-      .then((value) => {
-        db()
-          .prepare("INSERT OR REPLACE INTO github (key, value, at) VALUES (?, ?, ?)")
-          .run(key, JSON.stringify(value), Date.now());
-        return value;
-      })
+      .then(
+        (value) => {
+          // An answer asked for before you changed something may not hold the change. It is kept, as old.
+          db()
+            .prepare("INSERT OR REPLACE INTO github (key, value, at) VALUES (?, ?, ?)")
+            .run(key, JSON.stringify(value), changes === state.changes ? Date.now() : 0);
+          state.failed.delete(key);
+          return value;
+        },
+        (error) => {
+          const message = error instanceof Error ? error.message : String(error);
+          state.failed.set(key, { message, at: Date.now() });
+          // Asking on only keeps the limit used up, and every question counts against the same one.
+          if (/rate limit/i.test(message)) state.quiet = Date.now() + 10 * 60_000;
+          throw error;
+        },
+      )
       .finally(() => state.busy.delete(key));
     state.busy.set(key, going);
   }
   return going;
 }
 
-// `ttl` is how many seconds an answer counts as fresh. Only the first ask for a key waits for GitHub.
-async function kept<T>(key: string, ttl: number, load: () => Promise<T>): Promise<T> {
+// Old, and not just tried: after a failure the next try waits half a minute, and after a used up rate
+// limit nothing is tried for ten.
+const due = (key: string, ttl: number) =>
+  Date.now() > state.quiet &&
+  Date.now() - (saved(key)?.at ?? 0) > ttl * 1000 &&
+  Date.now() - (state.failed.get(key)?.at ?? 0) > 30_000;
+
+// `ttl` is how many seconds an answer counts as fresh. Only the first ask for a key waits for GitHub,
+// unless `wait` says an old answer will not do: then it is given only when the fetch fails.
+async function kept<T>(key: string, ttl: number, load: () => Promise<T>, wait = false): Promise<T> {
   state.loaders.set(key, { load, ttl, read: Date.now() });
   const row = saved(key);
   if (!row) return refresh(key, load) as Promise<T>;
-  if (Date.now() - row.at > ttl * 1000) void refresh(key, load, true).catch(() => {});
-  return JSON.parse(row.value) as T;
+  const old = JSON.parse(row.value) as T;
+  if (!due(key, ttl)) return old;
+  const going = refresh(key, load, !wait) as Promise<T>;
+  if (wait) return going.catch(() => old);
+  void going.catch(() => {});
+  return old;
 }
 
-// Everything counts as old from now on: shown once more, and fetched again behind it.
-const expire = () => void db().prepare("UPDATE github SET at = 0").run();
+// What changes by the minute counts as old from now on: shown once more, and fetched again behind it.
+// The rest (a past week of the calendar, the list of repositories) would cost GitHub a burst of requests
+// on every press of Refresh, for answers that are the same.
+function expire() {
+  state.changes++;
+  const old = db().prepare("UPDATE github SET at = 0 WHERE key = ?");
+  for (const [key, { ttl }] of state.loaders) if (ttl <= 300) old.run(key);
+}
 
 // Fetches again what a page asked for in the last half hour and has grown old, so the next visit is fresh.
 function warm() {
   for (const [key, { load, ttl, read }] of state.loaders) {
     if (Date.now() - read > 30 * 60_000) state.loaders.delete(key);
-    else if (Date.now() - (saved(key)?.at ?? 0) > ttl * 1000) void refresh(key, load, true).catch(() => {});
+    else if (due(key, ttl)) void refresh(key, load, true).catch(() => {});
   }
 }
 
-// For the page to say what it shows: whether a fetch is under way, and how old the oldest answer is.
-// ponytail: of everything asked for in the last minute, not of one page. Track per request if two people use it.
+// For the page to say what it shows: whether a fetch is under way, when the newest answer came (the page
+// redraws when that moves), how old the oldest is, and why a fetch failed. Only the answers that change by
+// the minute count, and an old one among them is fetched again from here, so an open page stays current.
+// ponytail: of everything a page asked for in the last five minutes, not of one page. Track per request if
+// two people use it.
 function freshness() {
-  const shown = [...state.loaders].filter(([, loader]) => Date.now() - loader.read < 60_000).map(([key]) => key);
-  const ages = shown.map((key) => saved(key)?.at).filter((at): at is number => Boolean(at));
+  const shown = [...state.loaders]
+    .filter(([, loader]) => loader.ttl <= 300 && Date.now() - loader.read < 5 * 60_000)
+    .map(([key, loader]) => {
+      if (due(key, loader.ttl)) void refresh(key, loader.load, true).catch(() => {});
+      return key;
+    });
+  const ats = shown.map((key) => saved(key)?.at).filter((at): at is number => Boolean(at));
   return {
     refreshing: shown.some((key) => state.busy.has(key)),
-    age: ages.length ? Math.round((Date.now() - Math.min(...ages)) / 1000) : null,
+    stamp: Math.max(0, ...ats),
+    age: ats.length ? Math.round((Date.now() - Math.min(...ats)) / 1000) : null,
+    error: shown.map((key) => state.failed.get(key)?.message).find(Boolean) ?? null,
   };
 }
 

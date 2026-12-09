@@ -293,8 +293,9 @@ function ReviewsTable({ views, me, opened }: { views: View[]; me: string; opened
   const recent = views.find((view) => view.id === "recent");
   const day = views.find((view) => view.id === "day");
   const presets: { id: string; label: string; picked: Record<string, string[]> }[] = [
-    { id: "review", label: "Needs my review", picked: { reviewer: [me], state: ["open"] } },
+    { id: "review", label: "Needs review", picked: { reviewer: [me], state: ["open"] } },
     { id: "agent", label: "Agent reviewed", picked: { agent: ["reviewed"], state: ["open"] } },
+    { id: "approved", label: "Approved", picked: { verdict: ["approved"], state: ["open"] } },
     { id: "mine", label: "Mine", picked: { author: [me], state: ["open"] } },
     { id: "all", label: "All", picked: {} },
   ];

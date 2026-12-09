@@ -71,16 +71,18 @@ function planned(request: Request) {
   return { target, choice: owner ? starter(target, request.author) : undefined };
 }
 
-// A failure is written to the session log of the pull request, where its page shows it.
-async function begin(personal: string, target: Target, choice: NonNullable<ReturnType<typeof starter>>) {
+// A start that fails is tried twice more, a minute apart: GitHub may just have been down. The last
+// failure is written to the session log of the pull request, where its page shows it.
+async function begin(personal: string, target: Target, choice: NonNullable<ReturnType<typeof starter>>, tries = 0) {
   try {
     const data = await freshPull(personal, target.owner, target.repository, target.number);
     if (data) await start({ ...target, ...data }, { ...choice, unattended: true });
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
     // A session you already have open is no failure, and its log must not end on one.
-    if (!why.includes("already open"))
-      appendLog(target, JSON.stringify({ kind: "error", text: `The automatic review did not start: ${why}` }));
+    if (why.includes("already open")) return;
+    if (tries < 2) setTimeout(() => void begin(token() ?? personal, target, choice, tries + 1), 60_000).unref();
+    else appendLog(target, JSON.stringify({ kind: "error", text: `The automatic review did not start: ${why}` }));
   }
 }
 

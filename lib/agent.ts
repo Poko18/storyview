@@ -406,6 +406,14 @@ async function open(pull: Pull, session: Session, choice: Choice, place: string,
       .catch(() => {});
   });
   session.stopped.signal.addEventListener("abort", () => session.term?.kill());
+  // Nobody watches a session a rule started. One that never ends its turn (a usage limit, a question at
+  // startup) would stay open for ever and block the next review of this pull request.
+  if (choice.unattended)
+    setTimeout(() => {
+      if (session.ended || session.stopped.signal.aborted) return;
+      appendLog(pull, JSON.stringify({ kind: "error", text: "The automatic review did not finish in 45 minutes." }));
+      session.stopped.abort();
+    }, 45 * 60_000).unref();
   // How the session was started, to resume it after it ends or the server restarts.
   appendLog(
     pull,

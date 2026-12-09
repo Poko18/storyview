@@ -37,10 +37,11 @@ The brand palette and the ui-sdk theme live in `app/globals.css`. `AGENTS.md` ha
 ## Speed
 
 What GitHub answers is kept in the database, so a page shows at once from the last answer, also after a restart.
-When that answer is older than about a minute the app fetches a new one behind the page: the header says "Getting
+When that answer is older than a minute (a few minutes for the feed and the counts) the app fetches a new one behind the page: the header says "Getting
 fresh data" while it does, redraws the page when it is in, and then says how old the data is. The app also fetches
 again, once a minute, whatever a page asked for in the last half hour. A single pull request is not kept this way:
-its page always reads the head commit from GitHub.
+its page always reads the head commit from GitHub. When GitHub refuses, for example at its rate limit, the
+pages keep showing what is saved, the header says why, and the app asks nothing for ten minutes.
 
 ## Agent reviews
 
