@@ -1,48 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answer, fitted, told } from "../lib/agent-output.ts";
+import { answer, fitted } from "../lib/agent-output.ts";
 import { parse } from "../lib/diff.ts";
 
 const lines = { "app/job.py": parse("@@ -1,3 +1,3 @@\n a\n-old\n+b\n c") };
-
-test("a tool call becomes one log line without the worktree path", () => {
-  const steps = told(
-    {
-      type: "assistant",
-      message: {
-        content: [
-          { type: "text", text: " Reading the validator. " },
-          { type: "tool_use", name: "Read", input: { file_path: "/work/tree/app/job.py" } },
-          { type: "thinking", text: "hidden" },
-        ],
-      },
-    },
-    "/work/tree",
-  );
-  assert.deepEqual(steps, [
-    { kind: "say", text: "Reading the validator." },
-    { kind: "tool", text: "Read app/job.py" },
-  ]);
-});
-
-test("events that are not the agent speaking give no log lines", () => {
-  assert.deepEqual(told({ type: "user" }, null), []);
-  assert.deepEqual(
-    told({ type: "assistant", message: { content: [{ type: "text", text: '{"verdict":1}' }] } }, null),
-    [],
-  );
-});
-
-test("what a tool printed is shown, cut to its first lines", () => {
-  const long = Array.from({ length: 20 }, (_, index) => `/work/tree/file${index}.py`).join("\n");
-  const [step] = told(
-    { type: "user", message: { content: [{ type: "tool_result", content: [{ type: "text", text: long }] }] } },
-    "/work/tree",
-  );
-  assert.equal(step.kind, "out");
-  assert.equal(step.text.split("\n").length, 13);
-  assert.ok(step.text.startsWith("file0.py") && step.text.endsWith("… 8 more lines"));
-});
 
 test("the review is found bare, fenced, and inside a sentence", () => {
   const review = { summary: "It adds a check." };

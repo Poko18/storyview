@@ -1,54 +1,7 @@
 import type { Line } from "./diff.ts";
 import type { Flow, Review } from "./review.ts";
 
-type Step = {
-  kind: "note" | "run" | "ask" | "tool" | "out" | "say" | "resume" | "error" | "done";
-  text: string;
-};
-
-type Event = {
-  type: string;
-  subtype?: string;
-  session_id?: string;
-  result?: string;
-  message?: {
-    content?: { type: string; text?: string; name?: string; input?: Record<string, unknown>; content?: unknown }[];
-  };
-};
-
-// What a tool printed, cut to its first lines: the log is for following along, not for reading files.
-function printed(content: unknown) {
-  const text = (
-    typeof content === "string"
-      ? content
-      : Array.isArray(content)
-        ? content.map((part) => (typeof part?.text === "string" ? part.text : "")).join("\n")
-        : ""
-  ).trim();
-  const lines = text.split("\n");
-  const rest = lines.length - 12;
-  return lines.slice(0, 12).join("\n").slice(0, 1200) + (rest > 0 ? `\n… ${rest} more lines` : "");
-}
-
-// What one event of Claude's stream says, as lines of a terminal a person can follow: what the agent
-// said, the commands it ran and what they printed. Paths lose the worktree prefix.
-function told(event: Event, place: string | null): Step[] {
-  if (event.type === "user")
-    return (event.message?.content ?? []).flatMap((block): Step[] => {
-      const text = block.type === "tool_result" ? printed(block.content) : "";
-      return text ? [{ kind: "out", text: place ? text.replaceAll(place + "/", "") : text }] : [];
-    });
-  if (event.type !== "assistant") return [];
-  return (event.message?.content ?? []).flatMap((block): Step[] => {
-    // The answer itself is the review on the page, not something to read in the log.
-    if (block.type === "text" && block.text?.trim().startsWith("{")) return [];
-    if (block.type === "text" && block.text?.trim()) return [{ kind: "say", text: block.text.trim().slice(0, 6000) }];
-    if (block.type !== "tool_use") return [];
-    const input = block.input ?? {};
-    const what = String(input.file_path ?? input.pattern ?? input.command ?? input.path ?? "");
-    return [{ kind: "tool", text: `${block.name} ${place ? what.replaceAll(place + "/", "") : what}`.slice(0, 300) }];
-  });
-}
+type Step = { kind: "note" | "run" | "error" | "done"; text: string };
 
 // The review object in the agent's last message. Agents sometimes wrap it in a code fence or a sentence.
 function answer(text: string): Partial<Review> {
@@ -149,5 +102,5 @@ function fitted(
   };
 }
 
-export { answer, fitted, told };
-export type { Event, Step };
+export { answer, fitted };
+export type { Step };

@@ -52,5 +52,7 @@ settings: that whole block is passed on to the agent. It cannot edit files, reac
 else, and a line hidden in it must not be able to act as you. For a pull request from someone you trust, pick
 **Auto** under Permissions when you start a review: the agent then runs in Claude Code's auto mode, where
 it can run the tests, use ssh and reach the network, and Claude Code's own safety check decides on each
-command. This works when you run the app yourself. A
+command. The agent is Claude Code itself, in a
+terminal of its own that the Session view shows: after the review you can type there to ask it more or to
+have it change the review. The session goes on until you end it. This works when you run the app yourself. A
 hosted instance has no access to your clones or your agent.

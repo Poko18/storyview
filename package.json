@@ -15,9 +15,12 @@
   "dependencies": {
     "@ui-sdk/core": "^0.1.0-beta.24",
     "@ui-sdk/react": "^0.1.0-beta.24",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
     "lucide-react": "^1.89.0",
     "next": "16.5.1",
     "next-auth": "^5.0.0-beta.32",
+    "node-pty": "^1.1.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "^10.1.0",

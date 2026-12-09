@@ -17,7 +17,8 @@ import type { ChangedFile as File } from "@/lib/github";
 import type { Draft, Review, Risk, Sent, Verdict } from "@/lib/review";
 import { FlowChart } from "./flow";
 import { MarkdownEditor } from "./markdown-editor";
-import { Run, Start, Terminal, useSession } from "./start";
+import { Run, Start, useSession } from "./start";
+import { Terminal } from "./terminal";
 import { Lines, Notes, Prose, severities, type Note, type Spot } from "./notes";
 
 const risks: Record<Risk, { label: string; swatch: string }> = {
@@ -179,8 +180,9 @@ function Workspace({
     router.refresh();
   };
   const [again, setAgain] = useState(false);
-  const [session, setSession] = useSession(pull, running, () => {
-    setRunning(false);
+  const [session, setSession] = useSession(pull, running, (next) => {
+    setRunning(next);
+    if (next) return;
     // A saved review replaces this page, so not while a comment is being written.
     if (typing.size) setWaiting(true);
     else void load();
@@ -284,7 +286,7 @@ function Workspace({
               ))}
             </SegmentedControl>
             {mode === "Session" ? (
-              <Run pull={pull} running={running} state={session} onChange={setSession} />
+              <Run pull={pull} state={session} onChange={setSession} />
             ) : mode === "Story" && review ? (
               <ol className="flex flex-col gap-1">
                 {review.chapters.map((chapter, index) => (
@@ -337,9 +339,7 @@ function Workspace({
           </nav>
 
           <div className="flex min-w-0 flex-1 flex-col gap-6">
-            {mode === "Session" && (
-              <Terminal pull={pull} running={running} state={session} onAsked={() => setRunning(true)} />
-            )}
+            {mode === "Session" && <Terminal pull={pull} live={Boolean(session?.live)} />}
             {mode === "Session" ? null : mode === "Story" && review ? (
               <>
                 <section
