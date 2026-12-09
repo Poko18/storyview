@@ -439,6 +439,10 @@
     max-width: none;
   }
 
+  [data-slot="dialog-content"][data-variant="form"] {
+    width: min(40rem, calc(100% - 2rem));
+  }
+
   /* The dialog is the frame of the start panel inside it. */
   [data-slot="dialog-content"][data-variant="review"] {
     width: min(72rem, calc(100% - 2rem));

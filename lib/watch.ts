@@ -1,6 +1,8 @@
 import "server-only";
 import { execFile } from "node:child_process";
-import { token } from "@/lib/github";
+import { start } from "@/lib/agent";
+import { freshPull, token } from "@/lib/github";
+import { starter } from "@/lib/rules";
 import { record, type Request } from "@/lib/requests";
 
 // A notification of the system, so it arrives with no page of the app open.
@@ -48,7 +50,20 @@ async function check() {
       url: item.html_url,
       at,
     })),
-  ).forEach(announce);
+  ).forEach((request) => {
+    announce(request);
+    void begin(personal, request).catch(() => {});
+  });
+}
+
+// A rule can start the review of a request by itself. A failure is left to the pull request's own page.
+async function begin(personal: string, request: Request) {
+  const [, owner, repository, number] = request.pull.match(/^(.+)\/(.+)#(\d+)$/) ?? [];
+  const target = { owner, repository, number: Number(number) };
+  const choice = owner && starter(target);
+  if (!choice) return;
+  const data = await freshPull(personal, owner, repository, target.number);
+  if (data) await start({ ...target, ...data }, choice);
 }
 
 // Checks once a minute for as long as the server runs. Started once, also across reloads in development.

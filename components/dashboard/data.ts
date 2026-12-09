@@ -6,7 +6,6 @@ import {
   GitPullRequestIcon,
   LayoutGridIcon,
   SquareTerminalIcon,
-  WorkflowIcon,
   type LucideIcon,
 } from "lucide-react";
 import type { Checks, Verdict } from "@/lib/github";
@@ -51,7 +50,6 @@ const sections: { title: string; items: NavItem[] }[] = [
       { label: "Overview", icon: LayoutGridIcon },
       { label: "Reviews", icon: GitPullRequestIcon, href: "/" },
       { label: "Repositories", icon: FolderGit2Icon },
-      { label: "Rules", icon: BookOpenCheckIcon },
       { label: "Findings", icon: BugIcon },
     ],
   },
@@ -59,7 +57,7 @@ const sections: { title: string; items: NavItem[] }[] = [
     title: "Workflows",
     items: [
       { label: "Sessions", icon: SquareTerminalIcon, href: "/sessions" },
-      { label: "Automations", icon: WorkflowIcon },
+      { label: "Rules", icon: BookOpenCheckIcon, href: "/rules" },
       { label: "Reports", icon: BarChart3Icon },
     ],
   },

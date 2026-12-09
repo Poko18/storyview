@@ -63,3 +63,10 @@ While the app runs, it asks GitHub once a minute which open pull requests wait f
 arrives gives a system notification (macOS and Linux) and, once you turn it on under the bell, a browser
 notification. The bell in the header of each page lists the new requests with three actions: review with an agent,
 approve as it is, or dismiss. Requests that were already there when the app first looked are not announced.
+
+## Rules
+
+The Rules page holds standing instructions for the agent and automatic reviews, per repository (`owner/name`,
+`owner/*`, or every repository). A rule's instructions are added to every review of a matching pull request. A rule
+can also start a review by itself when your review is requested, with the model, effort and permissions it names.
+Each rule has a switch, so it can be turned off without deleting it. Rules are stored in the local database.

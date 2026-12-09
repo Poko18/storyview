@@ -6,6 +6,7 @@ import { markSent, saveDraft, savedSent, type Draft } from "@/lib/review";
 import type { Target } from "@/lib/agents";
 import { cleanup, resize, resume, start, status, stop, type } from "@/lib/agent";
 import { dismiss, waiting } from "@/lib/requests";
+import { removeRule, saveRule, type Rule } from "@/lib/rules";
 import { TAG, amend, explain, pull, pullTag, submit, token } from "@/lib/github";
 
 // Actions can be called with any arguments, so the pull request is checked again here.
@@ -190,6 +191,20 @@ async function approveRequest(pr: Target) {
   }
 }
 
+// Rules live on this machine and start programs on it, like the reviews themselves.
+async function keepRule(rule: Partial<Rule>) {
+  try {
+    if (process.env.AUTH_GITHUB_ID) throw new Error("This needs an app you run yourself.");
+    saveRule(rule);
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+async function dropRule(id: number) {
+  if (!process.env.AUTH_GITHUB_ID) removeRule(id);
+}
+
 async function deleteWorktree(pr: Target) {
   try {
     await cleanup(checked(pr).target);
@@ -199,6 +214,8 @@ async function deleteWorktree(pr: Target) {
 }
 
 export {
+  dropRule,
+  keepRule,
   approveRequest,
   dismissRequest,
   reviewRequests,

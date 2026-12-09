@@ -357,7 +357,11 @@ async function pull(token: string, owner: string, repository: string, number: nu
   // Never older than five minutes: a review is written against the head commit and the diff shown here.
   cacheLife({ stale: 0, revalidate: 60, expire: 300 });
   cacheTag(TAG, pullTag(owner, repository, number));
+  return freshPull(token, owner, repository, number);
+}
 
+// Straight from GitHub. The watcher uses it: it runs outside a request, where nothing can be cached.
+async function freshPull(token: string, owner: string, repository: string, number: number) {
   const [data, changed] = await Promise.all([
     graphql(
       token,
@@ -588,5 +592,20 @@ async function numbers(token: string, owners: string[], everywhere: boolean) {
   };
 }
 
-export { TAG, amend, calendar, explain, pull, pullTag, submit, count, numbers, openedOn, pullViews, token, viewer };
+export {
+  TAG,
+  amend,
+  calendar,
+  explain,
+  freshPull,
+  pull,
+  pullTag,
+  submit,
+  count,
+  numbers,
+  openedOn,
+  pullViews,
+  token,
+  viewer,
+};
 export type { Category, Day, Checks, Owner, PullRequest, Stat, Verdict, View, ChangedFile, Review, Reviewer };

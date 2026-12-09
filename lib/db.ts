@@ -36,6 +36,10 @@ function db() {
       at TEXT NOT NULL,
       seen INTEGER NOT NULL        -- 1 once you dealt with it, or it was there before the app watched
     );
+    CREATE TABLE IF NOT EXISTS rules (
+      id INTEGER PRIMARY KEY,
+      rule TEXT NOT NULL           -- as JSON, see lib/rules.ts
+    );
   `);
   return (store.storyviewDb = opened);
 }
