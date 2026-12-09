@@ -33,14 +33,14 @@ async function refresh() {
   updateTag(TAG);
 }
 
-async function startReview(pr: Target, choice: { agent: string; model: string; effort: string }) {
+async function startReview(pr: Target, choice: { agent: string; model: string; effort: string; extra?: string }) {
   try {
     const { personal, target } = checked(pr);
     // Read fresh, not from the cache: the agent must review the commit GitHub has now.
     updateTag(pullTag(target.owner, target.repository, target.number));
     const data = await pull(personal, target.owner, target.repository, target.number);
     if (!data) throw new Error("Pull request not found.");
-    await start({ ...target, ...data }, choice);
+    await start({ ...target, ...data }, { ...choice, extra: String(choice.extra ?? "").slice(0, 4000) });
   } catch (error) {
     return failed(error);
   }

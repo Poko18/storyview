@@ -4,6 +4,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { Textarea } from "@ui-sdk/react/textarea";
 import { ChevronsUpDownIcon, SparklesIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { deleteWorktree, reviewStatus, startReview, stopReview } from "@/app/actions";
@@ -130,6 +131,7 @@ function Start({
   const [error, setError] = useState("");
   const [log, setLog] = useState(running);
   const [starting, setStarting] = useState(false);
+  const [extra, setExtra] = useState("");
   const [state, setState] = useState<Status | null>(null);
 
   // The handler of the latest render: it looks at what is on the page when the run ends, not when it began.
@@ -200,7 +202,7 @@ function Start({
               disabled={starting}
               onClick={async () => {
                 setStarting(true);
-                const problem = (await startReview(pull, { agent, model, effort }).catch(lost))?.error ?? "";
+                const problem = (await startReview(pull, { agent, model, effort, extra }).catch(lost))?.error ?? "";
                 setStarting(false);
                 setError(problem);
                 // A run that did not start has not ended either.
@@ -217,6 +219,16 @@ function Start({
           {log ? "Hide session" : "Show session"}
         </Button>
       </div>
+      {!running && (
+        <Textarea
+          rows={2}
+          maxLength={4000}
+          aria-label="Extra instructions for the agent"
+          placeholder="Extra instructions for this review, if any. For example: focus on the migration, skip the tests."
+          value={extra}
+          onChange={(event) => setExtra(event.target.value)}
+        />
+      )}
       {log && <Session pull={pull} running={running} state={state} onChange={setState} />}
       {error && (
         <p role="alert" className="text-sm text-coral">
