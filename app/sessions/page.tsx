@@ -1,0 +1,45 @@
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { RefreshButton } from "@/components/dashboard/refresh-button";
+import { SessionRows } from "@/components/dashboard/session-rows";
+import { Shell } from "@/components/dashboard/shell";
+import { Sidebar } from "@/components/dashboard/sidebar";
+import { TableSkeleton } from "@/components/dashboard/skeletons";
+import { sessions } from "@/lib/agent";
+
+async function Rows() {
+  // What is on this machine right now, so never from a cache.
+  await connection();
+  const rows = await sessions();
+  return (
+    <SessionRows
+      rows={rows.map(({ reviewedAt, ...row }) => ({
+        ...row,
+        reviewed: reviewedAt
+          ? new Date(reviewedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })
+          : undefined,
+      }))}
+    />
+  );
+}
+
+export default function Sessions() {
+  return (
+    <Shell sidebar={<Sidebar />}>
+      <div className="flex items-end justify-between">
+        <div className="flex flex-col gap-2">
+          <h1 className="text-4xl font-medium tracking-tight">Sessions</h1>
+          <p className="text-lg text-muted-foreground">
+            Every agent session and worktree on this machine. A worktree stays until you delete it.
+          </p>
+        </div>
+        <RefreshButton />
+      </div>
+      <section aria-label="Sessions" className="overflow-x-auto rounded-3xl border border-border bg-surface">
+        <Suspense fallback={<TableSkeleton />}>
+          <Rows />
+        </Suspense>
+      </section>
+    </Shell>
+  );
+}

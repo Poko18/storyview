@@ -50,6 +50,7 @@ function Workspace({
   sha,
   sent: sent0,
   trouble,
+  own,
   draft: kept0,
 }: {
   pull: Target;
@@ -60,6 +61,8 @@ function Workspace({
   sha: string;
   sent: Sent | null;
   trouble: string | null;
+  // The pull request is yours. GitHub lets you comment on it, not approve it or request changes.
+  own: boolean;
   draft: Draft | null;
 }) {
   const [sending, send] = useTransition();
@@ -111,7 +114,7 @@ function Workspace({
     ...saved,
     ...(mine.get(which) ?? []).filter((note) => !saved.some((other) => other.id === note.id)),
   ]);
-  const [verdict, setVerdict] = useState<string>(kept0?.verdict ?? review?.verdict ?? "comment");
+  const [verdict, setVerdict] = useState<string>(own ? "comment" : (kept0?.verdict ?? review?.verdict ?? "comment"));
   const [body, setBody] = useState(kept0?.body ?? review?.body ?? "");
   // What the database holds, so only a real change is saved: opening the page is not one.
   const stored = useRef(JSON.stringify({ verdict, body, notes: saved }));
@@ -523,13 +526,18 @@ function Workspace({
             <RadioGroup aria-label="Verdict" value={verdict} onValueChange={(next) => setVerdict(next as string)}>
               {Object.entries(verdicts).map(([value, item]) => (
                 <label data-slot="label" key={value}>
-                  <Radio value={value}>
+                  <Radio value={value} disabled={own && value !== "comment"}>
                     <RadioIndicator />
                   </Radio>
                   {item.label}
                 </label>
               ))}
             </RadioGroup>
+            {own && (
+              <p className="text-sm text-subtle-foreground">
+                This pull request is yours. GitHub lets you comment on it, not approve it or request changes.
+              </p>
+            )}
             {adrift.length > 0 && (
               <div className="flex flex-col gap-2 text-sm text-amber">
                 <p>

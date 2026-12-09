@@ -66,7 +66,12 @@ function Terminal({ pull, live }: { pull: Target; live: boolean }) {
     if (live) size.current?.();
   }, [live]);
 
-  return <div ref={box} data-slot="terminal" role="group" aria-label="Agent terminal" />;
+  // The inner box has no padding: the terminal measures it to know how many rows fit.
+  return (
+    <div data-slot="terminal" role="group" aria-label="Agent terminal">
+      <div ref={box} className="size-full" />
+    </div>
+  );
 }
 
 export { Terminal };

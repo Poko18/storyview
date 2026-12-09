@@ -77,10 +77,12 @@ const bare = (auto: boolean) =>
     ),
   ) as NodeJS.ProcessEnv;
 
-// No hooks (they restyle the answer). From your own Claude settings only how to sign in is taken over.
+// From your own Claude settings only how to sign in is taken over, and your status line and theme. Your
+// hooks and plugins are not: `--setting-sources ""` leaves them out, and with them what restyles an
+// answer. (`disableAllHooks` would do that too, but it also turns the status line off.)
 async function settings() {
   const file = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), ".claude"), "settings.json");
-  const { env, apiKeyHelper } = await readFile(file, "utf8")
+  const { env, apiKeyHelper, statusLine, theme } = await readFile(file, "utf8")
     .then((text) => JSON.parse(text) ?? {})
     .catch(() => ({}));
   // In a file only you can read, not on the command line, which other accounts on the machine can see.
@@ -88,7 +90,7 @@ async function settings() {
   await mkdir(path.dirname(own), { recursive: true });
   // Put in place whole: an agent of another run may be reading the file right now.
   const next = `${own}.${process.pid}.${Date.now()}`;
-  await writeFile(next, JSON.stringify({ env, apiKeyHelper, disableAllHooks: true }), { mode: 0o600 });
+  await writeFile(next, JSON.stringify({ env, apiKeyHelper, statusLine, theme }), { mode: 0o600 });
   await rename(next, own);
   return own;
 }
@@ -254,15 +256,19 @@ type Said = {
 };
 
 // Follows the session's messages: when the agent's turn ends, a review in its last message is saved.
-function follow(pull: Pull, session: Session, id: string, choice: Choice, place: string) {
+function follow(pull: Pull, session: Session, id: string, choice: Choice, place: string, resumed: boolean) {
   const lines = Object.fromEntries(pull.files.map((file) => [file.path, file.patch ? parse(file.patch) : []]));
   let file: string | undefined;
   let read = 0;
   let rest = "";
   const timer = setInterval(async () => {
     if (session.ended) return clearInterval(timer);
-    file ??= await transcript(id);
-    if (!file) return;
+    if (!file) {
+      file = await transcript(id);
+      if (!file) return;
+      // What a resumed session said before is already saved: only what comes now is read.
+      if (resumed) read = statSync(file).size;
+    }
     const size = statSync(file).size;
     if (size <= read) return;
     const chunk = Buffer.alloc(size - read);
@@ -357,7 +363,7 @@ async function open(pull: Pull, session: Session, choice: Choice, place: string,
   session.stopped.signal.addEventListener("abort", () => session.term?.kill());
   // How the session was started, to resume it after it ends or the server restarts.
   appendLog(pull, JSON.stringify({ kind: "run", text: JSON.stringify({ ...choice, extra: undefined, id }) }));
-  follow(pull, session, id, choice, place);
+  follow(pull, session, id, choice, place, Boolean(resume));
 }
 
 async function work(pull: Pull, choice: Choice, session: Session, note: (step: Step) => Promise<void>) {
@@ -519,6 +525,32 @@ function listen(pull: Target, hear: (text: string) => void, signal: AbortSignal)
   });
 }
 
+// Every worktree the app keeps, with the state of its session. For the page that lists them.
+async function sessions() {
+  const root = path.join(homedir(), ".storyview", "worktrees");
+  const rows = [];
+  for (const owner of await folders(root))
+    for (const repository of await folders(owner))
+      for (const place of await folders(repository)) {
+        const pull = {
+          owner: path.basename(owner),
+          repository: path.basename(repository),
+          number: Number(path.basename(place)),
+        };
+        if (!Number.isInteger(pull.number)) continue;
+        const session = jobs.get(key(pull));
+        const made = logged(pull).findLast((step) => step.kind === "run");
+        rows.push({
+          ...pull,
+          place,
+          state: session?.busy ? "working" : session && !session.ended ? "waiting" : made ? "ended" : "none",
+          model: made ? (JSON.parse(made.text) as Choice).model : undefined,
+          reviewedAt: (JSON.parse(read(pull, "review") ?? "null") as { createdAt?: string } | null)?.createdAt,
+        });
+      }
+  return rows;
+}
+
 const type = (pull: Target, text: string) => jobs.get(key(pull))?.term?.write(text);
 // The size of the terminal on your page, kept so a session that opens later starts at it.
 const sizes = new Map<string, { cols: number; rows: number }>();
@@ -562,4 +594,4 @@ async function remove(place: string) {
   await rm(`${place}.status`, { force: true });
 }
 
-export { cleanup, listen, resize, resume, running, start, status, stop, type };
+export { cleanup, listen, resize, resume, running, sessions, start, status, stop, type };

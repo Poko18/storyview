@@ -8,7 +8,7 @@ import { Suspense, type ComponentProps } from "react";
 import { auth, signIn, signOut } from "@/auth";
 import { token, viewer, type Owner } from "@/lib/github";
 import { sections } from "./data";
-import { HomeLink } from "./home-link";
+import { NavLink } from "./home-link";
 import { Bone } from "./skeletons";
 import { OrgSwitcher } from "./org-switcher";
 
@@ -93,11 +93,11 @@ async function Footer() {
   );
 }
 
-// The organization comes from the address, which is only known per request.
-function Reviews(props: Omit<ComponentProps<typeof HomeLink>, "href">) {
+// The organization and the current page come from the address, which is only known per request.
+function Page({ to, ...props }: ComponentProps<typeof NavLink>) {
   return (
-    <Suspense fallback={<Link href="/" {...props} />}>
-      <HomeLink {...props} />
+    <Suspense fallback={<Link href={to} {...props} />}>
+      <NavLink to={to} {...props} />
     </Suspense>
   );
 }
@@ -119,16 +119,15 @@ function Sidebar() {
               {section.title}
             </h2>
             {section.items.map((item) => {
-              // Only the list of reviews exists so far. The other pages are still to come.
-              const Item = item.current ? Reviews : "a";
+              const Item = item.href ? Page : "a";
               return (
                 <Item
                   key={item.label}
+                  to={item.href ?? ""}
                   aria-label={item.label}
-                  aria-current={item.current ? "page" : undefined}
-                  aria-disabled={item.current ? undefined : true}
-                  title={item.current ? undefined : "Not built yet"}
-                  className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50 flex h-11 shrink-0 items-center gap-3.5 rounded-xl px-3.5 text-muted-foreground group-data-collapsed/sidebar:justify-center group-data-collapsed/sidebar:px-0 hover:bg-surface hover:text-foreground aria-[current=page]:bg-raised aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+                  aria-disabled={item.href ? undefined : true}
+                  title={item.href ? undefined : "Not built yet"}
+                  className="flex h-11 shrink-0 items-center gap-3.5 rounded-xl px-3.5 text-muted-foreground group-data-collapsed/sidebar:justify-center group-data-collapsed/sidebar:px-0 hover:bg-surface hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-[current=page]:bg-raised aria-[current=page]:font-medium aria-[current=page]:text-foreground"
                 >
                   <item.icon aria-hidden="true" className="size-4.5 shrink-0" />
                   <span className={collapsedHidden}>{item.label}</span>
