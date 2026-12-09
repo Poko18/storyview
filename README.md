@@ -49,5 +49,8 @@ clone, with its other branches and stashes, so read a suggested comment before y
 (`PATH`, `HOME`, the `ANTHROPIC_*` and `CLAUDE_*` variables and a few more), so other secrets of the app's
 environment stay out of its reach. If your Claude sign-in needs more, put it in `env` of your Claude
 settings: that whole block is passed on to the agent. It cannot edit files, reach the network or run programs, and it loads no Claude settings, MCP servers or hooks: a pull request holds code from someone
-else, and a line hidden in it must not be able to act as you. This works when you run the app yourself. A
+else, and a line hidden in it must not be able to act as you. For a pull request from someone you trust, pick
+**Auto** under Permissions when you start a review: the agent then runs in Claude Code's auto mode, where
+it can run the tests, use ssh and reach the network, and Claude Code's own safety check decides on each
+command. This works when you run the app yourself. A
 hosted instance has no access to your clones or your agent.
