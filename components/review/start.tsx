@@ -6,8 +6,8 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { ChevronsUpDownIcon, SparklesIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { askAgent, deleteWorktree, reviewStatus, startReview, stopReview } from "@/app/actions";
+import { useEffect, useEffectEvent, useState } from "react";
+import { deleteWorktree, resumeSession, reviewStatus, startReview, stopReview } from "@/app/actions";
 import { agents, efforts, type Target } from "@/lib/agents";
 
 // A call to the app itself that got no answer: a restarted server, a new build, a dropped connection.
@@ -44,11 +44,11 @@ function Pick({
 
 type Status = Awaited<ReturnType<typeof reviewStatus>>;
 
-// The last agent run of a pull request, followed while it works. `onEnd` is called when it stops.
-function useSession(pull: Target, running: boolean, onEnd: () => void) {
+// The agent session of a pull request, followed. `onChange` is called when the agent starts or stops working.
+function useSession(pull: Target, running: boolean, onChange: (running: boolean) => void) {
   const [state, setState] = useState<Status | null>(null);
   // The handler of the latest render: it looks at what is on the page when the run ends, not when it began.
-  const ended = useEffectEvent(onEnd);
+  const changed = useEffectEvent(onChange);
   useEffect(() => {
     let live = true;
     const read = async () => {
@@ -56,10 +56,11 @@ function useSession(pull: Target, running: boolean, onEnd: () => void) {
       const next = await reviewStatus(pull).catch(() => null);
       if (!live || !next) return;
       setState(next);
-      if (running && !next.running) ended();
+      if (running !== next.running) changed(next.running);
     };
     void read();
-    const timer = running ? setInterval(read, 2000) : undefined;
+    // Always: in an open session the agent starts work again when you type.
+    const timer = setInterval(read, 2000);
     return () => {
       live = false;
       clearInterval(timer);
@@ -70,61 +71,54 @@ function useSession(pull: Target, running: boolean, onEnd: () => void) {
   return [state, setState] as const;
 }
 
-// Where the run stands, beside the terminal: its steps, and how to stop it or clear it away.
-function Run({
-  pull,
-  running,
-  state,
-  onChange,
-}: {
-  pull: Target;
-  running: boolean;
-  state: Status | null;
-  onChange: (next: Status) => void;
-}) {
+// Where the session stands, beside its terminal, and how to end it, open it again or clear it away.
+function Run({ pull, state, onChange }: { pull: Target; state: Status | null; onChange: (next: Status) => void }) {
   const [error, setError] = useState("");
-  const steps = state?.steps.filter((step) => ["note", "ask", "done", "error"].includes(step.kind)) ?? [];
+  const act = async (action: (pull: Target) => Promise<{ error: string } | void>) => {
+    setError((await action(pull).catch(lost))?.error ?? "");
+    const next = await reviewStatus(pull).catch(() => null);
+    if (next) onChange(next);
+  };
   return (
-    <section aria-label="Agent run" aria-busy={running} className="flex flex-col gap-3 px-3 text-sm">
+    <section aria-label="Agent session" aria-busy={state?.running} className="flex flex-col gap-3 px-3 text-sm">
       <p className="flex items-center gap-2 font-medium">
         <SparklesIcon aria-hidden="true" className="size-4 text-lilac" />
-        {running ? "Agent at work" : steps.length ? "Agent has finished" : "No session yet"}
+        {state?.running
+          ? "Agent at work"
+          : state?.live
+            ? "Agent waits for you"
+            : state?.steps.length
+              ? "Session ended"
+              : "No session yet"}
       </p>
-      {running && (
-        <Progress aria-label="Review in progress">
+      {state?.running && (
+        <Progress aria-label="Agent at work">
           <ProgressTrack>
             <ProgressIndicator />
           </ProgressTrack>
         </Progress>
       )}
       <ol className="flex flex-col gap-2 text-muted-foreground">
-        {steps.map((step, index) => (
-          <li key={index} className={step.kind === "error" ? "text-coral" : step.kind === "ask" ? "text-lilac" : ""}>
-            {step.kind === "ask" ? `You asked: ${step.text}` : step.text}
+        {state?.steps.map((step, index) => (
+          <li key={index} className={step.kind === "error" ? "text-coral" : step.kind === "done" ? "text-mint" : ""}>
+            {step.text}
           </li>
         ))}
       </ol>
-      {running && (
-        <p className="text-subtle-foreground">It works in the background. You can leave this page and come back.</p>
+      {state?.live && (
+        <p className="text-subtle-foreground">
+          This is Claude Code itself. Type in the terminal to ask it more or to have it change the review. It goes on
+          when you leave this page.
+        </p>
       )}
       <div className="flex flex-wrap gap-3">
-        {running && <Button onClick={() => stopReview(pull).catch(() => setError(lost().error))}>Stop</Button>}
-        {!running && state?.worktree && (
-          <Button
-            onClick={async () => {
-              setError((await deleteWorktree(pull).catch(lost))?.error ?? "");
-              const next = await reviewStatus(pull).catch(() => null);
-              if (next) onChange(next);
-            }}
-          >
-            Delete worktree
-          </Button>
-        )}
+        {state?.live && <Button onClick={() => act(stopReview)}>End session</Button>}
+        {state?.resumable && <Button onClick={() => act(resumeSession)}>Resume session</Button>}
+        {!state?.live && state?.worktree && <Button onClick={() => act(deleteWorktree)}>Delete worktree</Button>}
       </div>
-      {!running && state?.worktree && (
+      {!state?.live && state?.worktree && (
         <p className="text-subtle-foreground">
-          The session and its worktree stay until you delete the worktree, so you can ask more or resume it in your own
-          terminal with the line in the log.
+          The session and its worktree stay until you delete the worktree, so you can resume it here.
         </p>
       )}
       {error && (
@@ -133,72 +127,6 @@ function Run({
         </p>
       )}
     </section>
-  );
-}
-
-// The session itself: what the agent said and ran, and a line to ask it more.
-function Terminal({
-  pull,
-  running,
-  state,
-  onAsked,
-}: {
-  pull: Target;
-  running: boolean;
-  state: Status | null;
-  onAsked: () => void;
-}) {
-  const [error, setError] = useState("");
-  const [question, setQuestion] = useState("");
-  const list = useRef<HTMLOListElement>(null);
-  const count = state?.steps.length ?? 0;
-  useEffect(() => {
-    // The list scrolls, not the page: you may be reading the diff while the agent works.
-    if (running && list.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [count, running]);
-
-  return (
-    <div className="flex flex-col gap-3">
-      <ol ref={list} aria-label="Session log" data-slot="terminal">
-        {state?.steps.length === 0 && <li data-kind="note">No session yet. Start a review above.</li>}
-        {state?.steps.map((step, index) => (
-          <li key={index} data-kind={step.kind}>
-            {step.text}
-          </li>
-        ))}
-        {running && <li data-kind="cursor" aria-hidden="true" />}
-      </ol>
-      {!running && state?.open && (
-        <form
-          className="flex flex-col items-start gap-3"
-          onSubmit={async (event) => {
-            event.preventDefault();
-            const problem = (await askAgent(pull, question).catch(lost))?.error ?? "";
-            setError(problem);
-            if (problem) return;
-            setQuestion("");
-            onAsked();
-          }}
-        >
-          <Textarea
-            rows={2}
-            maxLength={4000}
-            aria-label="Question for the agent"
-            placeholder="Ask the agent of this review something more. It still knows what it read and ran."
-            value={question}
-            onChange={(event) => setQuestion(event.target.value)}
-          />
-          <Button type="submit" disabled={!question.trim()}>
-            Ask
-          </Button>
-        </form>
-      )}
-      {error && (
-        <p role="alert" className="text-sm text-coral">
-          {error}
-        </p>
-      )}
-    </div>
   );
 }
 
@@ -296,4 +224,4 @@ function Start({ pulls, again, onStarted }: { pulls: Target[]; again?: boolean; 
   );
 }
 
-export { Run, Start, Terminal, lost, useSession };
+export { Run, Start, lost, useSession };

@@ -4,7 +4,7 @@ import { updateTag } from "next/cache";
 import { outgoing } from "@/lib/review-check";
 import { markSent, saveDraft, savedSent, type Draft } from "@/lib/review";
 import type { Target } from "@/lib/agents";
-import { ask, cleanup, start, status, stop } from "@/lib/agent";
+import { cleanup, resize, resume, start, status, stop, type } from "@/lib/agent";
 import { TAG, amend, explain, pull, pullTag, submit, token } from "@/lib/github";
 
 // Actions can be called with any arguments, so the pull request is checked again here.
@@ -137,17 +137,26 @@ async function keepDraft(
   );
 }
 
-// A question to the agent of the last review. It runs on this machine only.
-async function askAgent(pr: Target, question: string) {
+// Opens the last session of a pull request again, in a new terminal.
+async function resumeSession(pr: Target) {
   try {
-    const text = String(question ?? "")
-      .trim()
-      .slice(0, 4000);
-    if (!text) throw new Error("Write a question first.");
-    await ask(named(pr), text);
+    const { personal, target } = checked(pr);
+    const data = await pull(personal, target.owner, target.repository, target.number);
+    if (!data) throw new Error("Pull request not found.");
+    await resume({ ...target, ...data });
   } catch (error) {
     return failed(error);
   }
+}
+
+// What you type in the agent's terminal, and the size of the terminal on your page.
+async function typeInto(pr: Target, text: string) {
+  type(named(pr), String(text).slice(0, 100_000));
+}
+
+async function resizeTerminal(pr: Target, columns: number, rows: number) {
+  if (Number.isInteger(columns) && Number.isInteger(rows) && columns > 1 && rows > 1 && columns < 1000 && rows < 1000)
+    resize(named(pr), columns, rows);
 }
 
 async function deleteWorktree(pr: Target) {
@@ -159,13 +168,15 @@ async function deleteWorktree(pr: Target) {
 }
 
 export {
-  askAgent,
   changePull,
   deleteWorktree,
   keepDraft,
   refresh,
+  resizeTerminal,
+  resumeSession,
   reviewStatus,
   startReview,
   stopReview,
   submitReview,
+  typeInto,
 };
