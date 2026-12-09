@@ -1,6 +1,6 @@
-import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { connection } from "next/server";
 import { cache, Suspense } from "react";
+import { Requests } from "@/components/dashboard/requests";
 import { CommandPalette } from "@/components/dashboard/command-palette";
 import { outcomes } from "@/components/dashboard/data";
 import { FindingsCard } from "@/components/dashboard/findings-card";
@@ -15,8 +15,6 @@ import { StatCards } from "@/components/dashboard/stat-cards";
 import { running } from "@/lib/agent";
 import { reviewed } from "@/lib/db";
 import { explain, calendar, numbers, openedOn, pullViews, token, viewer } from "@/lib/github";
-
-const views = ["Activity", "Findings", "Repositories", "Reviewers", "Rules"];
 
 type Params = Promise<Record<string, string | string[] | undefined>>;
 
@@ -137,7 +135,10 @@ export default function Home({ searchParams }: { searchParams: Params }) {
             </li>
           </ol>
         </nav>
-        <CommandPalette />
+        <div className="flex items-center gap-3">
+          <CommandPalette />
+          <Requests />
+        </div>
       </header>
       <div className="flex items-end justify-between">
         <div className="flex flex-col gap-2">
@@ -146,31 +147,14 @@ export default function Home({ searchParams }: { searchParams: Params }) {
         </div>
         <RefreshButton />
       </div>
-      <Tabs defaultValue="Activity">
-        <TabsList aria-label="Review sections">
-          {views.map((view) => (
-            <TabsTab key={view} value={view}>
-              {view}
-            </TabsTab>
-          ))}
-        </TabsList>
-        <TabsPanel
-          value="Activity"
-          className="flex flex-col gap-6 pt-6 transition-opacity group-aria-busy/main:opacity-50"
-        >
-          <Suspense fallback={<NumbersSkeleton />}>
-            <Numbers searchParams={searchParams} />
-          </Suspense>
-          <Suspense fallback={<TableSkeleton />}>
-            <Pulls searchParams={searchParams} />
-          </Suspense>
-        </TabsPanel>
-        {views.slice(1).map((view) => (
-          <TabsPanel key={view} value={view} className="py-16 text-center text-muted-foreground">
-            {view} will appear here.
-          </TabsPanel>
-        ))}
-      </Tabs>
+      <div className="flex flex-col gap-6 transition-opacity group-aria-busy/main:opacity-50">
+        <Suspense fallback={<NumbersSkeleton />}>
+          <Numbers searchParams={searchParams} />
+        </Suspense>
+        <Suspense fallback={<TableSkeleton />}>
+          <Pulls searchParams={searchParams} />
+        </Suspense>
+      </div>
     </Shell>
   );
 }

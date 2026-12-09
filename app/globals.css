@@ -423,6 +423,22 @@
     }
   }
 
+  /* The bell sits beside the search button, and matches its height, outline and icon color. */
+  [data-slot="popover-trigger"][data-variant="bell"] {
+    width: calc(var(--ui-spacing) * 11);
+    height: calc(var(--ui-spacing) * 11);
+    padding: 0;
+    border-color: var(--color-border);
+    background: var(--color-background);
+    color: var(--color-subtle-foreground);
+  }
+
+  /* Wide enough for the three actions of a review request on one line. */
+  [data-slot="popover-content"][data-variant="requests"] {
+    width: min(28rem, calc(100vw - 2rem));
+    max-width: none;
+  }
+
   /* The dialog is the frame of the start panel inside it. */
   [data-slot="dialog-content"][data-variant="review"] {
     width: min(72rem, calc(100% - 2rem));

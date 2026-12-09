@@ -5,6 +5,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { Requests } from "@/components/dashboard/requests";
 import { CommandPalette } from "@/components/dashboard/command-palette";
 import { checks, verdicts } from "@/components/dashboard/data";
 import { RefreshButton } from "@/components/dashboard/refresh-button";
@@ -202,7 +203,10 @@ export default function PullRequestPage({ params }: { params: Params }) {
             </Suspense>
           </ol>
         </nav>
-        <CommandPalette />
+        <div className="flex items-center gap-3">
+          <CommandPalette />
+          <Requests />
+        </div>
       </header>
       <Suspense
         fallback={

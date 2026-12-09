@@ -26,6 +26,16 @@ function db() {
       sent TEXT,                    -- when and where your review went to GitHub, as JSON
       PRIMARY KEY (owner, repository, number)
     );
+    -- Pull requests that wait for your review, as "owner/repository#number". The row with an empty
+    -- name says the first check has run.
+    CREATE TABLE IF NOT EXISTS requests (
+      pull TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      author TEXT NOT NULL,
+      url TEXT NOT NULL,
+      at TEXT NOT NULL,
+      seen INTEGER NOT NULL        -- 1 once you dealt with it, or it was there before the app watched
+    );
   `);
   return (store.storyviewDb = opened);
 }
@@ -66,4 +76,4 @@ const reviewed = () =>
     )
     .all() as { pull: string; reviewedAt: string; sentAt: string | null }[];
 
-export { appendLog, read, reviewed, write };
+export { appendLog, db, read, reviewed, write };

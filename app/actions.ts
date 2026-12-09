@@ -5,6 +5,7 @@ import { outgoing } from "@/lib/review-check";
 import { markSent, saveDraft, savedSent, type Draft } from "@/lib/review";
 import type { Target } from "@/lib/agents";
 import { cleanup, resize, resume, start, status, stop, type } from "@/lib/agent";
+import { dismiss, waiting } from "@/lib/requests";
 import { TAG, amend, explain, pull, pullTag, submit, token } from "@/lib/github";
 
 // Actions can be called with any arguments, so the pull request is checked again here.
@@ -159,6 +160,36 @@ async function resizeTerminal(pr: Target, columns: number, rows: number) {
     resize(named(pr), columns, rows);
 }
 
+// What waits for your review and you have not dealt with. Asked for by every open page.
+async function reviewRequests() {
+  if (process.env.AUTH_GITHUB_ID) return [];
+  return waiting();
+}
+
+async function dismissRequest(pull: string) {
+  if (process.env.AUTH_GITHUB_ID) return;
+  dismiss(String(pull));
+}
+
+// Approves a pull request as it is now, with no comment, straight from its notification.
+async function approveRequest(pr: Target) {
+  try {
+    const { personal, target } = checked(pr);
+    updateTag(pullTag(target.owner, target.repository, target.number));
+    const data = await pull(personal, target.owner, target.repository, target.number);
+    if (!data) throw new Error("Pull request not found.");
+    const out = { event: "APPROVE" as const, body: "", comments: [] };
+    const url = await submit(personal, target, { commit: data.sha, ...out });
+    try {
+      markSent(target, url, out);
+    } catch {}
+    dismiss(`${target.owner}/${target.repository}#${target.number}`);
+    updateTag(TAG);
+  } catch (error) {
+    return failed(error);
+  }
+}
+
 async function deleteWorktree(pr: Target) {
   try {
     await cleanup(checked(pr).target);
@@ -168,6 +199,9 @@ async function deleteWorktree(pr: Target) {
 }
 
 export {
+  approveRequest,
+  dismissRequest,
+  reviewRequests,
   changePull,
   deleteWorktree,
   keepDraft,

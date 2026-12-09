@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { Requests } from "@/components/dashboard/requests";
 import { RefreshButton } from "@/components/dashboard/refresh-button";
 import { SessionRows } from "@/components/dashboard/session-rows";
 import { Shell } from "@/components/dashboard/shell";
@@ -13,10 +14,10 @@ async function Rows() {
   const rows = await sessions();
   return (
     <SessionRows
-      rows={rows.map(({ reviewedAt, ...row }) => ({
+      rows={rows.map((row) => ({
         ...row,
-        reviewed: reviewedAt
-          ? new Date(reviewedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })
+        reviewed: row.reviewedAt
+          ? new Date(row.reviewedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })
           : undefined,
       }))}
     />
@@ -33,7 +34,10 @@ export default function Sessions() {
             Every agent session and worktree on this machine. A worktree stays until you delete it.
           </p>
         </div>
-        <RefreshButton />
+        <div className="flex items-center gap-3">
+          <Requests />
+          <RefreshButton />
+        </div>
       </div>
       <section aria-label="Sessions" className="overflow-hidden rounded-3xl border border-border bg-surface">
         <Suspense fallback={<TableSkeleton />}>

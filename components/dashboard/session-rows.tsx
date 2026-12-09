@@ -2,8 +2,6 @@
 
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxGroup, CheckboxIndicator } from "@ui-sdk/react/checkbox";
-import { Input } from "@ui-sdk/react/input";
-import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -11,36 +9,66 @@ import { deleteWorktree, stopReview } from "@/app/actions";
 import type { Target } from "@/lib/agents";
 import { agentStates } from "./data";
 import { Swatch } from "./swatch";
+import { Toolbar, type Picked } from "./toolbar";
 
-type Row = Target & { state: string; model?: string; reviewed?: string; place: string };
+type Row = Target & { state: string; model?: string; reviewed?: string; reviewedAt?: string; place: string };
 
 const open = (row: Row) => row.state === "working" || row.state === "waiting";
-const filters: { id: string; label: string; has: (row: Row) => boolean }[] = [
-  { id: "all", label: "All", has: () => true },
-  { id: "open", label: "Open", has: open },
-  { id: "working", label: "At work", has: (row) => row.state === "working" },
-  { id: "ended", label: "Ended", has: (row) => !open(row) },
+const states = ["working", "waiting", "ended", "none"];
+const presets: { id: string; label: string; picked: Picked }[] = [
+  { id: "all", label: "All", picked: {} },
+  { id: "open", label: "Open", picked: { state: ["working", "waiting"] } },
+  { id: "working", label: "At work", picked: { state: ["working"] } },
+  { id: "ended", label: "Ended", picked: { state: ["ended", "none"] } },
 ];
+const sorts: Record<string, { label: string; of: (row: Row) => string; down?: boolean }> = {
+  pull: { label: "Pull request", of: (row) => `${row.repository} ${String(row.number).padStart(9, "0")}` },
+  state: { label: "Session", of: (row) => String(states.indexOf(row.state)) },
+  model: { label: "Model", of: (row) => row.model ?? "" },
+  reviewed: { label: "Reviewed", of: (row) => row.reviewedAt ?? "", down: true },
+};
 
 function SessionRows({ rows: all }: { rows: Row[] }) {
   const router = useRouter();
   // The organization picked in the sidebar narrows this list too.
   const org = useSearchParams().get("org")?.toLowerCase();
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("all");
+  const [picked, setPicked] = useState<Picked>({});
+  const [sort, setSort] = useState("pull");
   const [checked, setChecked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
 
   const inOrg = all.filter((row) => !org || row.owner.toLowerCase() === org);
+  const fields: Record<string, (row: Row) => string> = {
+    state: (row) => row.state,
+    repository: (row) => row.repository,
+    model: (row) => row.model ?? "",
+  };
+  const found = (field: string) => [...new Set(inOrg.map(fields[field]).filter(Boolean))].toSorted();
+  const groups = [
+    {
+      field: "state",
+      label: "Session",
+      options: states.map((state): [string, string] => [state, agentStates[state].label]),
+    },
+    {
+      field: "repository",
+      label: "Repository",
+      options: found("repository").map((name): [string, string] => [name, name]),
+    },
+    { field: "model", label: "Model", options: found("model").map((name): [string, string] => [name, name]) },
+  ].filter((group) => group.options.length);
   const needle = query.trim().toLowerCase();
-  const matching = (id: string) =>
-    inOrg.filter(
-      (row) =>
-        filters.find((item) => item.id === id)!.has(row) &&
-        `${row.owner}/${row.repository} #${row.number} ${row.model ?? ""}`.toLowerCase().includes(needle),
-    );
-  const rows = matching(filter);
+  const matching = (chosen: Picked) =>
+    inOrg
+      .filter(
+        (row) =>
+          `${row.owner}/${row.repository} #${row.number} ${row.model ?? ""}`.toLowerCase().includes(needle) &&
+          Object.entries(chosen).every(([field, values]) => !values.length || values.includes(fields[field](row))),
+      )
+      .toSorted((a, b) => sorts[sort].of(a).localeCompare(sorts[sort].of(b)) * (sorts[sort].down ? -1 : 1));
+  const rows = matching(picked);
   const marked = rows.filter((row) => checked.includes(row.place));
   const live = marked.filter(open);
   const idle = marked.filter((row) => !open(row));
@@ -66,25 +94,19 @@ function SessionRows({ rows: all }: { rows: Row[] }) {
       value={checked}
       onValueChange={(next) => setChecked(next as string[])}
     >
-      <div className="flex flex-wrap items-center gap-3 px-8 py-6">
-        <Input
-          type="search"
-          aria-label="Search sessions"
-          placeholder="Search by repository, number or model…"
-          className="min-w-64 flex-1"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-        <SegmentedControl aria-label="Quick filters" value={filter} onValueChange={(next) => setFilter(next ?? "all")}>
-          <SegmentedControlIndicator />
-          {filters.map((item) => (
-            <SegmentedControlItem key={item.id} value={item.id}>
-              {item.label}
-              <span className="ml-2 text-subtle-foreground tabular-nums">{matching(item.id).length}</span>
-            </SegmentedControlItem>
-          ))}
-        </SegmentedControl>
-      </div>
+      <Toolbar
+        noun="sessions"
+        placeholder="Search or filter by session, repository, model…"
+        groups={groups}
+        picked={picked}
+        onPick={setPicked}
+        query={query}
+        onQuery={setQuery}
+        sorts={Object.fromEntries(Object.entries(sorts).map(([value, option]) => [value, option.label]))}
+        sort={sort}
+        onSort={setSort}
+        presets={presets.map((preset) => ({ ...preset, count: matching(preset.picked).length }))}
+      />
       {marked.length > 0 && (
         <p className="flex flex-wrap items-center gap-4 border-t border-border px-8 py-4 text-muted-foreground">
           {marked.length} selected
