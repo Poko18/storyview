@@ -151,7 +151,10 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
   // of the pull request, and they are not the app's to throw away. So the tree is compared with what git
   // said right after the app's own checkout (in some repositories a fresh checkout is never clean), and
   // only a tree that still matches is checked out again, by force.
-  const state = () => exec("git", ["-C", place, "status", "--porcelain"], limits).then((out) => out.stdout.trim());
+  // The commit too: one you made there leaves the tree clean.
+  const state = async () =>
+    (await exec("git", ["-C", place, "rev-parse", "HEAD"], limits)).stdout +
+    (await exec("git", ["-C", place, "status", "--porcelain"], limits)).stdout.trim();
   const exists = await readdir(place).then(
     () => true,
     () => false,
@@ -169,8 +172,8 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
   const quiet = ["-c", "core.hooksPath=/dev/null"];
   if (exists) await exec("git", [...quiet, "-C", place, "checkout", "--force", "--detach", pull.sha], limits);
   else {
-    await exec("git", ["-C", repository, "worktree", "prune"], limits);
-    await exec("git", [...quiet, "-C", repository, "worktree", "add", "--detach", place, pull.sha], limits);
+    // By force: git may still list this path from a worktree whose folder was deleted by hand.
+    await exec("git", [...quiet, "-C", repository, "worktree", "add", "--force", "--detach", place, pull.sha], limits);
   }
   await writeFile(fresh, await state());
   return place;
@@ -258,11 +261,16 @@ async function work(pull: Pull, choice: Choice, note: (step: Step) => Promise<vo
     });
     child.stderr.on("data", (chunk) => (problem += chunk));
     child.on("error", (error) => reject(new Error(`Could not start ${command}: ${error.message}`)));
-    child.on("close", (code, signal) =>
+    child.on("close", (code, killed) =>
       code === 0
         ? resolve(final)
         : reject(
-            new Error(signal ? "Stopped." : `${command} stopped: ${(final || problem || all).trim().slice(-400)}`),
+            new Error(
+              killed
+                ? // Not you (the caller says "Stopped." for that): the 30 minute limit, or the system.
+                  `${command} was ended by ${killed}. A run may take 30 minutes at most.`
+                : `${command} stopped: ${(final || problem || all).trim().slice(-400)}`,
+            ),
           ),
     );
     child.stdin.end(prompt);

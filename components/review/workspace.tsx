@@ -37,6 +37,7 @@ const folder = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"), 0
 // new review arrives by any way (a refresh, a changed label), so the text does not go with it.
 const typed = new Map<string, Map<string, string>>();
 const spots = new Map<string, Spot | null>();
+const shown = new Map<string, string | undefined>();
 
 function Workspace({
   pull,
@@ -75,7 +76,16 @@ function Workspace({
   const [again, setAgain] = useState(false);
   const [read, setRead] = useState<string[]>([]);
   const which = `${pull.owner}/${pull.repository}/${pull.number}`;
-  const [typing] = useState(() => typed.get(which) ?? typed.set(which, new Map()).get(which)!);
+  const [typing] = useState(() => {
+    const kept = typed.get(which) ?? typed.set(which, new Map()).get(which)!;
+    // The agent's comments are numbered anew in each review, so text typed into one of an older review
+    // would open in another comment.
+    if (shown.get(which) !== review?.createdAt)
+      for (const id of [...kept.keys()])
+        if (id !== "new" && !kept0?.notes.some((note) => note.id === id && note.by === "you")) kept.delete(id);
+    shown.set(which, review?.createdAt);
+    return kept;
+  });
   const [draft, show] = useState(() => spots.get(which) ?? null);
   const setDraft = (spot: Spot | null) => {
     spots.set(which, spot);
