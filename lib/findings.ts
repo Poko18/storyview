@@ -15,7 +15,8 @@ type Scan = {
 
 const kinds = ["bug", "security", "performance", "improvement", "tests"] as const;
 const severities = ["major", "minor", "nit"] as const;
-const statuses = ["new", "kept", "dismissed"] as const;
+// new: nobody has decided. kept: you want it fixed. fixed: it is. dismissed: not worth it, or not true.
+const statuses = ["new", "kept", "fixed", "dismissed"] as const;
 
 type Finding = {
   id: number;
@@ -81,6 +82,12 @@ function saveFindings(scan: number, written: unknown) {
   return Math.min(rows.length, 50);
 }
 
+// What earlier scans of a repository reported, whatever became of it, so the next scan does not report it again.
+const known = (repository: string) =>
+  all<Pick<Finding, "file" | "line" | "title">>("SELECT file, line, title, repository FROM findings ORDER BY id DESC")
+    .filter((row) => (row as Finding).repository === repository)
+    .slice(0, 60);
+
 function moveFinding(id: number, status: string) {
   if (!statuses.includes(status as Finding["status"])) throw new Error("Unknown status.");
   db().prepare("UPDATE findings SET status = ? WHERE id = ?").run(status, Number(id));
@@ -92,5 +99,5 @@ function removeScan(id: number) {
   db().prepare("DELETE FROM scans WHERE id = ?").run(Number(id));
 }
 
-export { findings, kinds, moveFinding, noteScan, openScan, removeScan, saveFindings, scans, severities };
+export { findings, kinds, known, moveFinding, noteScan, openScan, removeScan, saveFindings, scans, severities };
 export type { Finding, Scan };

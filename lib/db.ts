@@ -72,7 +72,7 @@ function db() {
       line INTEGER NOT NULL,
       detail TEXT NOT NULL,
       suggestion TEXT NOT NULL,
-      status TEXT NOT NULL,        -- new, kept or dismissed
+      status TEXT NOT NULL,        -- new, kept, fixed or dismissed
       at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS rules (

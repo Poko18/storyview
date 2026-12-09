@@ -81,9 +81,11 @@ save) and shows how many tools the agent has used and the last one.
 The Findings page is a bug finder. Pick up to five repositories, a branch (the default one when left empty) and what
 to look for: bugs, security, performance, improvements or missing tests. For each repository the app makes a worktree
 of your local clone at that branch and runs Claude Code in it without a terminal, with reading tools only and the
-same limits as a review. What the agent reports lands on a board: the scans with their progress, then New, To fix and
-Dismissed. Open a finding to read it, sort it, or copy it as a task for an agent. The worktree is removed when the
-scan ends, and the tokens of a scan show on the Usage page.
+same limits as a review. What the agent reports lands on a board with four columns: To triage (decide), To fix (you want it fixed, and can
+copy it as a task for an agent), Fixed and Dismissed. Findings are grouped by repository, and the bar above the
+board searches them and filters by repository, kind and severity. A later scan is told what earlier ones reported,
+so fixed and dismissed findings do not come back. The scans are listed above the board with their progress. The
+worktree is removed when a scan ends, and the tokens of a scan show on the Usage page.
 
 ## Usage
 

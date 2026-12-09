@@ -11,12 +11,15 @@ function BoardColumn({
   icon,
   label,
   count,
+  note,
   empty,
   children,
 }: {
   icon: React.ReactNode;
   label: string;
   count: number;
+  // What it means for a card to be in this column.
+  note?: string;
   empty: string;
   children: React.ReactNode;
 }) {
@@ -27,6 +30,7 @@ function BoardColumn({
         {label}
         <span className="font-normal text-subtle-foreground tabular-nums">{count}</span>
       </h3>
+      {note && <p className="px-3 text-sm text-subtle-foreground">{note}</p>}
       {count === 0 && <p className="px-3 pb-3 text-sm text-subtle-foreground">{empty}</p>}
       <ul className="flex max-h-160 flex-col gap-2 overflow-y-auto">{children}</ul>
     </section>

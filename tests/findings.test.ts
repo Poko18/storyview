@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 process.env.STORYVIEW_DB = ":memory:";
-const { findings, moveFinding, noteScan, openScan, removeScan, saveFindings, scans } =
+const { findings, known, moveFinding, noteScan, openScan, removeScan, saveFindings, scans } =
   await import("../lib/findings.ts");
 
 test("what the agent reports is saved with kinds the board knows, and goes with its scan", () => {
@@ -18,6 +18,12 @@ test("what the agent reports is saved with kinds the board knows, and goes with 
   assert.deepEqual([first.kind, first.severity, first.line, first.status], ["bug", "major", 3, "new"]);
   assert.deepEqual([odd.kind, odd.severity, odd.line, odd.repository], ["improvement", "minor", 0, "acme/api"]);
   assert.equal(saveFindings(id, "not a list"), 0);
+
+  assert.deepEqual(
+    known("acme/api").map((row) => row.title),
+    ["Odd", "Off by one"],
+  );
+  assert.deepEqual(known("acme/web"), []);
 
   moveFinding(first.id, "kept");
   assert.equal(findings().find((finding) => finding.id === first.id)?.status, "kept");
