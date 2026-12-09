@@ -1,6 +1,6 @@
 import "server-only";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -74,7 +74,10 @@ async function settings() {
   // In a file only you can read, not on the command line, which other accounts on the machine can see.
   const own = path.join(homedir(), ".storyview", "agent-settings.json");
   await mkdir(path.dirname(own), { recursive: true });
-  await writeFile(own, JSON.stringify({ env, apiKeyHelper, disableAllHooks: true }), { mode: 0o600 });
+  // Put in place whole: an agent of another run may be reading the file right now.
+  const next = `${own}.${process.pid}.${Date.now()}`;
+  await writeFile(next, JSON.stringify({ env, apiKeyHelper, disableAllHooks: true }), { mode: 0o600 });
+  await rename(next, own);
   return own;
 }
 
@@ -113,8 +116,11 @@ async function clone(pull: Target) {
     for (const place of [...first, ...(await Promise.all(first.map(folders))).flat()]) {
       const config = await readFile(path.join(place, ".git", "config"), "utf8").catch(() => "");
       // Any remote: in a clone of your fork the repository of the pull request is often `upstream`.
-      for (const [, remote, url] of config.matchAll(/\[remote "([^"]+)"\][^[]*?url\s*=\s*(\S+)/g)) {
-        const tail = url.toLowerCase().replace(/\.git$/, "");
+      for (const [, remote, url] of config.matchAll(/\[remote "([^"]+)"\][^[]*?^\s*url\s*=\s*(\S+)/gm)) {
+        const tail = url
+          .toLowerCase()
+          .replace(/\/$/, "")
+          .replace(/\.git$/, "");
         if (tail.endsWith("/" + wanted) || tail.endsWith(":" + wanted)) return { repository: place, remote };
       }
     }
@@ -125,7 +131,12 @@ async function clone(pull: Target) {
 // A worktree of the local clone at the head of the pull request. Your own branches and folders stay as they are.
 async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal: AbortSignal) {
   // Every git call ends on Stop, and by itself when it hangs: a run that never ends locks the pull request.
-  const limits = { signal, timeout: 300_000 };
+  // And none may ask for a password on the server's terminal, where nobody answers.
+  const limits = {
+    signal,
+    timeout: 300_000,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: "ssh -oBatchMode=yes" },
+  };
   await note({ kind: "note", text: `Looking for a local clone of ${pull.owner}/${pull.repository}` });
   const { repository, remote } = (await clone(pull)) ?? {};
   if (!repository || !remote) {
@@ -321,6 +332,9 @@ async function start(pull: Pull, choice: Choice) {
 const running = (pull: Target) => jobs.has(key(pull));
 
 async function status(pull: Target) {
+  // Both asked before anything is awaited, so they are of one moment: a run that ends in between
+  // must not look like a log with no ending.
+  const live = running(pull);
   const log = read(pull, "log") ?? "";
   const steps = log
     .split("\n")
@@ -332,9 +346,8 @@ async function status(pull: Target) {
   );
   // A log with no ending and no live run means the server stopped while the agent worked.
   const ended = !steps.length || ["done", "error"].includes(steps.at(-1)!.kind);
-  if (!running(pull) && !ended)
-    steps.push({ kind: "error", text: "Stopped: the server restarted during this review." });
-  return { running: running(pull), steps, worktree: kept };
+  if (!live && !ended) steps.push({ kind: "error", text: "Stopped: the server restarted during this review." });
+  return { running: live, steps, worktree: kept };
 }
 
 function stop(pull: Target) {

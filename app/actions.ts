@@ -80,7 +80,10 @@ async function submitReview(
     if (!/^[0-9a-f]{40}$/.test(String(review.commit))) throw new Error("Not a commit.");
     const out = outgoing(review);
     const url = await submit(personal, target, { commit: review.commit, ...out });
-    markSent(target, url, out);
+    // GitHub has the review by now. A local record that fails must not make it look unsent.
+    try {
+      markSent(target, url, out);
+    } catch {}
     updateTag(pullTag(target.owner, target.repository, target.number));
     return { url };
   } catch (error) {

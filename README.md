@@ -4,7 +4,7 @@ A dashboard for code review activity across your GitHub repositories: recent pul
 
 ## Run it yourself
 
-You need Node.js 22 and the [GitHub CLI](https://cli.github.com), signed in (`gh auth login`).
+You need Node.js 22.18 or newer and the [GitHub CLI](https://cli.github.com), signed in (`gh auth login`).
 
 ```bash
 npm install
