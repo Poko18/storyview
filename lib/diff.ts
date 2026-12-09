@@ -1,5 +1,13 @@
 // `at` is the line of the new file a row sits at. A removed row has no line there, so it takes the next one.
-type Line = { text: string; kind: "hunk" | "added" | "removed" | "same"; before?: number; after?: number; at?: number };
+// `more` marks a line that is not in the diff: shown from the file itself, around a hunk.
+type Line = {
+  text: string;
+  kind: "hunk" | "added" | "removed" | "same";
+  before?: number;
+  after?: number;
+  at?: number;
+  more?: boolean;
+};
 
 function parse(patch: string) {
   let before = 0;
@@ -20,5 +28,49 @@ function parse(patch: string) {
   });
 }
 
-export { parse };
+// The lines of the new file that the diff leaves out above the hunk header at `index`, or after the last
+// row when `index` is the length. `shift` is how far the old file's numbers are behind there.
+function room(lines: Line[], index: number) {
+  let before = 1;
+  let after = 1;
+  for (const line of lines.slice(0, index)) {
+    const hunk = line.text.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);
+    if (line.kind === "hunk" && hunk) [before, after] = [Number(hunk[1]), Number(hunk[2])];
+    if (line.kind === "same" || line.kind === "removed") before++;
+    if (line.kind === "same" || line.kind === "added") after++;
+  }
+  const hunk = lines[index]?.text.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);
+  return hunk
+    ? { from: after, to: Number(hunk[2]) - 1, shift: Number(hunk[2]) - Number(hunk[1]) }
+    : { from: after, to: Infinity, shift: after - before };
+}
+
+// Shows up to `count` more lines of `file` (the new file, line by line) in that gap: "up" grows the hunk
+// below the header, "down" the one above it. A gap that closes loses its header.
+function widen(lines: Line[], file: string[], index: number, way: "up" | "down", count = 20) {
+  const { from, to, shift } = room(lines, index);
+  const last = Math.min(to, file.length);
+  const [start, end] =
+    way === "up" ? [Math.max(from, last - count + 1), last] : [from, Math.min(last, from + count - 1)];
+  const added = file.slice(start - 1, end).map((text, offset): Line => ({
+    text: " " + text,
+    kind: "same",
+    before: start + offset - shift,
+    after: start + offset,
+    at: start + offset,
+    more: true,
+  }));
+  const closed = start <= from && end >= last;
+  const header: Line[] =
+    index >= lines.length || closed
+      ? []
+      : [{ kind: "hunk", text: `@@ -${(way === "up" ? start : to + 1) - shift} +${way === "up" ? start : to + 1} @@` }];
+  return [
+    ...lines.slice(0, index),
+    ...(way === "up" ? [...header, ...added] : [...added, ...header]),
+    ...lines.slice(index + 1),
+  ];
+}
+
+export { parse, room, widen };
 export type { Line };

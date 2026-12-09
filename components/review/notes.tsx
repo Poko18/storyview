@@ -1,10 +1,10 @@
 "use client";
 
 import { Button } from "@ui-sdk/react/button";
-import { BotIcon, PlusIcon, UserIcon } from "lucide-react";
-import { createContext, use, useState } from "react";
+import { BotIcon, ChevronsDownIcon, ChevronsUpIcon, PlusIcon, UserIcon } from "lucide-react";
+import { createContext, use, useRef, useState } from "react";
 import { tints } from "@/components/dashboard/diff";
-import type { Line } from "@/lib/diff";
+import { room, widen, type Line } from "@/lib/diff";
 import { Swatch } from "@/components/dashboard/swatch";
 import type { Severity } from "@/lib/review";
 import { Markdown } from "./markdown";
@@ -168,16 +168,49 @@ function NoteCard({ note, original }: { note: Note; original?: string }) {
   );
 }
 
-function Lines({ path, lines }: { path: string; lines: Line[] }) {
+// With `load` (the new file, line by line) each hunk can show more of the file around it, as on GitHub.
+function Lines({ path, lines: given, load }: { path: string; lines: Line[]; load?: () => Promise<string[]> }) {
   const { notes, draft, setDraft, add } = use(Notes);
+  const [wide, setWide] = useState<Line[] | null>(null);
+  const [length, setLength] = useState<number>();
+  const [problem, setProblem] = useState("");
+  const file = useRef<Promise<string[]>>(undefined);
+  const lines = wide ?? given;
+  const more = (index: number, way: "up" | "down") =>
+    void (file.current ??= load!()).then(
+      (text) => {
+        setProblem("");
+        setLength(text.length);
+        setWide((now) => widen(now ?? given, text, index, way));
+      },
+      (error) => {
+        file.current = undefined;
+        setProblem(error instanceof Error ? error.message : "Could not read the file.");
+      },
+    );
+  const arrow = (index: number, way: "up" | "down") => (
+    <Button
+      data-variant="quiet"
+      aria-label={way === "up" ? "Show the lines above" : "Show the lines below"}
+      onClick={() => more(index, way)}
+    >
+      {way === "up" ? (
+        <ChevronsUpIcon aria-hidden="true" className="size-4" />
+      ) : (
+        <ChevronsDownIcon aria-hidden="true" className="size-4" />
+      )}
+    </Button>
+  );
+  const rest = load ? room(lines, lines.length).from : 0;
 
   return (
     <div className="@container overflow-x-auto font-mono text-sm leading-6">
       <table className="w-full border-collapse">
         <tbody>
           {lines.map((line, index) => {
+            // GitHub takes a comment only on a line of the diff, not on one shown from the file.
             const spot: Spot | null =
-              line.kind === "hunk"
+              line.kind === "hunk" || line.more
                 ? null
                 : line.kind === "removed"
                   ? { path, line: line.before!, side: "LEFT" }
@@ -185,6 +218,22 @@ function Lines({ path, lines }: { path: string; lines: Line[] }) {
             const here = (other: Spot | null) =>
               spot && other?.path === path && other.line === spot.line && other.side === spot.side;
             const shown = notes.filter(here);
+
+            const gap = load && line.text.startsWith("@@") ? room(lines, index) : null;
+            if (gap)
+              return (
+                <tr key={index} className={tints.hunk}>
+                  <td colSpan={3} className="px-1">
+                    {gap.to >= gap.from && (
+                      <span className="flex">
+                        {gap.from > 1 && arrow(index, "down")}
+                        {arrow(index, "up")}
+                      </span>
+                    )}
+                  </td>
+                  <td className="pr-4 whitespace-pre">{line.text}</td>
+                </tr>
+              );
 
             return [
               <tr key={index} className={`group/line ${tints[line.kind]}`}>
@@ -226,6 +275,14 @@ function Lines({ path, lines }: { path: string; lines: Line[] }) {
               ),
             ];
           })}
+          {load && (length === undefined || rest <= length || problem) && (
+            <tr className={tints.hunk}>
+              <td colSpan={3} className="px-1">
+                {(length === undefined || rest <= length) && arrow(lines.length, "down")}
+              </td>
+              <td className="pr-4 font-sans text-coral">{problem}</td>
+            </tr>
+          )}
         </tbody>
       </table>
     </div>

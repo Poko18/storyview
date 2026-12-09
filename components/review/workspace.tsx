@@ -8,7 +8,7 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { BotIcon, FileIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { changesSince, keepDraft, submitReview } from "@/app/actions";
+import { changesSince, fileAt, keepDraft, submitReview } from "@/app/actions";
 import { ChangedFile } from "@/components/dashboard/changed-file";
 import { Diff } from "@/components/dashboard/diff";
 import type { Target } from "@/lib/agents";
@@ -545,7 +545,20 @@ function Workspace({
               files.map((file) => (
                 <ChangedFile key={file.path} file={file}>
                   {file.patch ? (
-                    <Lines path={file.path} lines={parsed[file.path]} />
+                    <Lines
+                      key={sha}
+                      path={file.path}
+                      lines={parsed[file.path]}
+                      load={
+                        file.status === "removed"
+                          ? undefined
+                          : async () => {
+                              const read = await fileAt(pull, file.path, sha);
+                              if ("error" in read) throw new Error(read.error);
+                              return read.lines;
+                            }
+                      }
+                    />
                   ) : (
                     <p className="p-4 text-muted-foreground">
                       No text changes to show: {file.status}, binary or too large.
