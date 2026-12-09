@@ -36,6 +36,19 @@ function db() {
       at TEXT NOT NULL,
       seen INTEGER NOT NULL        -- 1 once you dealt with it, or it was there before the app watched
     );
+    -- Tokens an agent session used, per model. See lib/usage.ts.
+    CREATE TABLE IF NOT EXISTS usage (
+      session TEXT NOT NULL,
+      model TEXT NOT NULL,
+      pull TEXT NOT NULL,          -- "owner/repository#number"
+      input INTEGER NOT NULL,
+      output INTEGER NOT NULL,
+      write5m INTEGER NOT NULL,    -- written to the cache for five minutes
+      write1h INTEGER NOT NULL,    -- written to the cache for an hour
+      read INTEGER NOT NULL,       -- read from the cache
+      at TEXT NOT NULL,            -- time of the last answer
+      PRIMARY KEY (session, model)
+    );
     CREATE TABLE IF NOT EXISTS rules (
       id INTEGER PRIMARY KEY,
       rule TEXT NOT NULL           -- as JSON, see lib/rules.ts

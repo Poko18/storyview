@@ -58,7 +58,7 @@ const sections: { title: string; items: NavItem[] }[] = [
     items: [
       { label: "Sessions", icon: SquareTerminalIcon, href: "/sessions" },
       { label: "Rules", icon: BookOpenCheckIcon, href: "/rules" },
-      { label: "Reports", icon: BarChart3Icon },
+      { label: "Usage", icon: BarChart3Icon, href: "/usage" },
     ],
   },
 ];

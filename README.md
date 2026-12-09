@@ -70,3 +70,9 @@ The Rules page holds standing instructions for the agent and automatic reviews, 
 `owner/*`, or every repository). A rule's instructions are added to every review of a matching pull request. A rule
 can also start a review by itself when your review is requested, with the model, effort and permissions it names.
 Each rule has a switch, so it can be turned off without deleting it. Rules are stored in the local database.
+
+## Usage
+
+The Usage page adds up the tokens of every agent session, read from Claude Code's own transcripts at the end of
+each turn, and shows what they would cost through the Claude API at list prices (`lib/usage.ts` holds the price
+table). With a Claude subscription you are not billed per token, so the cost is a measure of use, not an invoice.

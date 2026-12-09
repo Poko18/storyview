@@ -9,11 +9,12 @@ import { promisify } from "node:util";
 import pty, { type IPty } from "node-pty";
 import { answer, fitted, type Step } from "@/lib/agent-output";
 import { agents as models, efforts, type Target } from "@/lib/agents";
-import { appendLog, read, write } from "@/lib/db";
+import { appendLog, db, read, write } from "@/lib/db";
 import { parse } from "@/lib/diff";
 import type { ChangedFile } from "@/lib/github";
 import { saveReview } from "@/lib/review";
 import { standing } from "@/lib/rules";
+import { saveUsage, used } from "@/lib/usage";
 
 const exec = promisify(execFile);
 
@@ -292,6 +293,10 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
       if (said.type === "user" && texts.some(Boolean)) session.busy = true;
       if (said.type !== "assistant" || said.message?.stop_reason !== "end_turn") continue;
       session.busy = false;
+      // Counted at the end of every turn, so a session that goes on keeps its numbers right.
+      void readFile(file, "utf8")
+        .then((all) => saveUsage(pull, id, all))
+        .catch(() => {});
       // In auto mode the agent may have left files in the worktree. They are the app's, not yours.
       if (choice.auto)
         void shape(place)
@@ -555,6 +560,19 @@ async function sessions() {
   return rows;
 }
 
+// Sessions from before usage was counted, or that ended while the app was down: their transcripts are
+// still on disk, so they are counted when the usage page is opened.
+async function countMissing() {
+  const known = new Set(used().map((row) => row.session));
+  const rows = db().prepare("SELECT owner, repository, number, log FROM reviews").all() as (Target & { log: string })[];
+  for (const row of rows)
+    for (const line of row.log.split("\n")) {
+      const id = /"kind":"run".*?\\"id\\":\\"([0-9a-f-]{36})/.exec(line)?.[1];
+      const file = id && !known.has(id) && (await transcript(id));
+      if (file) saveUsage(row, id, await readFile(file, "utf8"));
+    }
+}
+
 const type = (pull: Target, text: string) => jobs.get(key(pull))?.term?.write(text);
 // The size of the terminal on your page, kept so a session that opens later starts at it.
 const sizes = new Map<string, { cols: number; rows: number }>();
@@ -598,4 +616,4 @@ async function remove(place: string) {
   await rm(`${place}.status`, { force: true });
 }
 
-export { cleanup, listen, resize, resume, running, sessions, start, status, stop, type };
+export { countMissing, cleanup, listen, resize, resume, running, sessions, start, status, stop, type };
