@@ -21,6 +21,8 @@ type PullRequest = {
   updated: string;
   updatedAt: string;
   createdAt: string;
+  // What the local agent has done with it. Filled in per request, from this machine's database.
+  agent?: "working" | "reviewed" | "sent";
 };
 
 type View = { id: string; label: string; rows: PullRequest[]; total: number };

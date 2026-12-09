@@ -56,4 +56,14 @@ function appendLog(pull: Target, line: string) {
     .run(line + "\n", ...at(pull));
 }
 
-export { appendLog, read, write };
+// Every pull request the agent has reviewed, with when, and when you last sent a review of it.
+const reviewed = () =>
+  db()
+    .prepare(
+      `SELECT owner || '/' || repository || '#' || number AS pull,
+              json_extract(review, '$.createdAt') AS reviewedAt, json_extract(sent, '$.at') AS sentAt
+       FROM reviews WHERE review IS NOT NULL`,
+    )
+    .all() as { pull: string; reviewedAt: string; sentAt: string | null }[];
+
+export { appendLog, read, reviewed, write };

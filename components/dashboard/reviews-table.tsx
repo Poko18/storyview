@@ -47,7 +47,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useState } from "react";
 import type { PullRequest, View } from "@/lib/github";
-import { checks, verdicts } from "./data";
+import { startReview } from "@/app/actions";
+import { agents, efforts } from "@/lib/agents";
+import { agentStates, checks, verdicts } from "./data";
 import { Swatch } from "./swatch";
 import { Listing } from "./use-param";
 
@@ -77,6 +79,7 @@ const fixedGroups: Group[] = [
   },
   { field: "verdict", label: "Verdict", options: labels(verdicts), of: (row) => [row.verdict] },
   { field: "checks", label: "Checks", options: labels(checks), of: (row) => [row.checks] },
+  { field: "agent", label: "Agent", options: labels(agentStates), of: (row) => [row.agent ?? "none"] },
 ];
 
 type Compare = (a: PullRequest, b: PullRequest) => number;
@@ -91,6 +94,7 @@ const sorts: Record<string, { label: string; first: "ascending" | "descending"; 
   repository: { label: "Pull request", first: "ascending", compare: text((row) => `${row.repository} ${row.title}`) },
   reviewers: { label: "Reviewers", first: "descending", compare: (a, b) => b.reviewers.length - a.reviewers.length },
   verdict: { label: "Verdict", first: "ascending", compare: text((row) => verdicts[row.verdict].label) },
+  agent: { label: "Agent", first: "descending", compare: text((row) => row.agent ?? "") },
   checks: { label: "Checks", first: "ascending", compare: text((row) => checks[row.checks].label) },
   threads: { label: "Threads", first: "descending", compare: (a, b) => b.unresolved - a.unresolved },
   updated: { label: "Updated", first: "descending", compare: (a, b) => b.updatedAt.localeCompare(a.updatedAt) },
@@ -122,8 +126,25 @@ function SortHeader({ id, sort, onSort }: { id: string } & Pick<Table, "sort" | 
   );
 }
 
+// The agent a review starts with from the list. The pull request page offers the other choices.
+const quick = { agent: "Claude Code", model: Object.keys(agents["Claude Code"])[0], effort: efforts[2] };
+
 function ReviewRows({ rows, sort, onSort, picked, onToggle }: { rows: PullRequest[] } & Table) {
   const [tooltip] = useState(() => createTooltipController<string>());
+  const router = useRouter();
+  const [starting, setStarting] = useState("");
+  const [problem, setProblem] = useState("");
+  const review = async (row: PullRequest) => {
+    const [owner, repository] = row.repository.split("/");
+    setStarting(row.id);
+    const failed = await startReview({ owner, repository, number: row.number }, quick).catch(() => ({
+      error: "The app did not answer. Reload the page and try again.",
+    }));
+    setStarting("");
+    setProblem(failed?.error ?? "");
+    // The session is where a run is followed.
+    if (!failed?.error) router.push(`/pulls/${row.repository}/${row.number}`);
+  };
   const filter = (field: string, value: string, label = value) => ({
     "data-variant": "cell",
     "aria-pressed": picked[field]?.includes(value) ?? false,
@@ -211,6 +232,27 @@ function ReviewRows({ rows, sort, onSort, picked, onToggle }: { rows: PullReques
                 </TooltipTrigger>
               </td>
               <td className="px-4">
+                {row.agent || state(row) !== "open" ? (
+                  <TooltipTrigger
+                    {...filter("agent", row.agent ?? "none", agentStates[row.agent ?? "none"].label)}
+                    render={<Button className="whitespace-nowrap" />}
+                  >
+                    <Swatch className={agentStates[row.agent ?? "none"].swatch} />
+                    {agentStates[row.agent ?? "none"].label}
+                  </TooltipTrigger>
+                ) : (
+                  <TooltipTrigger
+                    controller={tooltip}
+                    payload={`Start ${quick.agent} with ${quick.model}, ${quick.effort.toLowerCase()} effort, read only`}
+                    render={<Button className="whitespace-nowrap" />}
+                    disabled={starting !== ""}
+                    onClick={() => review(row)}
+                  >
+                    {starting === row.id ? "Starting…" : "Review with agent"}
+                  </TooltipTrigger>
+                )}
+              </td>
+              <td className="px-4">
                 <TooltipTrigger
                   {...filter("checks", row.checks, checks[row.checks].label)}
                   render={<Button className="whitespace-nowrap" />}
@@ -231,6 +273,11 @@ function ReviewRows({ rows, sort, onSort, picked, onToggle }: { rows: PullReques
       <Tooltip controller={tooltip}>
         <TooltipContent<string>>{(state) => state.payload}</TooltipContent>
       </Tooltip>
+      {problem && (
+        <p role="alert" className="border-t border-border px-8 py-4 text-sm text-coral">
+          {problem}
+        </p>
+      )}
       {rows.length === 0 && <p className="p-8 text-center text-muted-foreground">No pull requests match.</p>}
     </CheckboxGroup>
   );
@@ -266,6 +313,7 @@ function ReviewsTable({ views, me, opened }: { views: View[]; me: string; opened
   const day = views.find((view) => view.id === "day");
   const presets: { id: string; label: string; picked: Record<string, string[]> }[] = [
     { id: "review", label: "Needs my review", picked: { reviewer: [me], state: ["open"] } },
+    { id: "agent", label: "Agent reviewed", picked: { agent: ["reviewed"], state: ["open"] } },
     { id: "mine", label: "Mine", picked: { author: [me], state: ["open"] } },
     { id: "all", label: "All", picked: {} },
   ];
