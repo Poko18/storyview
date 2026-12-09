@@ -1,0 +1,53 @@
+# Storyview
+
+A dashboard for code review activity across your GitHub repositories: recent pull requests, review verdicts, CI status and open review threads.
+
+## Run it yourself
+
+You need Node.js 22.18 or newer and the [GitHub CLI](https://cli.github.com), signed in (`gh auth login`).
+
+```bash
+npm install
+npm run dev
+```
+
+Open http://127.0.0.1:3000. The dashboard uses the GitHub CLI's sign-in, so it shows every organization and repository you can read there. No GitHub App and no configuration.
+
+Without the GitHub CLI, set `GITHUB_TOKEN` to a personal access token. It needs read access to your repositories and, to list organizations, `read:org`.
+
+### What to know
+
+- **There is no sign-in in this mode.** Anyone who can reach the page sees what the token sees, so the server listens on `127.0.0.1` only. Put it behind your own authentication before you expose it.
+- Nothing is stored. Every number is read live from GitHub and cached for a few minutes.
+- Organizations that restrict tokens or the GitHub CLI do not appear.
+
+## Multi-user hosting
+
+Set `AUTH_GITHUB_ID` and people sign in through a GitHub App instead. Sign-in works. Loading pull requests in this mode is not built yet. See `.env.example` for the variables.
+
+## Development
+
+```bash
+npm run lint   # ESLint and @shadcn/lint, which rejects colors and values outside the theme
+npm run build
+```
+
+The brand palette and the ui-sdk theme live in `app/globals.css`. `AGENTS.md` has the rules for working in this codebase.
+
+## Agent reviews
+
+On a pull request page, **Start review** runs a coding agent on your machine and saves what it writes. Nothing is
+sent to GitHub. It needs:
+
+- The [Claude Code](https://claude.com/claude-code) command line tool, installed and signed in (`claude`).
+- `git`, and a local clone of the repository in one of the folders in `REVIEW_REPOS` (see `.env.example`). The
+  agent works in a worktree of that clone, under `~/.storyview/worktrees`, so your branches stay as they
+  are. Without a clone it reviews from the diff alone.
+
+The agent may read and search the code and read its git history. That history is the one of your local
+clone, with its other branches and stashes, so read a suggested comment before you send it. It starts with a small environment
+(`PATH`, `HOME`, the `ANTHROPIC_*` and `CLAUDE_*` variables and a few more), so other secrets of the app's
+environment stay out of its reach. If your Claude sign-in needs more, put it in `env` of your Claude
+settings: that whole block is passed on to the agent. It cannot edit files, reach the network or run programs, and it loads no Claude settings, MCP servers or hooks: a pull request holds code from someone
+else, and a line hidden in it must not be able to act as you. This works when you run the app yourself. A
+hosted instance has no access to your clones or your agent.
