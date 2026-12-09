@@ -80,7 +80,7 @@ function Requests() {
   return (
     <>
       <Popover>
-        <PopoverTrigger aria-label={`Review requests, ${requests.length} new`} className="relative">
+        <PopoverTrigger aria-label={`Review requests, ${requests.length} new`} data-variant="bell" className="relative">
           <BellIcon aria-hidden="true" className="size-4" />
           {requests.length > 0 && (
             <span className="absolute -top-1 -right-1 rounded-full bg-lilac px-1.5 text-xs text-ink-950 tabular-nums">
