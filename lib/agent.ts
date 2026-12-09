@@ -161,12 +161,16 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
   // only a tree that still matches is checked out again, by force.
   // The commit too: one you made there leaves the tree clean.
   const state = () => shape(place, limits);
+  const fresh = `${place}.status`;
+  const before = await readFile(fresh, "utf8").catch(() => null);
+  // No record means the app never finished a checkout there (a server stopped halfway), so the folder
+  // is its own unfinished work, and it starts over.
+  if (before === null) await remove(place);
   const exists = await readdir(place).then(
     () => true,
     () => false,
   );
-  const fresh = `${place}.status`;
-  if (exists && (await state().catch(() => null)) !== (await readFile(fresh, "utf8").catch(() => "")))
+  if (exists && (await state().catch(() => null)) !== before)
     throw new Error(`The worktree ${place} has changes of its own. Move them, or delete the worktree.`);
   await mkdir(path.dirname(place), { recursive: true });
   // No git hooks: a clone can point its hooks at a folder inside the tree, which here is the author's.
@@ -356,8 +360,10 @@ async function cleanup(pull: Target) {
   const place = worktree(pull);
   // Your own edits or commits there are not the app's to delete. A folder git cannot read is: its
   // clone is gone, and nothing can be compared.
+  // One with no record is the app's own unfinished checkout.
   const now = await shape(place).catch(() => null);
-  if (now !== null && now !== (await readFile(`${place}.status`, "utf8").catch(() => "")))
+  const recorded = await readFile(`${place}.status`, "utf8").catch(() => null);
+  if (now !== null && recorded !== null && now !== recorded)
     throw new Error(
       `The worktree has changes of its own, so the app leaves it. Move them, then run: git worktree remove --force ${place}`,
     );
