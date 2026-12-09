@@ -8,8 +8,8 @@ import { cleanup, resize, resume, start, status, stop, type } from "@/lib/agent"
 import { dismiss, waiting } from "@/lib/requests";
 import { moveFinding, removeScan } from "@/lib/findings";
 import { removeRule, saveRule, type Rule } from "@/lib/rules";
-import { startScan, stopScan } from "@/lib/scan";
-import { TAG, amend, explain, pull, pullTag, since, submit, token } from "@/lib/github";
+import { checkLimits, startScan, stopScan } from "@/lib/scan";
+import { TAG, amend, explain, pull, pullTag, setState, since, submit, token } from "@/lib/github";
 
 // Actions can be called with any arguments, so the pull request is checked again here.
 function named({ owner, repository, number }: Target) {
@@ -72,6 +72,19 @@ async function changePull(pr: Target, kind: "reviewer" | "label" | "assignee", v
       throw new Error("Bad value.");
     if (kind !== "label" && !/^[\w-]+$/.test(value)) throw new Error("Not a GitHub login.");
     await amend(personal, target, kind, value, on);
+    updateTag(pullTag(target.owner, target.repository, target.number));
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+// Changes one of your own pull requests on GitHub, and only when you press its button.
+async function setPullState(pr: Target, to: "draft" | "ready" | "closed") {
+  try {
+    const { personal, target } = checked(pr);
+    if (!["draft", "ready", "closed"].includes(to)) throw new Error("Bad value.");
+    await setState(personal, target, to);
+    updateTag(TAG);
     updateTag(pullTag(target.owner, target.repository, target.number));
   } catch (error) {
     return failed(error);
@@ -236,6 +249,15 @@ async function scan(ask: {
   }
 }
 
+async function askLimits() {
+  if (process.env.AUTH_GITHUB_ID) return { error: "This needs an app you run yourself." };
+  try {
+    await checkLimits();
+  } catch (error) {
+    return { error: error instanceof Error ? error.message.split("\n")[0] : "Claude Code did not answer." };
+  }
+}
+
 async function endScan(id: number) {
   if (!process.env.AUTH_GITHUB_ID) stopScan(id);
 }
@@ -276,6 +298,8 @@ async function deleteWorktree(pr: Target) {
 }
 
 export {
+  askLimits,
+  setPullState,
   changesSince,
   dropRule,
   dropScan,

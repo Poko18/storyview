@@ -737,6 +737,28 @@ async function amend(
   }
 }
 
+// Your own open pull request: to draft, back to ready for review, or closed. Refuses one that is not yours.
+async function setState(
+  token: string,
+  pull: { owner: string; repository: string; number: number },
+  to: "draft" | "ready" | "closed",
+) {
+  const url = `https://api.github.com/repos/${pull.owner}/${pull.repository}/pulls/${pull.number}`;
+  const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" };
+  const said = async (response: Response) => {
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(`GitHub: ${body.message ?? response.statusText}`);
+    return body as { node_id: string; user: { login: string } };
+  };
+  const now = await said(await fetch(url, { headers, cache: "no-store" }));
+  if (now.user.login !== (await viewer(token)).login) throw new Error("This pull request is not yours.");
+  if (to === "closed")
+    return void (await said(await fetch(url, { method: "PATCH", headers, body: '{"state":"closed"}' })));
+  if (!/^[\w=-]+$/.test(now.node_id)) throw new Error("GitHub: unexpected id.");
+  const change = to === "draft" ? "convertPullRequestToDraft" : "markPullRequestReadyForReview";
+  await graphql(token, `mutation { ${change}(input: { pullRequestId: "${now.node_id}" }) { clientMutationId } }`);
+}
+
 async function submit(
   token: string,
   pull: { owner: string; repository: string; number: number },
@@ -859,6 +881,7 @@ export {
   freshPull,
   pull,
   pullTag,
+  setState,
   submit,
   count,
   numbers,

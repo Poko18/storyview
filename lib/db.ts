@@ -76,6 +76,13 @@ function db() {
       status TEXT NOT NULL,        -- new, kept, fixed or dismissed
       at TEXT NOT NULL
     );
+    -- How much of the Claude subscription is used, per window, as Claude Code last reported it.
+    CREATE TABLE IF NOT EXISTS limits (
+      window TEXT PRIMARY KEY,     -- five_hour, seven_day and the like
+      used REAL NOT NULL,          -- from 0 to 1
+      resets INTEGER NOT NULL,     -- seconds since 1970
+      at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS rules (
       id INTEGER PRIMARY KEY,
       rule TEXT NOT NULL           -- as JSON, see lib/rules.ts

@@ -95,6 +95,15 @@ The Usage page adds up the tokens of every agent session, read from Claude Code'
 each turn, and shows what they would cost through the Claude API at list prices (`lib/usage.ts` holds the price
 table). With a Claude subscription you are not billed per token, so the cost is a measure of use, not an invoice.
 
+The card on top shows how much of your Claude subscription is left in each window and when it resets. Claude Code
+reports this with every scan; "Check now" asks it one word with Haiku to hear it again.
+
+## Your own pull requests
+
+For an open pull request of yours, the header of its page has "Convert to draft" (or "Ready for review") and "Close".
+The same buttons appear above the table when you check rows of your own. Closing asks once more. The app refuses these
+for a pull request somebody else opened.
+
 ## Activity
 
 The Activity page shows where pull requests stand and what happened on them. One filter on top picks whose: yours

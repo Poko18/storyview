@@ -107,5 +107,28 @@ const used = () =>
     .all()
     .map((row) => ({ ...row }) as Used);
 
-export { cost, saveUsage, tally, used };
-export type { Tokens, Used };
+type Limit = { window: string; used: number; resets: number; at: string };
+
+// Keeps what a `rate_limit_event` of Claude Code says: every window it names, or the one the event is about.
+function saveLimits(info: unknown) {
+  const said = (info ?? {}) as { rateLimitType?: string; unifiedWindows?: Record<string, unknown> };
+  const save = db().prepare(
+    `INSERT INTO limits (window, used, resets, at) VALUES (?, ?, ?, ?)
+     ON CONFLICT (window) DO UPDATE SET used = excluded.used, resets = excluded.resets, at = excluded.at`,
+  );
+  for (const [window, value] of Object.entries(said.unifiedWindows ?? { [said.rateLimitType ?? ""]: said })) {
+    const { utilization, resetsAt } = (value ?? {}) as { utilization?: unknown; resetsAt?: unknown };
+    if (window && typeof utilization === "number" && typeof resetsAt === "number")
+      save.run(
+        window.slice(0, 100),
+        Math.min(Math.max(utilization, 0), 1),
+        Math.round(resetsAt),
+        new Date().toISOString(),
+      );
+  }
+}
+
+const limits = () => (db().prepare("SELECT * FROM limits ORDER BY window").all() as Limit[]).map((row) => ({ ...row }));
+
+export { cost, limits, saveLimits, saveUsage, tally, used };
+export type { Limit, Tokens, Used };

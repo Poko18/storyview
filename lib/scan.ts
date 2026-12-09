@@ -2,14 +2,14 @@ import "server-only";
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { clone, launch, named, transcript } from "@/lib/agent";
 import { answer } from "@/lib/agent-output";
 import { kinds, known, noteScan, openScan, saveFindings, scans } from "@/lib/findings";
-import { saveUsage } from "@/lib/usage";
+import { saveLimits, saveUsage } from "@/lib/usage";
 
 const exec = promisify(execFile);
 
@@ -102,6 +102,7 @@ async function run(id: number, ask: Ask, signal: AbortSignal) {
           continue;
         }
         if (said.type === "result") result = String(said.result ?? "");
+        if (said.type === "rate_limit_event") saveLimits(said.rate_limit_info);
         for (const block of said.type === "assistant" ? (said.message?.content ?? []) : [])
           if (block.type === "tool_use") noteScan(id, { tools: ++tools, note: named(block) });
       }
@@ -167,4 +168,25 @@ function listScans() {
   return scans();
 }
 
-export { listScans, startScan, stopScan };
+// Claude Code says how much of the subscription is used only along with an answer. So this asks it one
+// word, with the cheapest model.
+async function checkLimits() {
+  const { command, flags, env } = await launch("Haiku 5.5", "Low");
+  const cwd = path.join(homedir(), ".storyview");
+  await mkdir(cwd, { recursive: true });
+  const asked = exec(command, [...flags, "--output-format", "stream-json", "--verbose", "-p", "Say ok."], {
+    cwd,
+    env,
+    timeout: 90_000,
+    maxBuffer: 10_000_000,
+  });
+  asked.child.stdin?.end();
+  for (const row of (await asked).stdout.split("\n")) {
+    try {
+      const said = JSON.parse(row);
+      if (said.type === "rate_limit_event") saveLimits(said.rate_limit_info);
+    } catch {}
+  }
+}
+
+export { checkLimits, listScans, startScan, stopScan };

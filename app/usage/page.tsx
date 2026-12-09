@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { Limits } from "@/components/dashboard/limits";
 import { Requests } from "@/components/dashboard/requests";
 import { Shell } from "@/components/dashboard/shell";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { TableSkeleton } from "@/components/dashboard/skeletons";
 import { countMissing } from "@/lib/agent";
-import { cost, used, type Tokens, type Used } from "@/lib/usage";
+import { cost, limits, used, type Tokens, type Used } from "@/lib/usage";
 
 const DAY = 86_400_000;
 const count = (value: number) =>
@@ -101,11 +102,19 @@ async function Usage() {
     return <p className="text-muted-foreground">This page needs an app you run yourself.</p>;
   await countMissing().catch(() => {});
   const rows = used();
+  const left = (
+    <div className="@container">
+      <Limits rows={limits()} now={new Date().getTime()} />
+    </div>
+  );
   if (!rows.length)
     return (
-      <p className="rounded-3xl border border-border bg-surface p-8 text-muted-foreground">
-        No agent session has been counted yet. Usage appears here after the first review.
-      </p>
+      <>
+        {left}
+        <p className="rounded-3xl border border-border bg-surface p-8 text-muted-foreground">
+          No agent session has been counted yet. Usage appears here after the first review.
+        </p>
+      </>
     );
 
   const models = [...new Set(rows.map((row) => row.model))].map((model) => {
@@ -125,6 +134,7 @@ async function Usage() {
 
   return (
     <>
+      {left}
       <div className="@container">
         <Numbers rows={rows} />
       </div>
