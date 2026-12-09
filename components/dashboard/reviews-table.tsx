@@ -47,8 +47,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useState } from "react";
 import type { PullRequest, View } from "@/lib/github";
-import { startReview } from "@/app/actions";
-import { agents, efforts } from "@/lib/agents";
+import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
+import { Start } from "@/components/review/start";
 import { agentStates, checks, verdicts } from "./data";
 import { Swatch } from "./swatch";
 import { Listing } from "./use-param";
@@ -126,25 +126,14 @@ function SortHeader({ id, sort, onSort }: { id: string } & Pick<Table, "sort" | 
   );
 }
 
-// The agent a review starts with from the list. The pull request page offers the other choices.
-const quick = { agent: "Claude Code", model: Object.keys(agents["Claude Code"])[0], effort: efforts[2] };
-
 function ReviewRows({ rows, sort, onSort, picked, onToggle }: { rows: PullRequest[] } & Table) {
   const [tooltip] = useState(() => createTooltipController<string>());
   const router = useRouter();
-  const [starting, setStarting] = useState("");
-  const [problem, setProblem] = useState("");
-  const review = async (row: PullRequest) => {
-    const [owner, repository] = row.repository.split("/");
-    setStarting(row.id);
-    const failed = await startReview({ owner, repository, number: row.number }, quick).catch(() => ({
-      error: "The app did not answer. Reload the page and try again.",
-    }));
-    setStarting("");
-    setProblem(failed?.error ?? "");
-    // The session is where a run is followed.
-    if (!failed?.error) router.push(`/pulls/${row.repository}/${row.number}`);
-  };
+  const [checked, setChecked] = useState<string[]>([]);
+  // The pull requests the dialog is open for: one from its row, or the checked ones.
+  const [asked, setAsked] = useState<PullRequest[]>([]);
+  const reviewable = (row: PullRequest) => state(row) === "open" && row.agent !== "working";
+  const marked = rows.filter((row) => checked.includes(row.id) && reviewable(row));
   const filter = (field: string, value: string, label = value) => ({
     "data-variant": "cell",
     "aria-pressed": picked[field]?.includes(value) ?? false,
@@ -155,7 +144,25 @@ function ReviewRows({ rows, sort, onSort, picked, onToggle }: { rows: PullReques
   });
 
   return (
-    <CheckboxGroup aria-label="Selected pull requests" allValues={rows.map((row) => row.id)}>
+    <CheckboxGroup
+      aria-label="Selected pull requests"
+      allValues={rows.map((row) => row.id)}
+      value={checked}
+      onValueChange={(next) => setChecked(next as string[])}
+    >
+      {checked.length > 0 && (
+        <p className="flex items-center gap-4 border-t border-border px-8 py-4 text-muted-foreground">
+          {checked.length} selected
+          <Button data-variant="primary" disabled={marked.length === 0} onClick={() => setAsked(marked)}>
+            Review {marked.length} with an agent
+          </Button>
+          {marked.length < checked.length && (
+            <span className="text-sm text-subtle-foreground">
+              {checked.length - marked.length} left out: closed, merged, or the agent is already at work.
+            </span>
+          )}
+        </p>
+      )}
       <table className="w-full text-left text-base">
         <caption className="sr-only">Pull requests</caption>
         <thead>
@@ -241,15 +248,9 @@ function ReviewRows({ rows, sort, onSort, picked, onToggle }: { rows: PullReques
                     {agentStates[row.agent ?? "none"].label}
                   </TooltipTrigger>
                 ) : (
-                  <TooltipTrigger
-                    controller={tooltip}
-                    payload={`Start ${quick.agent} with ${quick.model}, ${quick.effort.toLowerCase()} effort, read only`}
-                    render={<Button className="whitespace-nowrap" />}
-                    disabled={starting !== ""}
-                    onClick={() => review(row)}
-                  >
-                    {starting === row.id ? "Starting…" : "Review with agent"}
-                  </TooltipTrigger>
+                  <Button className="whitespace-nowrap" onClick={() => setAsked([row])}>
+                    Review with agent
+                  </Button>
                 )}
               </td>
               <td className="px-4">
@@ -273,11 +274,26 @@ function ReviewRows({ rows, sort, onSort, picked, onToggle }: { rows: PullReques
       <Tooltip controller={tooltip}>
         <TooltipContent<string>>{(state) => state.payload}</TooltipContent>
       </Tooltip>
-      {problem && (
-        <p role="alert" className="border-t border-border px-8 py-4 text-sm text-coral">
-          {problem}
-        </p>
-      )}
+      <Dialog open={asked.length > 0} onOpenChange={(open) => !open && setAsked([])}>
+        <DialogBackdrop />
+        <DialogContent data-variant="review">
+          <DialogTitle className="sr-only">Review with an agent</DialogTitle>
+          <Start
+            pulls={asked.map((row) => ({
+              owner: row.repository.split("/")[0],
+              repository: row.repository.split("/")[1],
+              number: row.number,
+            }))}
+            onStarted={() => {
+              // One review is followed in its session. Several show as "Agent at work" in the list.
+              if (asked.length === 1) router.push(`/pulls/${asked[0].repository}/${asked[0].number}`);
+              else router.refresh();
+              setAsked([]);
+              setChecked([]);
+            }}
+          />
+        </DialogContent>
+      </Dialog>
       {rows.length === 0 && <p className="p-8 text-center text-muted-foreground">No pull requests match.</p>}
     </CheckboxGroup>
   );

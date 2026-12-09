@@ -245,7 +245,7 @@ function Workspace({
       ) : null}
       {(!review || again) && !running && (
         <Start
-          pull={pull}
+          pulls={[pull]}
           again={Boolean(review)}
           onStarted={() => {
             setAgain(false);
