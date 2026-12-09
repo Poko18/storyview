@@ -176,7 +176,16 @@ function ReviewRows({ rows, me, sort, onSort, picked, onToggle }: { rows: PullRe
                 </TooltipTrigger>
               </td>
               <td className="w-full max-w-0 min-w-48 px-4">
-                <Link href={`/pulls/${row.repository}/${row.number}`} className="block truncate hover:underline">
+                <Link
+                  href={`/pulls/${row.repository}/${row.number}`}
+                  className="block truncate hover:underline"
+                  // With Command or Control held, the new tab is the pull request on GitHub.
+                  onClick={(event) => {
+                    if (!event.metaKey && !event.ctrlKey) return;
+                    event.preventDefault();
+                    window.open(`https://github.com/${row.repository}/pull/${row.number}`, "_blank", "noreferrer");
+                  }}
+                >
                   {row.title}
                 </Link>
                 <span className="block truncate text-sm text-subtle-foreground">

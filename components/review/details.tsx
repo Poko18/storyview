@@ -86,6 +86,7 @@ function Details({
   labels,
   allLabels,
   people,
+  children,
 }: {
   pull: Target;
   me: string;
@@ -95,6 +96,7 @@ function Details({
   labels: string[];
   allLabels: string[];
   people: Owner[];
+  children: ReactNode;
 }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
@@ -177,6 +179,9 @@ function Details({
           {error}
         </p>
       )}
+      <section aria-label="Actions" className="flex flex-wrap items-center gap-3">
+        {children}
+      </section>
     </aside>
   );
 }

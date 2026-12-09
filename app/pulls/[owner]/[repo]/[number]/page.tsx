@@ -1,6 +1,6 @@
 import { Button } from "@ui-sdk/react/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@ui-sdk/react/avatar";
-import { ExternalLinkIcon } from "lucide-react";
+import { CodeIcon, ExternalLinkIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -131,10 +131,9 @@ async function Detail({ params }: { params: Params }) {
             GitHub
             <ExternalLinkIcon aria-hidden="true" className="size-4" />
           </a>
-          <RefreshButton />
-          {me && data.author.login === me && !["merged", "closed"].includes(data.verdict) && (
-            <PullState pulls={[{ owner, repository: repo, number: Number(number), draft: data.verdict === "draft" }]} />
-          )}
+          <span className="ml-auto">
+            <RefreshButton />
+          </span>
         </div>
       </div>
       <PinnedBar>
@@ -167,7 +166,20 @@ async function Detail({ params }: { params: Params }) {
             labels={data.labels}
             allLabels={data.allLabels}
             people={data.people}
-          />
+          >
+            {/* The address GitHub goes to when you press the dot key on a pull request. */}
+            <Button
+              render={<a href={data.url.replace("//github.com/", "//github.dev/")} target="_blank" rel="noreferrer" />}
+            >
+              <CodeIcon aria-hidden="true" className="size-4" />
+              Open in VS Code
+            </Button>
+            {me && data.author.login === me && !["merged", "closed"].includes(data.verdict) && (
+              <PullState
+                pulls={[{ owner, repository: repo, number: Number(number), draft: data.verdict === "draft" }]}
+              />
+            )}
+          </Details>
         </div>
       </div>
 
