@@ -4,15 +4,18 @@ import { Separator } from "@ui-sdk/react/separator";
 import { LogInIcon, LogOutIcon } from "lucide-react";
 import Link from "next/link";
 import { connection } from "next/server";
-import { Suspense, type ComponentProps } from "react";
+import { Fragment, Suspense, type ComponentProps } from "react";
 import { auth, signIn, signOut } from "@/auth";
 import { token, viewer, type Owner } from "@/lib/github";
 import { sections } from "./data";
 import { NavLink } from "./home-link";
+import { LiveCount, LiveList, LiveNav, type Kind } from "./live";
 import { Bone } from "./skeletons";
 import { OrgSwitcher } from "./org-switcher";
 
 const collapsedHidden = "group-data-collapsed/sidebar:hidden";
+// The pages that list something under themselves.
+const lists: Record<string, Kind> = { Reviews: "reviews", Sessions: "sessions", Findings: "scans" };
 
 type Account = {
   user?: { name: string; login?: string; avatar?: string };
@@ -109,7 +112,7 @@ function Sidebar() {
         <Orgs />
       </Suspense>
 
-      <nav aria-label="Main" className="flex flex-1 flex-col gap-1 overflow-y-auto">
+      <LiveNav aria-label="Main">
         {sections.map((section, index) => (
           <div key={section.title} className="flex flex-col gap-1">
             {index > 0 && <Separator className="my-4" />}
@@ -120,23 +123,27 @@ function Sidebar() {
             </h2>
             {section.items.map((item) => {
               const Item = item.href ? Page : "a";
+              const list = lists[item.label];
               return (
-                <Item
-                  key={item.label}
-                  to={item.href ?? ""}
-                  aria-label={item.label}
-                  aria-disabled={item.href ? undefined : true}
-                  title={item.href ? undefined : "Not built yet"}
-                  className="flex h-11 shrink-0 items-center gap-3.5 rounded-xl px-3.5 text-muted-foreground group-data-collapsed/sidebar:justify-center group-data-collapsed/sidebar:px-0 hover:bg-surface hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-[current=page]:bg-raised aria-[current=page]:font-medium aria-[current=page]:text-foreground"
-                >
-                  <item.icon aria-hidden="true" className="size-4.5 shrink-0" />
-                  <span className={collapsedHidden}>{item.label}</span>
-                </Item>
+                <Fragment key={item.label}>
+                  <Item
+                    to={item.href ?? ""}
+                    aria-label={item.label}
+                    aria-disabled={item.href ? undefined : true}
+                    title={item.href ? undefined : "Not built yet"}
+                    className="flex h-11 shrink-0 items-center gap-3.5 rounded-xl px-3.5 text-muted-foreground group-data-collapsed/sidebar:justify-center group-data-collapsed/sidebar:px-0 hover:bg-surface hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-[current=page]:bg-raised aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+                  >
+                    <item.icon aria-hidden="true" className="size-4.5 shrink-0" />
+                    <span className={collapsedHidden}>{item.label}</span>
+                    {list && <LiveCount kind={list} />}
+                  </Item>
+                  {list && <LiveList kind={list} />}
+                </Fragment>
               );
             })}
           </div>
         ))}
-      </nav>
+      </LiveNav>
 
       <Suspense fallback={<Bone className="h-10 shrink-0" />}>
         <Footer />

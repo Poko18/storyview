@@ -73,6 +73,10 @@ arrives gives a system notification (macOS and Linux) and, once you turn it on u
 notification. The bell in the header of each page lists the new requests with three actions: review with an agent,
 approve as it is, or dismiss. Requests that were already there when the app first looked are not announced.
 
+The sidebar lists under **Reviews** the pull requests that wait for your review, under **Sessions** the agent
+sessions that are open, and under **Findings** the scans that run. Each page lists at most eight. A sidebar too
+short for that lists fewer, down to the count alone, and "Show all" leads to the page with the rest.
+
 ## Rules
 
 The Rules page holds standing instructions for the agent and automatic reviews. A rule is limited by picking
