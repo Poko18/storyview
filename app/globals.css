@@ -628,8 +628,7 @@
   color: var(--color-muted-foreground);
 }
 [data-slot="flow-canvas"] {
-  overflow-x: auto;
-  padding: 2rem;
+  padding: 1.5rem;
   border: 1px solid var(--color-border);
   border-radius: 1rem;
   background-color: var(--color-ink-950);
@@ -639,8 +638,8 @@
 [data-slot="flow-step"] {
   display: flex;
   flex-direction: column;
-  align-self: center;
-  width: 15rem;
+  width: 100%;
+  max-width: 22rem;
   overflow: hidden;
   border: 1px solid var(--color-border-strong);
   border-radius: 0.875rem;
