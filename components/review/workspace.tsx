@@ -39,8 +39,6 @@ const typed = new Map<string, Map<string, string>>();
 const spots = new Map<string, Spot | null>();
 const shown = new Map<string, string | undefined>();
 const mine = new Map<string, Note[]>();
-// Pull requests whose session panel is open. It stays open across the new review a run brings.
-const panels = new Set<string>();
 
 function Workspace({
   pull,
@@ -76,16 +74,11 @@ function Workspace({
     setKnown(started);
     setRunning(started);
   }
-  const [mode, setMode] = useState(review ? "Story" : "Files");
+  // With no story yet, or while the agent works, the session is what there is to see.
+  const [mode, setMode] = useState(review && !started ? "Story" : "Session");
   const [filter, setFilter] = useState("");
   const [read, setRead] = useState<string[]>([]);
   const which = `${pull.owner}/${pull.repository}/${pull.number}`;
-  const [again, setOpen] = useState(() => panels.has(which));
-  const setAgain = (next: boolean) => {
-    if (next) panels.add(which);
-    else panels.delete(which);
-    setOpen(next);
-  };
   const [typing] = useState(() => {
     const kept = typed.get(which) ?? typed.set(which, new Map()).get(which)!;
     // The agent's comments are numbered anew in each review, so text typed into one of an older review
@@ -236,28 +229,12 @@ function Workspace({
           <BotIcon aria-hidden="true" className="size-4" />
           Reviewed by {review.agent} with {review.model}, {review.effort} effort, at commit
           <code className="font-mono">{review.head}</code>
-          <Button data-variant="quiet" aria-expanded={again} onClick={() => setAgain(!again)}>
-            Session and review again
+          <Button data-variant="quiet" onClick={() => setMode("Session")}>
+            Review again
           </Button>
         </p>
       ) : null}
-      {(!review || again || running) && (
-        <Start
-          pull={pull}
-          again={Boolean(review)}
-          running={running}
-          onRunning={async (next) => {
-            setRunning(next);
-            if (next) return;
-            // Stays open when the run ends, so a failed one can say why.
-            setAgain(true);
-            // A saved review replaces this page, so not while a comment is being written.
-            if (typing.size) setWaiting(true);
-            else void load();
-          }}
-        />
-      )}
-      {trouble && !running && !again && (
+      {trouble && !running && mode !== "Session" && (
         <p role="alert" className="text-sm text-coral">
           The last agent run did not finish: {trouble}
         </p>
@@ -278,17 +255,15 @@ function Workspace({
       <div className="@container">
         <div className="flex flex-col gap-10 @6xl:flex-row @6xl:items-start">
           <nav aria-label="Review map" className="flex shrink-0 flex-col gap-4 @6xl:sticky @6xl:top-12 @6xl:w-72">
-            {review && (
-              <SegmentedControl aria-label="View" value={mode} onValueChange={(next) => setMode(next ?? mode)}>
-                <SegmentedControlIndicator />
-                {["Story", "Files"].map((item) => (
-                  <SegmentedControlItem key={item} value={item}>
-                    {item}
-                  </SegmentedControlItem>
-                ))}
-              </SegmentedControl>
-            )}
-            {mode === "Story" && review ? (
+            <SegmentedControl aria-label="View" value={mode} onValueChange={(next) => setMode(next ?? mode)}>
+              <SegmentedControlIndicator />
+              {(review ? ["Story", "Files", "Session"] : ["Session", "Files"]).map((item) => (
+                <SegmentedControlItem key={item} value={item}>
+                  {item}
+                </SegmentedControlItem>
+              ))}
+            </SegmentedControl>
+            {mode === "Session" ? null : mode === "Story" && review ? (
               <ol className="flex flex-col gap-1">
                 {review.chapters.map((chapter, index) => (
                   <li key={chapter.id}>
@@ -340,7 +315,22 @@ function Workspace({
           </nav>
 
           <div className="flex min-w-0 flex-1 flex-col gap-6">
-            {mode === "Story" && review ? (
+            {/* Mounted in every view: it follows the run and notices its end. */}
+            <div hidden={mode !== "Session"}>
+              <Start
+                pull={pull}
+                again={Boolean(review)}
+                running={running}
+                onRunning={async (next) => {
+                  setRunning(next);
+                  if (next) return;
+                  // A saved review replaces this page, so not while a comment is being written.
+                  if (typing.size) setWaiting(true);
+                  else void load();
+                }}
+              />
+            </div>
+            {mode === "Session" ? null : mode === "Story" && review ? (
               <>
                 <section
                   aria-label="Summary"

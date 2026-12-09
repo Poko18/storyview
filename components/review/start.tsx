@@ -126,7 +126,6 @@ function Start({
   const [model, setModel] = useState(Object.keys(agents[agent])[0]);
   const [effort, setEffort] = useState("High");
   const [error, setError] = useState("");
-  // Open from the start: after a review, the session is where its questions are asked.
   const [log, setLog] = useState(true);
   const [question, setQuestion] = useState("");
   const [starting, setStarting] = useState(false);
