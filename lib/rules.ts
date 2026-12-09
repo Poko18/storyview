@@ -18,6 +18,8 @@ type Rule = {
   model: string;
   effort: string;
   auto: boolean;
+  // The ready-made rule (lib/presets.ts) this one was switched on from.
+  preset?: string;
 };
 
 const AGENT = "Claude Code";
@@ -37,6 +39,7 @@ function clean(input: Partial<Rule>): Omit<Rule, "id"> {
     model: String(input.model ?? ""),
     effort: String(input.effort ?? ""),
     auto: input.auto === true,
+    preset: typeof input.preset === "string" ? input.preset.slice(0, 40) : undefined,
   };
   if (!rule.name || rule.name.length > 100) throw new Error("Give the rule a name of up to 100 characters.");
   if (!rule.repositories.every((name) => /^[\w.-]+\/([\w.-]+|\*)$/.test(name)))
