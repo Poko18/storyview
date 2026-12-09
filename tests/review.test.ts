@@ -90,3 +90,11 @@ test("a late save from a page showing the older review cannot replace the new sh
   assert.equal(draft.notes[0].body, "agent");
   assert.deepEqual([draft.body, draft.verdict], ["typed late", "comment"]);
 });
+
+test("a sent review leaves nothing queued, also when the page never saved again", () => {
+  const pull = fresh();
+  saveReview(pull, review("1"));
+  markSent(pull, "https://example.com/review");
+  const draft = savedDraft(pull)!;
+  assert.deepEqual([draft.body, draft.notes.map((note) => note.kept)], ["", [false]]);
+});

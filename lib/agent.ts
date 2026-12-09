@@ -1,6 +1,6 @@
 import "server-only";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -54,7 +54,11 @@ async function settings() {
   const { env, apiKeyHelper } = await readFile(file, "utf8")
     .then((text) => JSON.parse(text) ?? {})
     .catch(() => ({}));
-  return JSON.stringify({ env, apiKeyHelper, disableAllHooks: true });
+  // In a file only you can read, not on the command line, which other accounts on the machine can see.
+  const own = path.join(homedir(), ".storyview", "agent-settings.json");
+  await mkdir(path.dirname(own), { recursive: true });
+  await writeFile(own, JSON.stringify({ env, apiKeyHelper, disableAllHooks: true }), { mode: 0o600 });
+  return own;
 }
 
 // Runs outlive the request that started them, and in development the reload of this file.
@@ -126,6 +130,13 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
     await note({ kind: "note", text: `Could not fetch the pull request (${why}), so the agent reads the diff only.` });
     return null;
   }
+  // A worktree you resumed a session in may hold your own changes. The agent must not judge them as part
+  // of the pull request, and they are not the app's to throw away.
+  const changes = await exec("git", ["-C", place, "status", "--porcelain"], limits).then(
+    (out) => out.stdout.trim(),
+    () => "",
+  );
+  if (changes) throw new Error(`The worktree ${place} has changes of its own. Move them, or delete the worktree.`);
   // No git hooks: a clone can point its hooks at a folder inside the tree, which here is the author's.
   const quiet = ["-c", "core.hooksPath=/dev/null"];
   await exec("git", [...quiet, "-C", place, "checkout", "--detach", pull.sha], limits).catch(async () => {

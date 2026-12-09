@@ -59,6 +59,12 @@ function Workspace({
   // An agent run ended while you were writing a comment: the page waits with loading its result.
   const [waiting, setWaiting] = useState(false);
   const [running, setRunning] = useState(started);
+  // A run started from another tab shows here with the next render from the server.
+  const [known, setKnown] = useState(started);
+  if (known !== started) {
+    setKnown(started);
+    setRunning(started);
+  }
   const [mode, setMode] = useState(review ? "Story" : "Files");
   const [filter, setFilter] = useState("");
   const [again, setAgain] = useState(false);

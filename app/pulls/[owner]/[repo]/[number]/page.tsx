@@ -7,6 +7,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { CommandPalette } from "@/components/dashboard/command-palette";
 import { checks, verdicts } from "@/components/dashboard/data";
+import { RefreshButton } from "@/components/dashboard/refresh-button";
 import { Shell } from "@/components/dashboard/shell";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { Bone } from "@/components/dashboard/skeletons";
@@ -126,6 +127,7 @@ async function Detail({ params }: { params: Params }) {
             GitHub
             <ExternalLinkIcon aria-hidden="true" className="size-4" />
           </a>
+          <RefreshButton />
         </div>
       </div>
       <PinnedBar>

@@ -263,6 +263,7 @@ function ReviewsTable({ views, me, opened }: { views: View[]; me: string; opened
   const pulls = [...new Map(views.flatMap((view) => view.rows).map((row) => [row.id, row])).values()];
   const awaitingMe = new Set(views.find((view) => view.id === "review")?.rows.map((row) => row.id));
   const recent = views.find((view) => view.id === "recent");
+  const day = views.find((view) => view.id === "day");
   const presets: { id: string; label: string; picked: Record<string, string[]> }[] = [
     { id: "review", label: "Needs my review", picked: { reviewer: [me], state: ["open"] } },
     { id: "mine", label: "Mine", picked: { author: [me], state: ["open"] } },
@@ -499,6 +500,12 @@ function ReviewsTable({ views, me, opened }: { views: View[]; me: string; opened
 
       <div className="overflow-x-auto transition-opacity group-aria-busy/pulls:opacity-50">
         <ReviewRows rows={matching(picked)} sort={sort} onSort={onSort} picked={picked} onToggle={onToggle} />
+        {day && day.total > day.rows.length && (
+          <p className="border-t border-border px-8 py-4 text-sm text-subtle-foreground">
+            {day.total.toLocaleString("en-US")} pull requests were opened that day. The first {day.rows.length} are
+            loaded.
+          </p>
+        )}
         {recent && recent.total > pulls.length && (
           <p className="border-t border-border px-8 py-4 text-sm text-subtle-foreground">
             {pulls.length} pull requests loaded: every open one that is yours or awaits your review, and the{" "}

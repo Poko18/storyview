@@ -123,7 +123,15 @@ function saveDraft(
   if (JSON.stringify(next) !== JSON.stringify(now)) write(pull, "draft", JSON.stringify(next));
 }
 
+// What went out is unchecked and the summary cleared here, not only on the page, so a closed tab cannot
+// leave it queued for a second send.
 function markSent(pull: Target, url: string) {
+  const review = savedReview(pull);
+  const draft = savedDraft(pull) ?? (review && joined(review, []));
+  if (draft) {
+    const notes = draft.notes.map((note) => ({ ...note, kept: false }));
+    write(pull, "draft", JSON.stringify({ ...draft, body: "", notes } satisfies Draft));
+  }
   write(pull, "sent", JSON.stringify({ at: new Date().toISOString(), url } satisfies Sent));
 }
 

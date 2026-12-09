@@ -224,7 +224,7 @@ async function list(token: string, filter: string, first: number) {
                 }
               }
             }
-            reviewThreads(first: 50) { totalCount nodes { isResolved } }
+            reviewThreads(first: 100) { totalCount nodes { isResolved } }
             commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
           }
         }
@@ -248,6 +248,7 @@ async function list(token: string, filter: string, first: number) {
         reviewer ? [{ login: reviewer.login ?? reviewer.name ?? "team", avatar: reviewer.avatarUrl ?? "" }] : [],
       ),
       threads: node.reviewThreads.totalCount,
+      // ponytail: counted in the first 100 threads. Page through them when a pull request has more.
       unresolved: node.reviewThreads.nodes.filter((thread) => !thread.isResolved).length,
       updated: ago(node.updatedAt),
       updatedAt: node.updatedAt,
@@ -335,14 +336,14 @@ async function pullViews(token: string, owners: string[], everywhere: boolean): 
 
 // The pull requests opened on one day, which the heatmap asks for when a day is clicked. Cached apart from
 // the views, so a click costs one request and not four.
-async function openedOn(token: string, owners: string[], date: string, outcome?: string): Promise<View> {
+// Whatever their outcome: the table narrows the day by its own filters, which you can then widen again.
+async function openedOn(token: string, owners: string[], date: string): Promise<View> {
   "use cache";
   cacheLife("minutes");
   cacheTag(TAG);
 
-  const filter = categories.find((category) => category.label === outcome)?.filter ?? "";
   const scope = owners.map((owner) => `user:${owner}`).join(" ");
-  return { id: "day", label: date, ...(await list(token, `created:${date} ${filter} ${scope}`, 100)) };
+  return { id: "day", label: date, ...(await list(token, `created:${date} ${scope}`, 100)) };
 }
 
 type ChangedFile = { path: string; status: string; additions: number; deletions: number; patch?: string };
@@ -351,7 +352,8 @@ type Reviewer = Owner & { state: string };
 
 async function pull(token: string, owner: string, repository: string, number: number) {
   "use cache";
-  cacheLife("minutes");
+  // Never older than five minutes: a review is written against the head commit and the diff shown here.
+  cacheLife({ stale: 0, revalidate: 60, expire: 300 });
   cacheTag(TAG, pullTag(owner, repository, number));
 
   const [data, changed] = await Promise.all([

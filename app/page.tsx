@@ -1,4 +1,5 @@
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
+import { connection } from "next/server";
 import { cache, Suspense } from "react";
 import { CommandPalette } from "@/components/dashboard/command-palette";
 import { outcomes } from "@/components/dashboard/data";
@@ -20,6 +21,8 @@ type Params = Promise<Record<string, string | string[] | undefined>>;
 // Both sections read the same request, so the scope is worked out once.
 const scope = cache(async (searchParams: Params) => {
   const { org, day, outcome } = await searchParams;
+  // The token is asked for per request: it reads the clock, which a prerender must not.
+  await connection();
   const personal = token();
   if (!personal) throw new Error("Run `gh auth login`, or set GITHUB_TOKEN, to load your pull requests.");
 
@@ -87,7 +90,7 @@ async function Pulls({ searchParams }: { searchParams: Params }) {
   const { personal, owners, everywhere, me, opened } = where;
   const views = await Promise.all([
     pullViews(personal, owners, everywhere),
-    ...(opened ? [openedOn(personal, owners, opened.date, opened.outcome)] : []),
+    ...(opened ? [openedOn(personal, owners, opened.date)] : []),
   ]).catch(failure);
 
   return views instanceof Error ? (
