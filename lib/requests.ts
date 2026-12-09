@@ -1,0 +1,32 @@
+import { db } from "./db.ts";
+
+type Request = { pull: string; title: string; author: string; url: string; at: string };
+
+// Takes the pull requests that wait for your review right now, and returns the ones that just arrived.
+function record(now: Request[]) {
+  const known = new Set((db().prepare("SELECT pull FROM requests").all() as { pull: string }[]).map((row) => row.pull));
+  // The first check ever only learns what is there: a notification is for a request that arrives.
+  const first = !known.has("");
+  const add = db().prepare("INSERT INTO requests (pull, title, author, url, at, seen) VALUES (?, ?, ?, ?, ?, ?)");
+  if (first) add.run("", "", "", "", "", 1);
+  const arrived = now.filter((request) => !known.has(request.pull));
+  for (const request of arrived)
+    add.run(request.pull, request.title, request.author, request.url, request.at, first ? 1 : 0);
+  // A request that is gone (reviewed, closed, withdrawn) is forgotten, so asking again notifies again.
+  const open = new Set(now.map((request) => request.pull));
+  for (const pull of known) if (pull && !open.has(pull)) db().prepare("DELETE FROM requests WHERE pull = ?").run(pull);
+  return first ? [] : arrived;
+}
+
+// Requests you have not dealt with yet.
+const waiting = () =>
+  db()
+    .prepare("SELECT pull, title, author, url, at FROM requests WHERE seen = 0 ORDER BY at DESC")
+    .all()
+    // Plain objects: a row of SQLite has no prototype, and such a value cannot go to the page.
+    .map((row) => ({ ...row }) as Request);
+
+const dismiss = (pull: string) => void db().prepare("UPDATE requests SET seen = 1 WHERE pull = ?").run(pull);
+
+export { dismiss, record, waiting };
+export type { Request };

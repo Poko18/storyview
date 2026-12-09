@@ -1,6 +1,7 @@
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { connection } from "next/server";
 import { cache, Suspense } from "react";
+import { Requests } from "@/components/dashboard/requests";
 import { CommandPalette } from "@/components/dashboard/command-palette";
 import { outcomes } from "@/components/dashboard/data";
 import { FindingsCard } from "@/components/dashboard/findings-card";
@@ -137,7 +138,10 @@ export default function Home({ searchParams }: { searchParams: Params }) {
             </li>
           </ol>
         </nav>
-        <CommandPalette />
+        <div className="flex items-center gap-3">
+          <CommandPalette />
+          <Requests />
+        </div>
       </header>
       <div className="flex items-end justify-between">
         <div className="flex flex-col gap-2">

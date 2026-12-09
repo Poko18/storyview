@@ -56,3 +56,10 @@ command. The agent is Claude Code itself, in a
 terminal of its own that the Session view shows: after the review you can type there to ask it more or to
 have it change the review. The session goes on until you end it. This works when you run the app yourself. A
 hosted instance has no access to your clones or your agent.
+
+## Review requests
+
+While the app runs, it asks GitHub once a minute which open pull requests wait for your review. A request that
+arrives gives a system notification (macOS and Linux) and, once you turn it on under the bell, a browser
+notification. The bell in the header of each page lists the new requests with three actions: review with an agent,
+approve as it is, or dismiss. Requests that were already there when the app first looked are not announced.
