@@ -589,6 +589,43 @@ async function freshPull(token: string, owner: string, repository: string, numbe
   };
 }
 
+// What was pushed after a commit: the commits and the diff from that commit to the head. `from` may be the
+// short form of a commit. After a rebase GitHub compares from where the two histories part.
+async function since(token: string, owner: string, repository: string, from: string, to: string) {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(TAG);
+
+  const response = await fetch(`https://api.github.com/repos/${owner}/${repository}/compare/${from}...${to}`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+  });
+  if (!response.ok)
+    throw new Error(
+      response.status === 404
+        ? "GitHub no longer has the commit of the review, likely after a force push."
+        : `GitHub answered ${response.status} for the comparison.`,
+    );
+  const data = (await response.json()) as {
+    commits: { sha: string; commit: { message: string; author: { name: string; date: string } | null } }[];
+    files?: { filename: string; status: string; additions: number; deletions: number; patch?: string }[];
+  };
+  return {
+    commits: data.commits.map((item) => ({
+      sha: item.sha.slice(0, 7),
+      title: item.commit.message.split("\n")[0],
+      author: item.commit.author?.name ?? "unknown",
+      at: ago(item.commit.author?.date ?? new Date().toISOString()),
+    })),
+    files: (data.files ?? []).map<ChangedFile>((file) => ({
+      path: file.filename,
+      status: file.status,
+      additions: file.additions,
+      deletions: file.deletions,
+      patch: file.patch,
+    })),
+  };
+}
+
 async function amend(
   token: string,
   pull: { owner: string; repository: string; number: number },
@@ -741,6 +778,7 @@ export {
   numbers,
   openedOn,
   pullViews,
+  since,
   token,
   viewer,
 };

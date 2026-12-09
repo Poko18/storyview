@@ -7,7 +7,7 @@ import type { Target } from "@/lib/agents";
 import { cleanup, resize, resume, start, status, stop, type } from "@/lib/agent";
 import { dismiss, waiting } from "@/lib/requests";
 import { removeRule, saveRule, type Rule } from "@/lib/rules";
-import { TAG, amend, explain, pull, pullTag, submit, token } from "@/lib/github";
+import { TAG, amend, explain, pull, pullTag, since, submit, token } from "@/lib/github";
 
 // Actions can be called with any arguments, so the pull request is checked again here.
 function named({ owner, repository, number }: Target) {
@@ -191,6 +191,17 @@ async function approveRequest(pr: Target) {
   }
 }
 
+// The commits and the diff pushed after the commit a review was written at.
+async function changesSince(pr: Target, from: string, to: string) {
+  try {
+    const { personal, target } = checked(pr);
+    if (![from, to].every((commit) => /^[0-9a-f]{7,40}$/.test(String(commit)))) throw new Error("Not a commit.");
+    return await since(personal, target.owner, target.repository, from, to);
+  } catch (error) {
+    return failed(error);
+  }
+}
+
 // Rules live on this machine and start programs on it, like the reviews themselves.
 async function keepRule(rule: Partial<Rule>) {
   try {
@@ -214,6 +225,7 @@ async function deleteWorktree(pr: Target) {
 }
 
 export {
+  changesSince,
   dropRule,
   keepRule,
   approveRequest,

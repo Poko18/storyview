@@ -132,13 +132,24 @@ function Run({ pull, state, onChange }: { pull: Target; state: Status | null; on
 
 // What to run a review with, for one pull request or several at once. Each run shows in the Session
 // view of its pull request.
-function Start({ pulls, again, onStarted }: { pulls: Target[]; again?: boolean; onStarted: () => void }) {
+function Start({
+  pulls,
+  again,
+  ask,
+  onStarted,
+}: {
+  pulls: Target[];
+  again?: boolean;
+  // What the extra instructions start as.
+  ask?: string;
+  onStarted: () => void;
+}) {
   const [agent, setAgent] = useState("Claude Code");
   const [model, setModel] = useState("Opus 5.5");
   const [effort, setEffort] = useState("High");
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
-  const [extra, setExtra] = useState("");
+  const [extra, setExtra] = useState(ask ?? "");
   const [permissions, setPermissions] = useState("Auto");
 
   return (

@@ -8,8 +8,9 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { BotIcon, FileIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { keepDraft, submitReview } from "@/app/actions";
+import { changesSince, keepDraft, submitReview } from "@/app/actions";
 import { ChangedFile } from "@/components/dashboard/changed-file";
+import { Diff } from "@/components/dashboard/diff";
 import type { Target } from "@/lib/agents";
 import { parse } from "@/lib/diff";
 import { Swatch } from "@/components/dashboard/swatch";
@@ -183,6 +184,10 @@ function Workspace({
     router.refresh();
   };
   const [again, setAgain] = useState(false);
+  // What "Review the new commits" asks the agent, and what was pushed since the review once it is loaded.
+  const [ask, setAsk] = useState("");
+  const [newer, setNewer] = useState<Awaited<ReturnType<typeof changesSince>> | null>(null);
+  const [loading, setLoading] = useState(false);
   const [session, setSession] = useSession(pull, running, (next) => {
     setRunning(next);
     if (next) return;
@@ -250,8 +255,10 @@ function Workspace({
       ) : null}
       {(!review || again) && !running && (
         <Start
+          key={ask}
           pulls={[pull]}
           again={Boolean(review)}
+          ask={ask}
           onStarted={() => {
             setAgain(false);
             setRunning(true);
@@ -271,10 +278,73 @@ function Workspace({
         </p>
       )}
       {review && review.head !== commit && (
-        <p className="text-sm text-amber">
-          The pull request has new commits since this review ({review.head} → {commit}). The story and its comments
-          describe the older code, and the lines shown under them may have moved. Review again to be sure.
-        </p>
+        <section aria-label="Since the review" className="flex flex-col gap-4">
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-amber">
+            The pull request has new commits since this review ({review.head} → {commit}). The story and its comments
+            describe the older code.
+            <Button
+              aria-expanded={newer !== null}
+              disabled={loading}
+              onClick={async () => {
+                if (newer) return setNewer(null);
+                setLoading(true);
+                setNewer(
+                  await changesSince(pull, review.head, sha).catch(() => ({ error: "The app did not answer." })),
+                );
+                setLoading(false);
+              }}
+            >
+              {newer ? "Hide what changed" : "Show what changed"}
+            </Button>
+            {!running && (
+              <Button
+                onClick={() => {
+                  setAsk(
+                    `New commits were pushed since your last review at ${review.head}. Review what changed between ${review.head} and ${commit} (git diff ${review.head}..${commit} in the checkout). Say which earlier comments were addressed, and keep the ones that still apply.`,
+                  );
+                  setAgain(true);
+                }}
+              >
+                Review the new commits
+              </Button>
+            )}
+          </p>
+          {newer && "error" in newer && (
+            <p role="alert" className="text-sm text-coral">
+              {newer.error}
+            </p>
+          )}
+          {newer && "commits" in newer && (
+            <div className="flex flex-col gap-4 rounded-3xl border border-border bg-surface p-6">
+              <h3 className="font-medium">
+                {newer.commits.length} new {newer.commits.length === 1 ? "commit" : "commits"}, {newer.files.length}{" "}
+                {newer.files.length === 1 ? "file" : "files"} changed since {review.head}
+              </h3>
+              <ul className="flex flex-col gap-1 text-sm">
+                {newer.commits.map((item) => (
+                  <li key={item.sha} className="flex flex-wrap gap-x-3">
+                    <code className="font-mono text-muted-foreground">{item.sha}</code>
+                    <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                    <span className="text-subtle-foreground">
+                      {item.author}, {item.at}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {newer.files.map((file) => (
+                <ChangedFile key={file.path} file={file}>
+                  {file.patch ? (
+                    <Diff patch={file.patch} />
+                  ) : (
+                    <p className="p-4 text-muted-foreground">
+                      No text changes to show: {file.status}, binary or too large.
+                    </p>
+                  )}
+                </ChangedFile>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       <div className="@container">

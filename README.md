@@ -83,3 +83,9 @@ The Overview page shows your open pull requests grouped by what holds them (conf
 changes, open threads, no reviewer, waiting, ready to merge, draft), and a feed of the last two weeks on every pull
 request you are part of: commits, comments, reviews, merges and review requests. The feed hides your own actions and
 bots unless you ask for them, and marks what is new since your last visit.
+
+## Changes since a review
+
+When a pull request gets new commits after its review, the pull request page offers **Show what changed** (the commits
+and the diff from the reviewed commit to the head) and **Review the new commits**, which starts the agent with an
+instruction to review only that range and say which earlier comments were addressed.
