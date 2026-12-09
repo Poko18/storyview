@@ -35,7 +35,7 @@ export default function Sessions() {
         </div>
         <RefreshButton />
       </div>
-      <section aria-label="Sessions" className="overflow-x-auto rounded-3xl border border-border bg-surface">
+      <section aria-label="Sessions" className="overflow-hidden rounded-3xl border border-border bg-surface">
         <Suspense fallback={<TableSkeleton />}>
           <Rows />
         </Suspense>
