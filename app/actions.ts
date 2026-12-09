@@ -4,7 +4,7 @@ import { updateTag } from "next/cache";
 import { outgoing } from "@/lib/review-check";
 import { markSent, saveDraft, savedSent, type Draft } from "@/lib/review";
 import type { Target } from "@/lib/agents";
-import { cleanup, start, status, stop } from "@/lib/agent";
+import { ask, cleanup, start, status, stop } from "@/lib/agent";
 import { TAG, amend, explain, pull, pullTag, submit, token } from "@/lib/github";
 
 // Actions can be called with any arguments, so the pull request is checked again here.
@@ -137,6 +137,19 @@ async function keepDraft(
   );
 }
 
+// A question to the agent of the last review. It runs on this machine only.
+async function askAgent(pr: Target, question: string) {
+  try {
+    const text = String(question ?? "")
+      .trim()
+      .slice(0, 4000);
+    if (!text) throw new Error("Write a question first.");
+    await ask(named(pr), text);
+  } catch (error) {
+    return failed(error);
+  }
+}
+
 async function deleteWorktree(pr: Target) {
   try {
     await cleanup(checked(pr).target);
@@ -145,4 +158,14 @@ async function deleteWorktree(pr: Target) {
   }
 }
 
-export { changePull, deleteWorktree, keepDraft, refresh, reviewStatus, startReview, stopReview, submitReview };
+export {
+  askAgent,
+  changePull,
+  deleteWorktree,
+  keepDraft,
+  refresh,
+  reviewStatus,
+  startReview,
+  stopReview,
+  submitReview,
+};

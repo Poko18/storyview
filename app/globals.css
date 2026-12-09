@@ -716,6 +716,13 @@
 [data-slot="terminal"] [data-kind="resume"]::before {
   content: "# ";
 }
+[data-slot="terminal"] [data-kind="ask"] {
+  margin-top: 0.5rem;
+  color: var(--color-lilac);
+}
+[data-slot="terminal"] [data-kind="ask"]::before {
+  content: "you ❯ ";
+}
 [data-slot="terminal"] [data-kind="tool"]::before {
   content: "❯ ";
   color: var(--color-lilac);

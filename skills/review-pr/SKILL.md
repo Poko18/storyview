@@ -73,6 +73,8 @@ leave. You never post to GitHub. The human edits your suggestions in the app and
 - `request_changes` when there is at least one `major`. `approve` when the remaining points can be fixed after
   merge or ignored. `comment` when you cannot judge, and say in `reason` what is missing.
 - `reason`: two sentences for the human. `body`: the summary to post with the review, written to the author.
+- `reply`: only when the reviewer asked for something beyond the review, such as running a test. Say what you
+  did and what you found, with the numbers. If you could not do it, say so and why.
 
 ## Output
 
@@ -85,6 +87,7 @@ type Review = {
   head: string; // short commit the review was made at
   verdict: "approve" | "request_changes" | "comment";
   reason: string;
+  reply?: string;
   summary: string;
   flow?: Flow;
   body: string;

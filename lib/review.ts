@@ -36,6 +36,9 @@ type Review = {
   head: string;
   verdict: Verdict;
   reason: string;
+  // What you asked the agent for this review, and its answer.
+  asked?: string;
+  reply?: string;
   summary: string;
   flow?: Flow;
   body: string;

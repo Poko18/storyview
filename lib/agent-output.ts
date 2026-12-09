@@ -1,7 +1,10 @@
 import type { Line } from "./diff.ts";
 import type { Flow, Review } from "./review.ts";
 
-type Step = { kind: "note" | "tool" | "out" | "say" | "resume" | "error" | "done"; text: string };
+type Step = {
+  kind: "note" | "run" | "ask" | "tool" | "out" | "say" | "resume" | "error" | "done";
+  text: string;
+};
 
 type Event = {
   type: string;
@@ -39,7 +42,7 @@ function told(event: Event, place: string | null): Step[] {
   return (event.message?.content ?? []).flatMap((block): Step[] => {
     // The answer itself is the review on the page, not something to read in the log.
     if (block.type === "text" && block.text?.trim().startsWith("{")) return [];
-    if (block.type === "text" && block.text?.trim()) return [{ kind: "say", text: block.text.trim().slice(0, 600) }];
+    if (block.type === "text" && block.text?.trim()) return [{ kind: "say", text: block.text.trim().slice(0, 6000) }];
     if (block.type !== "tool_use") return [];
     const input = block.input ?? {};
     const what = String(input.file_path ?? input.pattern ?? input.command ?? input.path ?? "");
@@ -102,6 +105,7 @@ function fitted(
   return {
     verdict: verdicts.includes(String(written.verdict)) ? written.verdict! : "comment",
     reason: String(written.reason ?? ""),
+    reply: written.reply ? String(written.reply) : undefined,
     summary: written.summary,
     body: String(written.body ?? ""),
     flow: drawn(written.flow),
