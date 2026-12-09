@@ -12,6 +12,8 @@ import { Sidebar } from "@/components/dashboard/sidebar";
 import { RefreshButton } from "@/components/dashboard/refresh-button";
 import { Bone, NumbersSkeleton, TableSkeleton } from "@/components/dashboard/skeletons";
 import { StatCards } from "@/components/dashboard/stat-cards";
+import { running } from "@/lib/agent";
+import { reviewed } from "@/lib/db";
 import { explain, calendar, numbers, openedOn, pullViews, token, viewer } from "@/lib/github";
 
 const views = ["Activity", "Findings", "Repositories", "Reviewers", "Rules"];
@@ -93,11 +95,27 @@ async function Pulls({ searchParams }: { searchParams: Params }) {
     ...(opened ? [openedOn(personal, owners, opened.date)] : []),
   ]).catch(failure);
 
-  return views instanceof Error ? (
-    <Failed error={views} />
-  ) : (
-    <ReviewsTable me={me} opened={opened} views={views.flat()} />
-  );
+  if (views instanceof Error) return <Failed error={views} />;
+  // The agent's part is local and changes without GitHub knowing, so it is read on every request.
+  const done = new Map(reviewed().map((row) => [row.pull, row]));
+  const withAgent = views.flat().map((view) => ({
+    ...view,
+    rows: view.rows.map((row) => {
+      const [owner, repository] = row.repository.split("/");
+      const last = done.get(`${row.repository.toLowerCase()}#${row.number}`);
+      return {
+        ...row,
+        agent: running({ owner, repository, number: row.number })
+          ? ("working" as const)
+          : !last
+            ? undefined
+            : last.sentAt && last.sentAt >= last.reviewedAt
+              ? ("sent" as const)
+              : ("reviewed" as const),
+      };
+    }),
+  }));
+  return <ReviewsTable me={me} opened={opened} views={withAgent} />;
 }
 
 export default function Home({ searchParams }: { searchParams: Params }) {

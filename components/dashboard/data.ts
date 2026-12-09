@@ -30,6 +30,14 @@ const checks: Record<Checks, Badge> = {
   none: { label: "No checks", swatch: "bg-ink-600" },
 };
 
+// Where a pull request stands with the local agent, on the way from a review request to your verdict.
+const agentStates: Record<string, Badge> = {
+  none: { label: "Not reviewed", swatch: "bg-ink-600" },
+  working: { label: "Agent at work", swatch: "bg-amber" },
+  reviewed: { label: "Agent reviewed", swatch: "bg-lilac" },
+  sent: { label: "Review sent", swatch: "bg-mint" },
+};
+
 type NavItem = { label: string; icon: LucideIcon; current?: boolean };
 
 const sections: { title: string; items: NavItem[] }[] = [
@@ -61,4 +69,4 @@ const outcomes = [
   { label: "Closed", swatch: "bg-ink-400", fill: "fill-ink-400" },
 ];
 
-export { checks, outcomes, sections, verdicts };
+export { agentStates, checks, outcomes, sections, verdicts };
