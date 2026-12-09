@@ -33,6 +33,11 @@ const verdicts: Record<Verdict, { label: string; swatch: string }> = {
 const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const folder = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"), 0));
 
+// The comment being written, per pull request. Kept outside the workspace, which mounts anew when a
+// new review arrives by any way (a refresh, a changed label), so the text does not go with it.
+const typed = new Map<string, Map<string, string>>();
+const spots = new Map<string, Spot | null>();
+
 function Workspace({
   pull,
   files,
@@ -69,8 +74,13 @@ function Workspace({
   const [filter, setFilter] = useState("");
   const [again, setAgain] = useState(false);
   const [read, setRead] = useState<string[]>([]);
-  const [draft, setDraft] = useState<Spot | null>(null);
-  const [typing] = useState(() => new Map<string, string>());
+  const which = `${pull.owner}/${pull.repository}/${pull.number}`;
+  const [typing] = useState(() => typed.get(which) ?? typed.set(which, new Map()).get(which)!);
+  const [draft, show] = useState(() => spots.get(which) ?? null);
+  const setDraft = (spot: Spot | null) => {
+    spots.set(which, spot);
+    show(spot);
+  };
   // Set again when a save lands on something other than what the page now shows.
   const [behind, setBehind] = useState(0);
   const latest = useRef("");

@@ -148,28 +148,30 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
     return null;
   }
   // A worktree you resumed a session in may hold your own changes. The agent must not judge them as part
-  // of the pull request, and they are not the app's to throw away.
-  // A folder git cannot read counts as changed too: it may be a worktree whose clone has moved.
+  // of the pull request, and they are not the app's to throw away. So the tree is compared with what git
+  // said right after the app's own checkout (in some repositories a fresh checkout is never clean), and
+  // only a tree that still matches is checked out again, by force.
   const state = () => exec("git", ["-C", place, "status", "--porcelain"], limits).then((out) => out.stdout.trim());
-  const changes = await state().catch(() =>
-    readdir(place).then(
-      () => "unreadable",
-      () => "",
-    ),
+  const exists = await readdir(place).then(
+    () => true,
+    () => false,
   );
-  // Compared with what git said right after the app's own checkout: in some repositories (line endings,
-  // names that differ only by case) a fresh checkout is never clean.
   const fresh = `${place}.status`;
-  if (changes !== (await readFile(fresh, "utf8").catch(() => "")))
+  // While the app's own checkout runs the file says so: a checkout cut short by Stop leaves a tree that
+  // matches nothing, and it is still the app's.
+  const busy = "checkout in progress";
+  const before = await readFile(fresh, "utf8").catch(() => "");
+  if (exists && before !== busy && (await state().catch(() => null)) !== before)
     throw new Error(`The worktree ${place} has changes of its own. Move them, or delete the worktree.`);
+  await mkdir(path.dirname(place), { recursive: true });
+  await writeFile(fresh, busy);
   // No git hooks: a clone can point its hooks at a folder inside the tree, which here is the author's.
   const quiet = ["-c", "core.hooksPath=/dev/null"];
-  await exec("git", [...quiet, "-C", place, "checkout", "--detach", pull.sha], limits).catch(async () => {
-    signal.throwIfAborted();
-    await mkdir(path.dirname(place), { recursive: true });
+  if (exists) await exec("git", [...quiet, "-C", place, "checkout", "--force", "--detach", pull.sha], limits);
+  else {
     await exec("git", ["-C", repository, "worktree", "prune"], limits);
     await exec("git", [...quiet, "-C", repository, "worktree", "add", "--detach", place, pull.sha], limits);
-  });
+  }
   await writeFile(fresh, await state());
   return place;
 }
