@@ -35,7 +35,7 @@ function Limits({ rows, now }: { rows: Limit[]; now: number }) {
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="flex items-center gap-2.5 font-medium">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="size-5">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="size-5 text-claude">
             <path d={mark} />
           </svg>
           Claude subscription limits
@@ -65,12 +65,12 @@ function Limits({ rows, now }: { rows: Limit[]; now: number }) {
           Not known yet. Claude Code reports it with every scan, or press Check now.
         </p>
       )}
-      <ul className="grid gap-6 @3xl:grid-cols-2">
+      <ul className="flex flex-wrap gap-6">
         {rows.map((row) => {
           const over = row.resets * 1000 < now;
           const used = Math.round(row.used * 100);
           return (
-            <li key={row.window}>
+            <li key={row.window} className="min-w-80 flex-1">
               <Progress
                 data-variant="meter"
                 value={over ? 0 : used}

@@ -28,6 +28,8 @@
   --color-sun: #f5e31d;
   --color-amber: #f5bc5e;
   --color-coral: #f0785a;
+  /* The orange of Claude's mark, for that mark only. */
+  --color-claude: #d97757;
 
   --color-background: var(--color-ink-900);
   --color-sidebar: var(--color-ink-950);
