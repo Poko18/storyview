@@ -17,7 +17,7 @@ import type { ChangedFile as File } from "@/lib/github";
 import type { Draft, Review, Risk, Sent, Verdict } from "@/lib/review";
 import { FlowChart } from "./flow";
 import { MarkdownEditor } from "./markdown-editor";
-import { Start } from "./start";
+import { Run, Start, Terminal, useSession } from "./start";
 import { Lines, Notes, Prose, severities, type Note, type Spot } from "./notes";
 
 const risks: Record<Risk, { label: string; swatch: string }> = {
@@ -178,6 +178,13 @@ function Workspace({
     await unsaved.current?.();
     router.refresh();
   };
+  const [again, setAgain] = useState(false);
+  const [session, setSession] = useSession(pull, running, () => {
+    setRunning(false);
+    // A saved review replaces this page, so not while a comment is being written.
+    if (typing.size) setWaiting(true);
+    else void load();
+  });
   // A comment needs its line in the diff shown: GitHub refuses a whole review for one that has none.
   const placed = (note: Note) =>
     parsed[note.path]?.some((line) =>
@@ -229,11 +236,24 @@ function Workspace({
           <BotIcon aria-hidden="true" className="size-4" />
           Reviewed by {review.agent} with {review.model}, {review.effort} effort, at commit
           <code className="font-mono">{review.head}</code>
-          <Button data-variant="quiet" onClick={() => setMode("Session")}>
-            Review again
-          </Button>
+          {!running && (
+            <Button data-variant="quiet" aria-expanded={again} onClick={() => setAgain(!again)}>
+              Review again
+            </Button>
+          )}
         </p>
       ) : null}
+      {(!review || again) && !running && (
+        <Start
+          pull={pull}
+          again={Boolean(review)}
+          onStarted={() => {
+            setAgain(false);
+            setRunning(true);
+            setMode("Session");
+          }}
+        />
+      )}
       {trouble && !running && mode !== "Session" && (
         <p role="alert" className="text-sm text-coral">
           The last agent run did not finish: {trouble}
@@ -263,7 +283,9 @@ function Workspace({
                 </SegmentedControlItem>
               ))}
             </SegmentedControl>
-            {mode === "Session" ? null : mode === "Story" && review ? (
+            {mode === "Session" ? (
+              <Run pull={pull} running={running} state={session} onChange={setSession} />
+            ) : mode === "Story" && review ? (
               <ol className="flex flex-col gap-1">
                 {review.chapters.map((chapter, index) => (
                   <li key={chapter.id}>
@@ -315,21 +337,9 @@ function Workspace({
           </nav>
 
           <div className="flex min-w-0 flex-1 flex-col gap-6">
-            {/* Mounted in every view: it follows the run and notices its end. */}
-            <div hidden={mode !== "Session"}>
-              <Start
-                pull={pull}
-                again={Boolean(review)}
-                running={running}
-                onRunning={async (next) => {
-                  setRunning(next);
-                  if (next) return;
-                  // A saved review replaces this page, so not while a comment is being written.
-                  if (typing.size) setWaiting(true);
-                  else void load();
-                }}
-              />
-            </div>
+            {mode === "Session" && (
+              <Terminal pull={pull} running={running} state={session} onAsked={() => setRunning(true)} />
+            )}
             {mode === "Session" ? null : mode === "Story" && review ? (
               <>
                 <section

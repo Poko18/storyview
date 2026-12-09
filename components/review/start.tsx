@@ -44,7 +44,34 @@ function Pick({
 
 type Status = Awaited<ReturnType<typeof reviewStatus>>;
 
-function Session({
+// The last agent run of a pull request, followed while it works. `onEnd` is called when it stops.
+function useSession(pull: Target, running: boolean, onEnd: () => void) {
+  const [state, setState] = useState<Status | null>(null);
+  // The handler of the latest render: it looks at what is on the page when the run ends, not when it began.
+  const ended = useEffectEvent(onEnd);
+  useEffect(() => {
+    let live = true;
+    const read = async () => {
+      // No answer, for example while the server restarts: the next round asks again.
+      const next = await reviewStatus(pull).catch(() => null);
+      if (!live || !next) return;
+      setState(next);
+      if (running && !next.running) ended();
+    };
+    void read();
+    const timer = running ? setInterval(read, 2000) : undefined;
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+    // The pull request of a page never changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running]);
+  return [state, setState] as const;
+}
+
+// Where the run stands, beside the terminal: its steps, and how to stop it or clear it away.
+function Run({
   pull,
   running,
   state,
@@ -56,16 +83,13 @@ function Session({
   onChange: (next: Status) => void;
 }) {
   const [error, setError] = useState("");
-  const list = useRef<HTMLOListElement>(null);
-  const count = state?.steps.length ?? 0;
-  useEffect(() => {
-    // The list scrolls, not the page: you may be reading the diff while the agent works.
-    if (running && list.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [count, running]);
-
-  const failed = error || state?.steps.findLast((step) => step.kind === "error")?.text;
+  const steps = state?.steps.filter((step) => ["note", "ask", "done", "error"].includes(step.kind)) ?? [];
   return (
-    <div className="flex flex-col gap-3">
+    <section aria-label="Agent run" aria-busy={running} className="flex flex-col gap-3 px-3 text-sm">
+      <p className="flex items-center gap-2 font-medium">
+        <SparklesIcon aria-hidden="true" className="size-4 text-lilac" />
+        {running ? "Agent at work" : steps.length ? "Agent has finished" : "No session yet"}
+      </p>
       {running && (
         <Progress aria-label="Review in progress">
           <ProgressTrack>
@@ -73,16 +97,17 @@ function Session({
           </ProgressTrack>
         </Progress>
       )}
-      <ol ref={list} aria-label="Session log" data-slot="terminal">
-        {state?.steps.length === 0 && <li data-kind="note">No session yet.</li>}
-        {state?.steps.map((step, index) => (
-          <li key={index} data-kind={step.kind}>
-            {step.text}
+      <ol className="flex flex-col gap-2 text-muted-foreground">
+        {steps.map((step, index) => (
+          <li key={index} className={step.kind === "error" ? "text-coral" : step.kind === "ask" ? "text-lilac" : ""}>
+            {step.kind === "ask" ? `You asked: ${step.text}` : step.text}
           </li>
         ))}
-        {running && <li data-kind="cursor" aria-hidden="true" />}
       </ol>
-      <div className="flex flex-wrap items-center gap-3">
+      {running && (
+        <p className="text-subtle-foreground">It works in the background. You can leave this page and come back.</p>
+      )}
+      <div className="flex flex-wrap gap-3">
         {running && <Button onClick={() => stopReview(pull).catch(() => setError(lost().error))}>Stop</Button>}
         {!running && state?.worktree && (
           <Button
@@ -95,153 +120,55 @@ function Session({
             Delete worktree
           </Button>
         )}
-        {!running && state?.worktree && (
-          <span className="text-sm text-muted-foreground">
-            The session and its worktree stay until you delete the worktree, so you can ask more below or resume it in
-            your own terminal with the line above.
-          </span>
-        )}
       </div>
-      {failed && !running && (
-        <p role="alert" className="text-sm text-coral">
-          {failed}
+      {!running && state?.worktree && (
+        <p className="text-subtle-foreground">
+          The session and its worktree stay until you delete the worktree, so you can ask more or resume it in your own
+          terminal with the line in the log.
         </p>
       )}
-    </div>
+      {error && (
+        <p role="alert" className="text-coral">
+          {error}
+        </p>
+      )}
+    </section>
   );
 }
 
-function Start({
+// The session itself: what the agent said and ran, and a line to ask it more.
+function Terminal({
   pull,
-  again,
   running,
-  onRunning,
+  state,
+  onAsked,
 }: {
   pull: Target;
-  again: boolean;
   running: boolean;
-  onRunning: (next: boolean) => void;
+  state: Status | null;
+  onAsked: () => void;
 }) {
-  const [agent, setAgent] = useState("Claude Code");
-  const [model, setModel] = useState(Object.keys(agents[agent])[0]);
-  const [effort, setEffort] = useState("High");
   const [error, setError] = useState("");
-  const [log, setLog] = useState(true);
   const [question, setQuestion] = useState("");
-  const [starting, setStarting] = useState(false);
-  const [extra, setExtra] = useState("");
-  // Read only again on every pull request: what the agent may do is decided per review.
-  const [permissions, setPermissions] = useState("Read only");
-  const [state, setState] = useState<Status | null>(null);
-
-  // The handler of the latest render: it looks at what is on the page when the run ends, not when it began.
-  const ended = useEffectEvent(() => onRunning(false));
-  // Follows the run whether or not the log is open, so a hidden log still notices the end.
+  const list = useRef<HTMLOListElement>(null);
+  const count = state?.steps.length ?? 0;
   useEffect(() => {
-    if (!running && !log) return;
-    let live = true;
-    const read = async () => {
-      // No answer, for example while the server restarts: the next round asks again.
-      const next = await reviewStatus(pull).catch(() => null);
-      if (!live || !next) return;
-      setState(next);
-      if (running && !next.running) {
-        // A run that failed must say so, also when the log was hidden.
-        if (next.steps.at(-1)?.kind === "error") setLog(true);
-        ended();
-      }
-    };
-    void read();
-    const timer = running ? setInterval(read, 2000) : undefined;
-    return () => {
-      live = false;
-      clearInterval(timer);
-    };
-    // The pull request of a page never changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [running, log]);
+    // The list scrolls, not the page: you may be reading the diff while the agent works.
+    if (running && list.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [count, running]);
 
   return (
-    <section
-      aria-label="Start a review"
-      aria-busy={running}
-      className="flex flex-col gap-4 rounded-3xl border border-border bg-surface p-6"
-    >
-      <div className="flex flex-wrap items-center gap-3">
-        <SparklesIcon aria-hidden="true" className="size-5 text-lilac" />
-        <p className="mr-auto flex flex-col">
-          <span className="font-medium">
-            {running ? "Agent at work" : again ? "Review again" : "Review with an agent"}
-          </span>
-          <span className="text-sm text-muted-foreground">
-            {running
-              ? "The agent works in the background. You can leave this page and come back."
-              : "It reads the code in a worktree of your local clone, writes the story and suggests comments. Nothing is sent to GitHub."}
-          </span>
-        </p>
-        {!running && (
-          <>
-            <Pick
-              label="Agent"
-              value={agent}
-              options={Object.keys(agents)}
-              onChange={(next) => {
-                setAgent(next);
-                setModel(Object.keys(agents[next])[0]);
-              }}
-            />
-            <Pick label="Model" value={model} options={Object.keys(agents[agent])} onChange={setModel} />
-            <Pick label="Permissions" value={permissions} options={["Read only", "Auto"]} onChange={setPermissions} />
-            <SegmentedControl aria-label="Effort" value={effort} onValueChange={(next) => setEffort(next ?? effort)}>
-              <SegmentedControlIndicator />
-              {efforts.map((item) => (
-                <SegmentedControlItem key={item} value={item}>
-                  {item}
-                </SegmentedControlItem>
-              ))}
-            </SegmentedControl>
-            <Button
-              data-variant="primary"
-              disabled={starting}
-              onClick={async () => {
-                setStarting(true);
-                const problem =
-                  (await startReview(pull, { agent, model, effort, extra, auto: permissions === "Auto" }).catch(lost))
-                    ?.error ?? "";
-                setStarting(false);
-                setError(problem);
-                // A run that did not start has not ended either.
-                if (problem) return;
-                setLog(true);
-                onRunning(true);
-              }}
-            >
-              Start review
-            </Button>
-          </>
-        )}
-        <Button data-variant="quiet" aria-expanded={log} onClick={() => setLog(!log)}>
-          {log ? "Hide session" : "Show session"}
-        </Button>
-      </div>
-      {!running && permissions === "Auto" && (
-        <p className="text-sm text-amber">
-          In auto mode the agent can run programs, use ssh and reach the network, and Claude Code decides on each
-          command. A line hidden in the pull request can ask for the same, so use it for code from people you trust.
-        </p>
-      )}
-      {!running && (
-        <Textarea
-          rows={2}
-          maxLength={4000}
-          aria-label="Extra instructions for the agent"
-          placeholder="Extra instructions for this review, if any. For example: focus on the migration, skip the tests."
-          value={extra}
-          onChange={(event) => setExtra(event.target.value)}
-        />
-      )}
-      {log && <Session pull={pull} running={running} state={state} onChange={setState} />}
-      {log && !running && state?.open && (
+    <div className="flex flex-col gap-3">
+      <ol ref={list} aria-label="Session log" data-slot="terminal">
+        {state?.steps.length === 0 && <li data-kind="note">No session yet. Start a review above.</li>}
+        {state?.steps.map((step, index) => (
+          <li key={index} data-kind={step.kind}>
+            {step.text}
+          </li>
+        ))}
+        {running && <li data-kind="cursor" aria-hidden="true" />}
+      </ol>
+      {!running && state?.open && (
         <form
           className="flex flex-col items-start gap-3"
           onSubmit={async (event) => {
@@ -250,7 +177,7 @@ function Start({
             setError(problem);
             if (problem) return;
             setQuestion("");
-            onRunning(true);
+            onAsked();
           }}
         >
           <Textarea
@@ -271,8 +198,91 @@ function Start({
           {error}
         </p>
       )}
+    </div>
+  );
+}
+
+// What to run a review with. The run itself shows in the Session view.
+function Start({ pull, again, onStarted }: { pull: Target; again: boolean; onStarted: () => void }) {
+  const [agent, setAgent] = useState("Claude Code");
+  const [model, setModel] = useState(Object.keys(agents[agent])[0]);
+  const [effort, setEffort] = useState("High");
+  const [error, setError] = useState("");
+  const [starting, setStarting] = useState(false);
+  const [extra, setExtra] = useState("");
+  // Read only again on every pull request: what the agent may do is decided per review.
+  const [permissions, setPermissions] = useState("Read only");
+
+  return (
+    <section
+      aria-label="Start a review"
+      className="flex flex-col gap-4 rounded-3xl border border-border bg-surface p-6"
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <SparklesIcon aria-hidden="true" className="size-5 text-lilac" />
+        <p className="mr-auto flex flex-col">
+          <span className="font-medium">{again ? "Review again" : "Review with an agent"}</span>
+          <span className="text-sm text-muted-foreground">
+            It reads the code in a worktree of your local clone, writes the story and suggests comments. Nothing is sent
+            to GitHub.
+          </span>
+        </p>
+        <Pick
+          label="Agent"
+          value={agent}
+          options={Object.keys(agents)}
+          onChange={(next) => {
+            setAgent(next);
+            setModel(Object.keys(agents[next])[0]);
+          }}
+        />
+        <Pick label="Model" value={model} options={Object.keys(agents[agent])} onChange={setModel} />
+        <Pick label="Permissions" value={permissions} options={["Read only", "Auto"]} onChange={setPermissions} />
+        <SegmentedControl aria-label="Effort" value={effort} onValueChange={(next) => setEffort(next ?? effort)}>
+          <SegmentedControlIndicator />
+          {efforts.map((item) => (
+            <SegmentedControlItem key={item} value={item}>
+              {item}
+            </SegmentedControlItem>
+          ))}
+        </SegmentedControl>
+        <Button
+          data-variant="primary"
+          disabled={starting}
+          onClick={async () => {
+            setStarting(true);
+            const problem =
+              (await startReview(pull, { agent, model, effort, extra, auto: permissions === "Auto" }).catch(lost))
+                ?.error ?? "";
+            setStarting(false);
+            setError(problem);
+            if (!problem) onStarted();
+          }}
+        >
+          Start review
+        </Button>
+      </div>
+      {permissions === "Auto" && (
+        <p className="text-sm text-amber">
+          In auto mode the agent can run programs, use ssh and reach the network, and Claude Code decides on each
+          command. A line hidden in the pull request can ask for the same, so use it for code from people you trust.
+        </p>
+      )}
+      <Textarea
+        rows={2}
+        maxLength={4000}
+        aria-label="Extra instructions for the agent"
+        placeholder="Extra instructions for this review, if any. For example: focus on the migration, skip the tests."
+        value={extra}
+        onChange={(event) => setExtra(event.target.value)}
+      />
+      {error && (
+        <p role="alert" className="text-sm text-coral">
+          {error}
+        </p>
+      )}
     </section>
   );
 }
 
-export { Start, lost };
+export { Run, Start, Terminal, lost, useSession };
