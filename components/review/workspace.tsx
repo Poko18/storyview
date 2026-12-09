@@ -576,7 +576,13 @@ function Workspace({
             )}
             {sent ? (
               <p className="text-sm text-positive">
-                Sent to GitHub {new Date(sent.at).toLocaleString()}.{" "}
+                Sent to GitHub{" "}
+                {new Date(sent.at).toLocaleString("en-US", {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                  timeZone: "UTC",
+                })}{" "}
+                UTC.{" "}
                 <a href={sent.url} target="_blank" rel="noreferrer" className="underline">
                   Open it
                 </a>

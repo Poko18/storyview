@@ -131,12 +131,9 @@ async function clone(pull: Target) {
 // A worktree of the local clone at the head of the pull request. Your own branches and folders stay as they are.
 async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal: AbortSignal) {
   // Every git call ends on Stop, and by itself when it hangs: a run that never ends locks the pull request.
-  // And none may ask for a password on the server's terminal, where nobody answers.
-  const limits = {
-    signal,
-    timeout: 300_000,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: "ssh -oBatchMode=yes" },
-  };
+  // And none may ask for a password on the server's terminal, where nobody answers. Your ssh command
+  // stays as it is, so a key that asks for its passphrase there still waits for the timeout.
+  const limits = { signal, timeout: 300_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } };
   await note({ kind: "note", text: `Looking for a local clone of ${pull.owner}/${pull.repository}` });
   const { repository, remote } = (await clone(pull)) ?? {};
   if (!repository || !remote) {

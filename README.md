@@ -44,7 +44,8 @@ sent to GitHub. It needs:
   agent works in a worktree of that clone, under `~/.storyview/worktrees`, so your branches stay as they
   are. Without a clone it reviews from the diff alone.
 
-The agent may read and search the code and read its git history. It starts with a small environment
+The agent may read and search the code and read its git history. That history is the one of your local
+clone, with its other branches and stashes, so read a suggested comment before you send it. It starts with a small environment
 (`PATH`, `HOME`, the `ANTHROPIC_*` and `CLAUDE_*` variables and a few more), so other secrets of the app's
 environment stay out of its reach. If your Claude sign-in needs more, put it in `env` of your Claude
 settings: that whole block is passed on to the agent. It cannot edit files, reach the network or run programs, and it loads no Claude settings, MCP servers or hooks: a pull request holds code from someone
