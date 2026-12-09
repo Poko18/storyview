@@ -6,7 +6,7 @@ const { findings, known, moveFinding, noteScan, openScan, removeScan, saveFindin
   await import("../lib/findings.ts");
 
 test("what the agent reports is saved with kinds the board knows, and goes with its scan", () => {
-  const id = openScan("acme/api", "", "bug");
+  const id = openScan("acme/api", "", "bug", "Sonnet 5.5", "Medium");
   const steps = [{ note: "reads one too many", file: "a.ts", line: 3, code: "i <= n" }, "junk"];
   const fixes = [{ file: "a.ts", line: 3, before: "i <= n", after: "i < n" }];
   const row = {

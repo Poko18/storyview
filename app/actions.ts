@@ -7,9 +7,19 @@ import { markSent, saveDraft, savedSent, type Draft } from "@/lib/review";
 import type { Target } from "@/lib/agents";
 import { active, cleanup, resize, resume, start, status, stop, type } from "@/lib/agent";
 import { dismiss, requested, waiting } from "@/lib/requests";
-import { moveFinding, removeScan } from "@/lib/findings";
+import { findings, moveFinding } from "@/lib/findings";
 import { removeRule, saveRule, type Rule } from "@/lib/rules";
-import { checkLimits, listScans, startScan, stopScan } from "@/lib/scan";
+import {
+  checkLimits,
+  continueScan,
+  endScanSession,
+  fixedFile,
+  forgetScan,
+  listScans,
+  scanSession,
+  startScan,
+  stopScan,
+} from "@/lib/scan";
 import { TAG, amend, explain, fileLines, pull, pullTag, setState, since, submit, token } from "@/lib/github";
 
 // Actions can be called with any arguments, so the pull request is checked again here.
@@ -197,11 +207,18 @@ async function live() {
   return {
     now: Date.now(),
     reviews: local ? requested() : [],
-    sessions: local ? active() : [],
+    // A scan's session is listed with its scan.
+    sessions: local ? active().filter((session) => !session.pull.startsWith("-/")) : [],
     scans: local
       ? listScans()
-          .filter((scan) => scan.state === "running")
-          .map(({ id, repository, note }) => ({ id, repository, note }))
+          .map((scan) => ({ ...scan, open: scanSession(scan.id).live }))
+          .filter((scan) => scan.state === "running" || scan.open)
+          .map(({ id, repository, note, state }) => ({
+            id,
+            repository,
+            note: state === "running" ? note : "The session waits for you",
+            busy: state === "running",
+          }))
       : [],
   };
 }
@@ -306,7 +323,33 @@ async function endScan(id: number) {
 }
 
 async function dropScan(id: number) {
-  if (!process.env.AUTH_GITHUB_ID) removeScan(id);
+  if (!process.env.AUTH_GITHUB_ID) await forgetScan(id);
+}
+
+// The agent session of a scan: its state, going on with it in a terminal, and ending it.
+async function scanStatus(id: number) {
+  if (process.env.AUTH_GITHUB_ID) return { scanning: false, live: false, resumable: false };
+  return scanSession(Number(id));
+}
+
+async function goOnScan(id: number) {
+  try {
+    if (process.env.AUTH_GITHUB_ID) throw new Error("This needs an app you run yourself.");
+    await continueScan(Number(id));
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+async function closeScan(id: number) {
+  if (!process.env.AUTH_GITHUB_ID) endScanSession(Number(id));
+}
+
+// A file a finding points at, as it would be with the suggested fix, to show the lines around it.
+async function findingFile(id: number, file: string) {
+  const finding = process.env.AUTH_GITHUB_ID ? undefined : findings().find((item) => item.id === Number(id));
+  const lines = finding && fixedFile(finding, String(file));
+  return lines ? { lines } : { error: "The worktree of this scan no longer holds the file." };
 }
 
 async function placeFinding(id: number, status: string) {
@@ -342,6 +385,10 @@ async function deleteWorktree(pr: Target) {
 
 export {
   askLimits,
+  closeScan,
+  findingFile,
+  goOnScan,
+  scanStatus,
   fileAt,
   live,
   fresh,

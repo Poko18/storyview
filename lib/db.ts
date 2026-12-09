@@ -98,6 +98,11 @@ function db() {
   try {
     opened.exec("ALTER TABLE findings ADD COLUMN more TEXT NOT NULL DEFAULT '{}'");
   } catch {}
+  // The agent session of a scan, the commit it read and how it was started, to go on with it later.
+  for (const column of ["session", "sha", "model", "effort"])
+    try {
+      opened.exec(`ALTER TABLE scans ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
+    } catch {}
   return (store.storyviewDb = opened);
 }
 
