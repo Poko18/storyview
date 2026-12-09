@@ -128,6 +128,8 @@ function Start({
   const [log, setLog] = useState(running);
   const [starting, setStarting] = useState(false);
   const [extra, setExtra] = useState("");
+  // Read only again on every pull request: what the agent may do is decided per review.
+  const [permissions, setPermissions] = useState("Read only");
   const [state, setState] = useState<Status | null>(null);
 
   // The handler of the latest render: it looks at what is on the page when the run ends, not when it began.
@@ -185,6 +187,7 @@ function Start({
               }}
             />
             <Pick label="Model" value={model} options={Object.keys(agents[agent])} onChange={setModel} />
+            <Pick label="Permissions" value={permissions} options={["Read only", "Auto"]} onChange={setPermissions} />
             <SegmentedControl aria-label="Effort" value={effort} onValueChange={(next) => setEffort(next ?? effort)}>
               <SegmentedControlIndicator />
               {efforts.map((item) => (
@@ -198,7 +201,9 @@ function Start({
               disabled={starting}
               onClick={async () => {
                 setStarting(true);
-                const problem = (await startReview(pull, { agent, model, effort, extra }).catch(lost))?.error ?? "";
+                const problem =
+                  (await startReview(pull, { agent, model, effort, extra, auto: permissions === "Auto" }).catch(lost))
+                    ?.error ?? "";
                 setStarting(false);
                 setError(problem);
                 // A run that did not start has not ended either.
@@ -215,6 +220,12 @@ function Start({
           {log ? "Hide session" : "Show session"}
         </Button>
       </div>
+      {!running && permissions === "Auto" && (
+        <p className="text-sm text-amber">
+          In auto mode the agent can run programs, use ssh and reach the network, and Claude Code decides on each
+          command. A line hidden in the pull request can ask for the same, so use it for code from people you trust.
+        </p>
+      )}
       {!running && (
         <Textarea
           rows={2}
