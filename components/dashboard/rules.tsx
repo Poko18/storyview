@@ -137,11 +137,13 @@ function Rules({ rules, repositories, people }: { rules: Rule[]; repositories: O
       </section>
       <section aria-label="Rules" className="shrink-0 overflow-hidden rounded-3xl border border-border bg-surface">
         <div className="flex items-center justify-between gap-4 px-8 py-6">
-          <p className="text-muted-foreground">
-            {own.length
-              ? `Your own: ${own.filter((rule) => rule.on).length} of ${own.length} on`
-              : "None of your own yet. A rule tells the agent what to always do, or starts reviews for you."}
-          </p>
+          <div className="flex flex-col gap-1">
+            <h2 className="font-medium">Custom</h2>
+            <p className="text-muted-foreground">
+              Rules you wrote. Each tells the agent what to always do, or starts reviews for you.
+              {own.length > 0 && ` ${own.filter((rule) => rule.on).length} of ${own.length} on.`}
+            </p>
+          </div>
           <Button
             data-variant="primary"
             onClick={() => {
