@@ -423,6 +423,14 @@
     }
   }
 
+  /* The dialog is the frame of the start panel inside it. */
+  [data-slot="dialog-content"][data-variant="review"] {
+    width: min(72rem, calc(100% - 2rem));
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
   [data-slot="dialog-content"]:has([data-slot="command"]) {
     width: min(36rem, calc(100% - 2rem));
     margin-block-start: 15vh;

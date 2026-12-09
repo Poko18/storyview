@@ -202,16 +202,16 @@ function Terminal({
   );
 }
 
-// What to run a review with. The run itself shows in the Session view.
-function Start({ pull, again, onStarted }: { pull: Target; again: boolean; onStarted: () => void }) {
+// What to run a review with, for one pull request or several at once. Each run shows in the Session
+// view of its pull request.
+function Start({ pulls, again, onStarted }: { pulls: Target[]; again?: boolean; onStarted: () => void }) {
   const [agent, setAgent] = useState("Claude Code");
-  const [model, setModel] = useState(Object.keys(agents[agent])[0]);
+  const [model, setModel] = useState("Opus 5.5");
   const [effort, setEffort] = useState("High");
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
   const [extra, setExtra] = useState("");
-  // Read only again on every pull request: what the agent may do is decided per review.
-  const [permissions, setPermissions] = useState("Read only");
+  const [permissions, setPermissions] = useState("Auto");
 
   return (
     <section
@@ -221,7 +221,13 @@ function Start({ pull, again, onStarted }: { pull: Target; again: boolean; onSta
       <div className="flex flex-wrap items-center gap-3">
         <SparklesIcon aria-hidden="true" className="size-5 text-lilac" />
         <p className="mr-auto flex flex-col">
-          <span className="font-medium">{again ? "Review again" : "Review with an agent"}</span>
+          <span className="font-medium">
+            {pulls.length > 1
+              ? `Review ${pulls.length} pull requests with an agent`
+              : again
+                ? "Review again"
+                : "Review with an agent"}
+          </span>
           <span className="text-sm text-muted-foreground">
             It reads the code in a worktree of your local clone, writes the story and suggests comments. Nothing is sent
             to GitHub.
@@ -251,12 +257,17 @@ function Start({ pull, again, onStarted }: { pull: Target; again: boolean; onSta
           disabled={starting}
           onClick={async () => {
             setStarting(true);
-            const problem =
-              (await startReview(pull, { agent, model, effort, extra, auto: permissions === "Auto" }).catch(lost))
-                ?.error ?? "";
+            const choice = { agent, model, effort, extra, auto: permissions === "Auto" };
+            const problems = await Promise.all(
+              pulls.map(async (pull) => {
+                const problem = (await startReview(pull, choice).catch(lost))?.error;
+                return problem && `${pull.repository} #${pull.number}: ${problem}`;
+              }),
+            );
             setStarting(false);
-            setError(problem);
-            if (!problem) onStarted();
+            setError(problems.filter(Boolean).join("\n"));
+            // The ones that started are running, whatever happened to the others.
+            if (problems.some((problem) => !problem)) onStarted();
           }}
         >
           Start review
@@ -277,7 +288,7 @@ function Start({ pull, again, onStarted }: { pull: Target; again: boolean; onSta
         onChange={(event) => setExtra(event.target.value)}
       />
       {error && (
-        <p role="alert" className="text-sm text-coral">
+        <p role="alert" className="text-sm whitespace-pre-wrap text-coral">
           {error}
         </p>
       )}
