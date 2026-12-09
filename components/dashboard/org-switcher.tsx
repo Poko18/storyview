@@ -3,7 +3,7 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@ui-sdk/react/avatar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { ChevronsUpDownIcon } from "lucide-react";
-import { useParams } from "next/navigation";
+import { useParams, usePathname } from "next/navigation";
 import type { Owner } from "@/lib/github";
 import { useParam } from "./use-param";
 
@@ -20,7 +20,8 @@ function OwnerAvatar({ owner }: { owner: Owner }) {
 
 function OrgSwitcher({ owners }: { owners: Owner[] }) {
   const options = [ALL, ...owners];
-  const [login, setLogin] = useParam("org", ALL.login, "/");
+  // Activity reads the organization too. From any other page a pick leads to the reviews.
+  const [login, setLogin] = useParam("org", ALL.login, usePathname() === "/activity" ? "/activity" : "/");
   // On a pull request page the organization is the one the pull request belongs to.
   const { owner } = useParams<{ owner?: string }>();
   const shown = (login === ALL.login && owner ? owner : login).toLowerCase();

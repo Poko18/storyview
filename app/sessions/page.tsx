@@ -1,9 +1,9 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { Requests } from "@/components/dashboard/requests";
 import { RefreshButton } from "@/components/dashboard/refresh-button";
 import { SessionRows } from "@/components/dashboard/session-rows";
 import { Shell } from "@/components/dashboard/shell";
+import { TopBar } from "@/components/dashboard/top-bar";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { TableSkeleton } from "@/components/dashboard/skeletons";
 import { sessions } from "@/lib/agent";
@@ -27,6 +27,7 @@ async function Rows() {
 export default function Sessions() {
   return (
     <Shell sidebar={<Sidebar />}>
+      <TopBar page="Sessions" />
       <div className="flex items-end justify-between">
         <div className="flex flex-col gap-2">
           <h1 className="text-4xl font-medium tracking-tight">Sessions</h1>
@@ -34,10 +35,7 @@ export default function Sessions() {
             Every agent session and worktree on this machine. A worktree stays until you delete it.
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <Requests />
-          <RefreshButton />
-        </div>
+        <RefreshButton />
       </div>
       <section aria-label="Sessions" className="overflow-hidden rounded-3xl border border-border bg-surface">
         <Suspense fallback={<TableSkeleton />}>

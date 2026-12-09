@@ -13,6 +13,7 @@ import type { PullRequest, View } from "@/lib/github";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { Start } from "@/components/review/start";
 import { agentStates, checks, verdicts } from "./data";
+import { PullState } from "./pull-state";
 import { Swatch } from "./swatch";
 import { Toolbar } from "./toolbar";
 import { Listing } from "./use-param";
@@ -90,7 +91,7 @@ function SortHeader({ id, sort, onSort }: { id: string } & Pick<Table, "sort" | 
   );
 }
 
-function ReviewRows({ rows, sort, onSort, picked, onToggle }: { rows: PullRequest[] } & Table) {
+function ReviewRows({ rows, me, sort, onSort, picked, onToggle }: { rows: PullRequest[]; me: string } & Table) {
   const [tooltip] = useState(() => createTooltipController<string>());
   const router = useRouter();
   const [checked, setChecked] = useState<string[]>([]);
@@ -98,6 +99,12 @@ function ReviewRows({ rows, sort, onSort, picked, onToggle }: { rows: PullReques
   const [asked, setAsked] = useState<PullRequest[]>([]);
   const reviewable = (row: PullRequest) => state(row) === "open" && row.agent !== "working";
   const marked = rows.filter((row) => checked.includes(row.id) && reviewable(row));
+  const own = rows
+    .filter((row) => checked.includes(row.id) && state(row) === "open" && row.author.login === me)
+    .map((row) => {
+      const [owner, repository] = row.repository.split("/");
+      return { owner, repository, number: row.number, draft: row.verdict === "draft" };
+    });
   const filter = (field: string, value: string, label = value) => ({
     "data-variant": "cell",
     "aria-pressed": picked[field]?.includes(value) ?? false,
@@ -120,6 +127,7 @@ function ReviewRows({ rows, sort, onSort, picked, onToggle }: { rows: PullReques
           <Button data-variant="primary" disabled={marked.length === 0} onClick={() => setAsked(marked)}>
             Review {marked.length} with an agent
           </Button>
+          {own.length > 0 && <PullState pulls={own} />}
           {marked.length < checked.length && (
             <span className="text-sm text-subtle-foreground">
               {checked.length - marked.length} left out: closed, merged, or the agent is already at work.
@@ -285,8 +293,9 @@ function ReviewsTable({ views, me, opened }: { views: View[]; me: string; opened
   const recent = views.find((view) => view.id === "recent");
   const day = views.find((view) => view.id === "day");
   const presets: { id: string; label: string; picked: Record<string, string[]> }[] = [
-    { id: "review", label: "Needs my review", picked: { reviewer: [me], state: ["open"] } },
+    { id: "review", label: "Needs review", picked: { reviewer: [me], state: ["open"] } },
     { id: "agent", label: "Agent reviewed", picked: { agent: ["reviewed"], state: ["open"] } },
+    { id: "approved", label: "Approved", picked: { verdict: ["approved"], state: ["open"] } },
     { id: "mine", label: "Mine", picked: { author: [me], state: ["open"] } },
     { id: "all", label: "All", picked: {} },
   ];
@@ -399,7 +408,7 @@ function ReviewsTable({ views, me, opened }: { views: View[]; me: string; opened
       />
 
       <div className="overflow-x-auto transition-opacity group-aria-busy/pulls:opacity-50">
-        <ReviewRows rows={matching(picked)} sort={sort} onSort={onSort} picked={picked} onToggle={onToggle} />
+        <ReviewRows rows={matching(picked)} me={me} sort={sort} onSort={onSort} picked={picked} onToggle={onToggle} />
         {day && day.total > day.rows.length && (
           <p className="border-t border-border px-8 py-4 text-sm text-subtle-foreground">
             {day.total.toLocaleString("en-US")} pull requests were opened that day. The first {day.rows.length} are

@@ -34,6 +34,15 @@ npm run build
 
 The brand palette and the ui-sdk theme live in `app/globals.css`. `AGENTS.md` has the rules for working in this codebase.
 
+## Speed
+
+What GitHub answers is kept in the database, so a page shows at once from the last answer, also after a restart.
+When that answer is older than a minute (a few minutes for the feed and the counts) the app fetches a new one behind the page: the header says "Getting
+fresh data" while it does, redraws the page when it is in, and then says how old the data is. The app also fetches
+again, once a minute, whatever a page asked for in the last half hour. A single pull request is not kept this way:
+its page always reads the head commit from GitHub. When GitHub refuses, for example at its rate limit, the
+pages keep showing what is saved, the header says why, and the app asks nothing for ten minutes.
+
 ## Agent reviews
 
 On a pull request page, **Start review** runs a coding agent on your machine and saves what it writes. Nothing is
@@ -63,3 +72,58 @@ While the app runs, it asks GitHub once a minute which open pull requests wait f
 arrives gives a system notification (macOS and Linux) and, once you turn it on under the bell, a browser
 notification. The bell in the header of each page lists the new requests with three actions: review with an agent,
 approve as it is, or dismiss. Requests that were already there when the app first looked are not announced.
+
+## Rules
+
+The Rules page holds standing instructions for the agent and automatic reviews. A rule is limited by picking
+repositories (a whole owner counts as one pick) and authors; with none picked it applies to all of them. Its
+instructions are added to every review of a matching pull request, or only to reviews of pull requests that wait for
+your review. A rule can also start a review by itself when your review is requested, with the model, effort and
+permissions it names. Each rule has a switch, so it can be turned off without deleting it. Rules are stored in the
+local database.
+
+While the agent works, the Session view of a pull request ticks off the steps of the run (check out, read and judge,
+save) and shows how many tools the agent has used and the last one.
+
+## Findings
+
+The Findings page is a bug finder. Pick up to five repositories, a branch (the default one when left empty) and what
+to look for: bugs, security, performance, improvements or missing tests. For each repository the app makes a worktree
+of your local clone at that branch and runs Claude Code in it without a terminal, with reading tools only and the
+same limits as a review. What the agent reports lands on a board with four columns: To triage (decide), To fix (you want it fixed, and can
+copy it as a task for an agent), Fixed and Dismissed. Findings are grouped by repository, and the bar above the
+board searches them and filters by repository, kind and severity. Open a finding to read it as a story: what somebody would notice, how the code gets there step by step with the
+lines that show it, and the change that would fix it as a diff. The app looks up every quoted line in the scanned
+commit and says whether it found it. A later scan is told what earlier ones reported,
+so fixed and dismissed findings do not come back. The scans are listed above the board with their progress. The
+worktree is removed when a scan ends, and the tokens of a scan show on the Usage page.
+
+## Usage
+
+The Usage page adds up the tokens of every agent session, read from Claude Code's own transcripts at the end of
+each turn, and shows what they would cost through the Claude API at list prices (`lib/usage.ts` holds the price
+table). With a Claude subscription you are not billed per token, so the cost is a measure of use, not an invoice.
+
+The card on top shows how much of your Claude subscription is left in each window and when it resets. Claude Code
+reports this with every scan; "Check now" asks it one word with Haiku to hear it again.
+
+## Your own pull requests
+
+For an open pull request of yours, the header of its page has "Convert to draft" (or "Ready for review") and "Close".
+The same buttons appear above the table when you check rows of your own. Closing asks once more. The app refuses these
+for a pull request somebody else opened.
+
+## Activity
+
+The Activity page shows where pull requests stand and what happened on them. One filter on top picks whose: yours
+and the ones that wait for your review, only yours, only the ones to review, or everyone's (with a picker for
+authors). Below it are the numbers, the open pull requests by status with the activity of each day, a board with one
+card per pull request (Draft, Needs work, In review, Ready to merge), and a feed of the last two weeks grouped by day
+and pull request. The feed hides your own actions and bots unless you ask for them, and marks what is new since your
+last visit.
+
+## Changes since a review
+
+When a pull request gets new commits after its review, the pull request page offers **Show what changed** (the commits
+and the diff from the reviewed commit to the head) and **Review the new commits**, which starts the agent with an
+instruction to review only that range and say which earlier comments were addressed.

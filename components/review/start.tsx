@@ -8,6 +8,7 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import { ChevronsUpDownIcon, SparklesIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { deleteWorktree, resumeSession, reviewStatus, startReview, stopReview } from "@/app/actions";
+import { Checklist } from "@/components/dashboard/checklist";
 import { agents, efforts, type Target } from "@/lib/agents";
 
 // A call to the app itself that got no answer: a restarted server, a new build, a dropped connection.
@@ -98,13 +99,7 @@ function Run({ pull, state, onChange }: { pull: Target; state: Status | null; on
           </ProgressTrack>
         </Progress>
       )}
-      <ol className="flex flex-col gap-2 text-muted-foreground">
-        {state?.steps.map((step, index) => (
-          <li key={index} className={step.kind === "error" ? "text-coral" : step.kind === "done" ? "text-mint" : ""}>
-            {step.text}
-          </li>
-        ))}
-      </ol>
+      {state && state.steps.length > 0 && <Checklist title="Review" tasks={state.tasks} />}
       {state?.live && (
         <p className="text-subtle-foreground">
           This is Claude Code itself. Type in the terminal to ask it more or to have it change the review. It goes on
@@ -132,13 +127,24 @@ function Run({ pull, state, onChange }: { pull: Target; state: Status | null; on
 
 // What to run a review with, for one pull request or several at once. Each run shows in the Session
 // view of its pull request.
-function Start({ pulls, again, onStarted }: { pulls: Target[]; again?: boolean; onStarted: () => void }) {
+function Start({
+  pulls,
+  again,
+  ask,
+  onStarted,
+}: {
+  pulls: Target[];
+  again?: boolean;
+  // What the extra instructions start as.
+  ask?: string;
+  onStarted: () => void;
+}) {
   const [agent, setAgent] = useState("Claude Code");
   const [model, setModel] = useState("Opus 5.5");
   const [effort, setEffort] = useState("High");
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
-  const [extra, setExtra] = useState("");
+  const [extra, setExtra] = useState(ask ?? "");
   const [permissions, setPermissions] = useState("Auto");
 
   return (

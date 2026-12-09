@@ -1,12 +1,16 @@
 "use server";
 
 import { updateTag } from "next/cache";
+import { expire, freshness } from "@/lib/kept";
 import { outgoing } from "@/lib/review-check";
 import { markSent, saveDraft, savedSent, type Draft } from "@/lib/review";
 import type { Target } from "@/lib/agents";
 import { cleanup, resize, resume, start, status, stop, type } from "@/lib/agent";
 import { dismiss, waiting } from "@/lib/requests";
-import { TAG, amend, explain, pull, pullTag, submit, token } from "@/lib/github";
+import { moveFinding, removeScan } from "@/lib/findings";
+import { removeRule, saveRule, type Rule } from "@/lib/rules";
+import { checkLimits, startScan, stopScan } from "@/lib/scan";
+import { TAG, amend, explain, pull, pullTag, setState, since, submit, token } from "@/lib/github";
 
 // Actions can be called with any arguments, so the pull request is checked again here.
 function named({ owner, repository, number }: Target) {
@@ -30,8 +34,14 @@ function checked(pr: Target) {
 
 const failed = async (error: unknown) => ({ error: (await explain(error)).message });
 
+// Whether what the pages show is being fetched again, and how many seconds old the oldest of it is.
+async function fresh() {
+  return process.env.AUTH_GITHUB_ID ? null : freshness();
+}
+
 async function refresh() {
   updateTag(TAG);
+  expire();
 }
 
 async function startReview(
@@ -69,6 +79,20 @@ async function changePull(pr: Target, kind: "reviewer" | "label" | "assignee", v
       throw new Error("Bad value.");
     if (kind !== "label" && !/^[\w-]+$/.test(value)) throw new Error("Not a GitHub login.");
     await amend(personal, target, kind, value, on);
+    updateTag(pullTag(target.owner, target.repository, target.number));
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+// Changes one of your own pull requests on GitHub, and only when you press its button.
+async function setPullState(pr: Target, to: "draft" | "ready" | "closed") {
+  try {
+    const { personal, target } = checked(pr);
+    if (!["draft", "ready", "closed"].includes(to)) throw new Error("Bad value.");
+    await setState(personal, target, to);
+    updateTag(TAG);
+    expire();
     updateTag(pullTag(target.owner, target.repository, target.number));
   } catch (error) {
     return failed(error);
@@ -185,9 +209,93 @@ async function approveRequest(pr: Target) {
     } catch {}
     dismiss(`${target.owner}/${target.repository}#${target.number}`);
     updateTag(TAG);
+    expire();
   } catch (error) {
     return failed(error);
   }
+}
+
+// The commits and the diff pushed after the commit a review was written at.
+async function changesSince(pr: Target, from: string, to: string) {
+  try {
+    const { personal, target } = checked(pr);
+    if (![from, to].every((commit) => /^[0-9a-f]{7,40}$/.test(String(commit)))) throw new Error("Not a commit.");
+    return await since(personal, target.owner, target.repository, from, to);
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+// The bug finder runs an agent on this machine, like a review.
+async function scan(ask: {
+  repositories: string[];
+  branch: string;
+  focus: string[];
+  extra: string;
+  model: string;
+  effort: string;
+}) {
+  try {
+    if (process.env.AUTH_GITHUB_ID) throw new Error("This needs an app you run yourself.");
+    const repositories = [...new Set((Array.isArray(ask.repositories) ? ask.repositories : []).map(String))].slice(
+      0,
+      5,
+    );
+    if (!repositories.length) throw new Error("Pick a repository.");
+    for (const repository of repositories)
+      startScan({
+        repository,
+        branch: String(ask.branch ?? "").trim(),
+        focus: (Array.isArray(ask.focus) ? ask.focus : []).map(String),
+        extra: String(ask.extra ?? "")
+          .trim()
+          .slice(0, 4000),
+        model: String(ask.model),
+        effort: String(ask.effort),
+      });
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+async function askLimits() {
+  if (process.env.AUTH_GITHUB_ID) return { error: "This needs an app you run yourself." };
+  try {
+    await checkLimits();
+  } catch (error) {
+    return { error: error instanceof Error ? error.message.split("\n")[0] : "Claude Code did not answer." };
+  }
+}
+
+async function endScan(id: number) {
+  if (!process.env.AUTH_GITHUB_ID) stopScan(id);
+}
+
+async function dropScan(id: number) {
+  if (!process.env.AUTH_GITHUB_ID) removeScan(id);
+}
+
+async function placeFinding(id: number, status: string) {
+  try {
+    if (process.env.AUTH_GITHUB_ID) throw new Error("This needs an app you run yourself.");
+    moveFinding(id, status);
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+// Rules live on this machine and start programs on it, like the reviews themselves.
+async function keepRule(rule: Partial<Rule>) {
+  try {
+    if (process.env.AUTH_GITHUB_ID) throw new Error("This needs an app you run yourself.");
+    saveRule(rule);
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+async function dropRule(id: number) {
+  if (!process.env.AUTH_GITHUB_ID) removeRule(id);
 }
 
 async function deleteWorktree(pr: Target) {
@@ -199,6 +307,16 @@ async function deleteWorktree(pr: Target) {
 }
 
 export {
+  askLimits,
+  fresh,
+  setPullState,
+  changesSince,
+  dropRule,
+  dropScan,
+  endScan,
+  placeFinding,
+  scan,
+  keepRule,
   approveRequest,
   dismissRequest,
   reviewRequests,

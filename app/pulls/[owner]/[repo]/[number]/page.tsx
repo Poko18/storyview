@@ -8,6 +8,7 @@ import { Suspense } from "react";
 import { Requests } from "@/components/dashboard/requests";
 import { CommandPalette } from "@/components/dashboard/command-palette";
 import { checks, verdicts } from "@/components/dashboard/data";
+import { PullState } from "@/components/dashboard/pull-state";
 import { RefreshButton } from "@/components/dashboard/refresh-button";
 import { Shell } from "@/components/dashboard/shell";
 import { Sidebar } from "@/components/dashboard/sidebar";
@@ -131,6 +132,9 @@ async function Detail({ params }: { params: Params }) {
             <ExternalLinkIcon aria-hidden="true" className="size-4" />
           </a>
           <RefreshButton />
+          {me && data.author.login === me && !["merged", "closed"].includes(data.verdict) && (
+            <PullState pulls={[{ owner, repository: repo, number: Number(number), draft: data.verdict === "draft" }]} />
+          )}
         </div>
       </div>
       <PinnedBar>

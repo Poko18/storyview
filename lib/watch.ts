@@ -1,6 +1,11 @@
 import "server-only";
 import { execFile } from "node:child_process";
-import { token } from "@/lib/github";
+import { start } from "@/lib/agent";
+import type { Target } from "@/lib/agents";
+import { appendLog } from "@/lib/db";
+import { adopt, warm } from "@/lib/kept";
+import { freshPull, token } from "@/lib/github";
+import { starter } from "@/lib/rules";
 import { record, type Request } from "@/lib/requests";
 
 // A notification of the system, so it arrives with no page of the app open.
@@ -40,7 +45,7 @@ async function check() {
     items: { number: number; title: string; html_url: string; repository_url: string; user: { login: string } }[];
   };
   const at = new Date().toISOString();
-  record(
+  const arrived = record(
     items.map((item) => ({
       pull: `${item.repository_url.split("/").slice(-2).join("/")}#${item.number}`,
       title: item.title,
@@ -48,14 +53,48 @@ async function check() {
       url: item.html_url,
       at,
     })),
-  ).forEach(announce);
+  );
+  arrived.forEach(announce);
+  // ponytail: at most three automatic reviews per round, so a week of requests found at startup does not
+  // start as many agents at once. The rest are announced only. Queue them if that is ever missed.
+  arrived
+    .map(planned)
+    .filter((plan) => plan.choice)
+    .slice(0, 3)
+    .forEach((plan) => void begin(personal, plan.target, plan.choice!));
+}
+
+// Whether a rule starts the review of a request by itself, and with what.
+function planned(request: Request) {
+  const [, owner, repository, number] = request.pull.match(/^(.+)\/(.+)#(\d+)$/) ?? [];
+  const target = { owner, repository, number: Number(number) };
+  return { target, choice: owner ? starter(target, request.author) : undefined };
+}
+
+// A start that fails is tried twice more, a minute apart: GitHub may just have been down. The last
+// failure is written to the session log of the pull request, where its page shows it.
+async function begin(personal: string, target: Target, choice: NonNullable<ReturnType<typeof starter>>, tries = 0) {
+  try {
+    const data = await freshPull(personal, target.owner, target.repository, target.number);
+    if (data) await start({ ...target, ...data }, { ...choice, unattended: true });
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    // A session you already have open is no failure, and its log must not end on one.
+    if (why.includes("already open")) return;
+    if (tries < 2) setTimeout(() => void begin(token() ?? personal, target, choice, tries + 1), 60_000).unref();
+    else appendLog(target, JSON.stringify({ kind: "error", text: `The automatic review did not start: ${why}` }));
+  }
 }
 
 // Checks once a minute for as long as the server runs. Started once, also across reloads in development.
 function watch() {
+  adopt();
   const store = globalThis as { storyviewWatch?: NodeJS.Timeout };
   clearInterval(store.storyviewWatch);
-  const round = () => void check().catch(() => {});
+  const round = () => {
+    void check().catch(() => {});
+    warm();
+  };
   store.storyviewWatch = setInterval(round, 60_000);
   round();
 }

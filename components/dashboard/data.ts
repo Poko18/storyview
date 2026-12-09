@@ -2,11 +2,9 @@ import {
   BarChart3Icon,
   BookOpenCheckIcon,
   BugIcon,
-  FolderGit2Icon,
   GitPullRequestIcon,
   LayoutGridIcon,
   SquareTerminalIcon,
-  WorkflowIcon,
   type LucideIcon,
 } from "lucide-react";
 import type { Checks, Verdict } from "@/lib/github";
@@ -48,19 +46,17 @@ const sections: { title: string; items: NavItem[] }[] = [
   {
     title: "Core",
     items: [
-      { label: "Overview", icon: LayoutGridIcon },
+      { label: "Activity", icon: LayoutGridIcon, href: "/activity" },
       { label: "Reviews", icon: GitPullRequestIcon, href: "/" },
-      { label: "Repositories", icon: FolderGit2Icon },
-      { label: "Rules", icon: BookOpenCheckIcon },
-      { label: "Findings", icon: BugIcon },
+      { label: "Findings", icon: BugIcon, href: "/findings" },
     ],
   },
   {
     title: "Workflows",
     items: [
       { label: "Sessions", icon: SquareTerminalIcon, href: "/sessions" },
-      { label: "Automations", icon: WorkflowIcon },
-      { label: "Reports", icon: BarChart3Icon },
+      { label: "Rules", icon: BookOpenCheckIcon, href: "/rules" },
+      { label: "Usage", icon: BarChart3Icon, href: "/usage" },
     ],
   },
 ];

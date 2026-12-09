@@ -1,6 +1,8 @@
 import "server-only";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cacheLife, cacheTag } from "next/cache";
+import { kept } from "@/lib/kept";
 
 type Owner = { login: string; avatar: string };
 type Verdict = "merged" | "closed" | "draft" | "approved" | "changes" | "required" | "none";
@@ -13,11 +15,16 @@ type PullRequest = {
   url: string;
   repository: string;
   author: Owner;
+  // The people still asked for a review. GitHub drops one from here once they have reviewed.
   reviewers: Owner[];
+  // Somebody has reviewed it.
+  reviewed: boolean;
   verdict: Verdict;
   checks: Checks;
   threads: number;
   unresolved: number;
+  // GitHub cannot merge it as it is.
+  conflict: boolean;
   updated: string;
   updatedAt: string;
   createdAt: string;
@@ -43,9 +50,11 @@ type PullNode = {
   updatedAt: string;
   createdAt: string;
   reviewDecision: string | null;
+  mergeable: string;
   repository: { nameWithOwner: string };
   author: { login: string; avatarUrl: string } | null;
   reviewRequests: { nodes: { requestedReviewer: { login?: string; name?: string; avatarUrl?: string } | null }[] };
+  reviews: { totalCount: number };
   reviewThreads: { totalCount: number; nodes: { isResolved: boolean }[] };
   commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
 };
@@ -152,11 +161,7 @@ function change(trend: number[]) {
   return `${percent < 0 ? "−" : "+"}${Math.abs(percent)}%`;
 }
 
-async function viewer(token: string) {
-  "use cache";
-  cacheLife("minutes");
-  cacheTag(TAG);
-
+async function viewerRaw(token: string) {
   const data = await graphql(
     token,
     `
@@ -213,7 +218,7 @@ async function list(token: string, filter: string, first: number) {
         issueCount
         nodes {
           ... on PullRequest {
-            id number title url state isDraft updatedAt createdAt reviewDecision
+            id number title url state isDraft updatedAt createdAt reviewDecision mergeable
             repository { nameWithOwner }
             author { login avatarUrl }
             reviewRequests(first: 10) {
@@ -226,6 +231,7 @@ async function list(token: string, filter: string, first: number) {
                 }
               }
             }
+            reviews(first: 1) { totalCount }
             reviewThreads(first: 100) { totalCount nodes { isResolved } }
             commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
           }
@@ -252,6 +258,8 @@ async function list(token: string, filter: string, first: number) {
       threads: node.reviewThreads.totalCount,
       // ponytail: counted in the first 100 threads. Page through them when a pull request has more.
       unresolved: node.reviewThreads.nodes.filter((thread) => !thread.isResolved).length,
+      conflict: node.mergeable === "CONFLICTING",
+      reviewed: node.reviews.totalCount > 0,
       updated: ago(node.updatedAt),
       updatedAt: node.updatedAt,
       createdAt: node.createdAt,
@@ -271,12 +279,7 @@ const PAGES = 10;
 // One week of opened pull requests, counted per day and outcome. A past week is kept for hours, because it
 // rarely changes and the year costs about 60 requests. The last five weeks are kept for minutes: new pull
 // requests show up soon, and recent ones are still being merged and closed.
-async function week(token: string, scope: string, index: number, current: boolean) {
-  "use cache";
-  if (current) cacheLife("minutes");
-  else cacheLife("hours");
-  cacheTag(TAG);
-
+async function weekRaw(token: string, scope: string, index: number) {
   const from = index * WINDOW * DAY;
   const counted: Record<string, number[]> = {};
   let after = "";
@@ -300,12 +303,7 @@ async function week(token: string, scope: string, index: number, current: boolea
   return counted;
 }
 
-async function calendar(token: string, owners: string[]): Promise<Day[]> {
-  // Rebuilt every few minutes from the weeks, which keep their own, longer cache.
-  "use cache";
-  cacheLife("minutes");
-  cacheTag(TAG);
-
+async function calendarRaw(token: string, owners: string[]): Promise<Day[]> {
   const scope = owners.map((owner) => `user:${owner}`).join(" ");
   const today = Date.now();
   const start = today - DAYS * DAY;
@@ -323,11 +321,7 @@ async function calendar(token: string, owners: string[]): Promise<Day[]> {
   });
 }
 
-async function pullViews(token: string, owners: string[], everywhere: boolean): Promise<View[]> {
-  "use cache";
-  cacheLife("minutes");
-  cacheTag(TAG);
-
+async function pullViewsRaw(token: string, owners: string[], everywhere: boolean): Promise<View[]> {
   const scope = owners.map((owner) => `user:${owner}`).join(" ");
   // With no organization picked, your own views also reach repositories outside your organizations.
   const lists = await Promise.all(
@@ -339,13 +333,212 @@ async function pullViews(token: string, owners: string[], everywhere: boolean): 
 // The pull requests opened on one day, which the heatmap asks for when a day is clicked. Cached apart from
 // the views, so a click costs one request and not four.
 // Whatever their outcome: the table narrows the day by its own filters, which you can then widen again.
-async function openedOn(token: string, owners: string[], date: string): Promise<View> {
-  "use cache";
-  cacheLife("minutes");
-  cacheTag(TAG);
-
+async function openedOnRaw(token: string, owners: string[], date: string): Promise<View> {
   const scope = owners.map((owner) => `user:${owner}`).join(" ");
   return { id: "day", label: date, ...(await list(token, `created:${date} ${scope}`, 100)) };
+}
+
+// What a rule can be limited to: your repositories and those of your organizations, most recently pushed
+// first, and the people of your organizations. An organization lists its own repositories: your list alone
+// leaves out the ones you reach through a team.
+// ponytail: the first 100 of each. Search GitHub as you type when someone has more.
+async function choicesRaw(token: string) {
+  const data = await graphql(
+    token,
+    `
+      {
+        viewer {
+          login
+          avatarUrl
+          repositories(
+            first: 100
+            orderBy: { field: PUSHED_AT, direction: DESC }
+            affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER]
+          ) {
+            nodes {
+              nameWithOwner
+            }
+          }
+          organizations(first: 20) {
+            nodes {
+              login
+              repositories(first: 100, orderBy: { field: PUSHED_AT, direction: DESC }) {
+                nodes {
+                  nameWithOwner
+                }
+              }
+              membersWithRole(first: 100) {
+                nodes {
+                  login
+                  avatarUrl
+                }
+              }
+            }
+          }
+        }
+      }
+    `,
+  );
+  type Person = { login: string; avatarUrl: string };
+  type Named = { nameWithOwner: string };
+  const orgs = (
+    data.viewer.organizations.nodes as {
+      login: string;
+      repositories: { nodes: Named[] };
+      membersWithRole: { nodes: Person[] };
+    }[]
+  ).filter(Boolean);
+  const people = new Map<string, string>([[data.viewer.login, data.viewer.avatarUrl]]);
+  for (const person of orgs.flatMap((org) => org.membersWithRole.nodes).filter(Boolean))
+    people.set(person.login, person.avatarUrl);
+  return {
+    owners: [data.viewer.login as string, ...orgs.map((org) => org.login)],
+    repositories: [
+      ...new Set(
+        [...orgs.flatMap((org) => org.repositories.nodes), ...(data.viewer.repositories.nodes as Named[])]
+          .filter(Boolean)
+          .map((node) => node.nameWithOwner),
+      ),
+    ],
+    people: [...people].map(([login, avatar]) => ({ login, avatar })),
+  };
+}
+
+// Something that happened on a pull request you are part of.
+type Happening = {
+  id: string;
+  kind: "commits" | "comment" | "review" | "merged" | "closed" | "reopened" | "requested" | "pushed" | "ready";
+  actor: Owner & { bot: boolean };
+  at: string;
+  pull: { repository: string; number: number; title: string; author: string };
+  // The words of a comment or review, the title of the last commit, or who was asked.
+  text?: string;
+  count?: number;
+  state?: string;
+};
+
+type Actor = { __typename?: string; login: string; avatarUrl: string } | null;
+type Event = {
+  __typename: string;
+  id: string;
+  createdAt?: string;
+  submittedAt?: string;
+  state?: string;
+  bodyText?: string;
+  actor?: Actor;
+  author?: Actor;
+  requestedReviewer?: { login?: string; name?: string } | null;
+  commit?: { messageHeadline: string; committedDate: string; author: { name: string | null; user: Actor } | null };
+};
+
+const eventKinds: Record<string, Happening["kind"]> = {
+  IssueComment: "comment",
+  PullRequestReview: "review",
+  MergedEvent: "merged",
+  ClosedEvent: "closed",
+  ReopenedEvent: "reopened",
+  ReviewRequestedEvent: "requested",
+  HeadRefForcePushedEvent: "pushed",
+  ReadyForReviewEvent: "ready",
+};
+
+// The last two weeks on the pull requests you opened, review, are assigned to or commented on.
+// ponytail: the 30 most recently updated pull requests and the last 50 events of each, so a busy pull
+// request shows fewer of its older days. Page through both
+// when someone is part of more than that.
+async function feedRaw(token: string, owners: string[], everywhere: boolean): Promise<Happening[]> {
+  const scope = everywhere ? "" : owners.map((owner) => `user:${owner}`).join(" ");
+  const data = await graphql(
+    token,
+    `{
+      pulls: search(type: ISSUE, first: 30, query: "is:pr involves:@me sort:updated-desc updated:>=${day(Date.now() - 14 * DAY)} ${scope}") {
+        nodes {
+          ... on PullRequest {
+            number title repository { nameWithOwner } author { login }
+            timelineItems(last: 50, itemTypes: [PULL_REQUEST_COMMIT, ISSUE_COMMENT, PULL_REQUEST_REVIEW, MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT, REVIEW_REQUESTED_EVENT, HEAD_REF_FORCE_PUSHED_EVENT, READY_FOR_REVIEW_EVENT]) {
+              nodes {
+                __typename
+                ... on PullRequestCommit { id commit { messageHeadline committedDate author { name user { __typename login avatarUrl } } } }
+                ... on IssueComment { id createdAt bodyText author { __typename login avatarUrl } }
+                ... on PullRequestReview { id submittedAt state bodyText author { __typename login avatarUrl } }
+                ... on MergedEvent { id createdAt actor { __typename login avatarUrl } }
+                ... on ClosedEvent { id createdAt actor { __typename login avatarUrl } }
+                ... on ReopenedEvent { id createdAt actor { __typename login avatarUrl } }
+                ... on ReviewRequestedEvent { id createdAt actor { __typename login avatarUrl } requestedReviewer { ... on User { login } ... on Team { name } } }
+                ... on HeadRefForcePushedEvent { id createdAt actor { __typename login avatarUrl } }
+                ... on ReadyForReviewEvent { id createdAt actor { __typename login avatarUrl } }
+              }
+            }
+          }
+        }
+      }
+    }`,
+  );
+
+  const person = (actor: Actor | undefined, name?: string | null) => ({
+    login: actor?.login ?? name ?? "ghost",
+    avatar: actor?.avatarUrl ?? "",
+    // A commit by a bot comes with no account, only its name.
+    bot: actor?.__typename === "Bot" || Boolean((actor?.login ?? name)?.endsWith("[bot]")),
+  });
+  const happenings: Happening[] = [];
+  type Node = {
+    number: number;
+    title: string;
+    repository: { nameWithOwner: string };
+    author: Actor;
+    timelineItems: { nodes: Event[] };
+  };
+  for (const node of (data.pulls.nodes as (Node | null)[]).filter((item): item is Node => Boolean(item?.number))) {
+    const pull = {
+      repository: node.repository.nameWithOwner,
+      number: node.number,
+      title: node.title,
+      author: node.author?.login ?? "ghost",
+    };
+    let pushing: Happening | undefined;
+    for (const event of node.timelineItems.nodes.filter(Boolean)) {
+      if (event.__typename === "PullRequestCommit" && event.commit) {
+        const actor = person(event.commit.author?.user, event.commit.author?.name);
+        // Commits one person pushed in a row are one line of the feed.
+        if (pushing && pushing.actor.login === actor.login) {
+          pushing.count = (pushing.count ?? 1) + 1;
+          pushing.at = event.commit.committedDate;
+          pushing.text = event.commit.messageHeadline;
+        } else {
+          pushing = { id: event.id, kind: "commits", actor, at: event.commit.committedDate, pull, count: 1 };
+          pushing.text = event.commit.messageHeadline;
+          happenings.push(pushing);
+        }
+        continue;
+      }
+      pushing = undefined;
+      const kind = eventKinds[event.__typename];
+      const at = event.createdAt ?? event.submittedAt;
+      // A review that was started and not sent has no time yet.
+      if (!kind || !at) continue;
+      happenings.push({
+        id: event.id,
+        kind,
+        actor: person(event.actor ?? event.author),
+        at,
+        pull,
+        state: event.state,
+        text:
+          kind === "requested"
+            ? (event.requestedReviewer?.login ?? event.requestedReviewer?.name)
+            : event.bodyText?.trim().slice(0, 300) || undefined,
+      });
+    }
+  }
+  // A merge also closes the pull request, which GitHub lists as a second event.
+  const merged = new Set(happenings.filter((item) => item.kind === "merged").map((item) => item.pull));
+  // A pull request touched this fortnight brings its older events along. They are not part of the feed.
+  const since = new Date(Date.now() - 14 * DAY).toISOString();
+  return happenings
+    .filter((item) => item.at >= since && (item.kind !== "closed" || !merged.has(item.pull)))
+    .toSorted((a, b) => b.at.localeCompare(a.at))
+    .slice(0, 200);
 }
 
 type ChangedFile = { path: string; status: string; additions: number; deletions: number; patch?: string };
@@ -357,7 +550,11 @@ async function pull(token: string, owner: string, repository: string, number: nu
   // Never older than five minutes: a review is written against the head commit and the diff shown here.
   cacheLife({ stale: 0, revalidate: 60, expire: 300 });
   cacheTag(TAG, pullTag(owner, repository, number));
+  return freshPull(token, owner, repository, number);
+}
 
+// Straight from GitHub. The watcher uses it: it runs outside a request, where nothing can be cached.
+async function freshPull(token: string, owner: string, repository: string, number: number) {
   const [data, changed] = await Promise.all([
     graphql(
       token,
@@ -450,6 +647,40 @@ async function pull(token: string, owner: string, repository: string, number: nu
   };
 }
 
+// What was pushed after a commit: the commits and the diff from that commit to the head. `from` may be the
+// short form of a commit. After a rebase GitHub compares from where the two histories part.
+// Not cached: it runs when you press a button, and a cache would swap its error text in a production build.
+async function since(token: string, owner: string, repository: string, from: string, to: string) {
+  const response = await fetch(`https://api.github.com/repos/${owner}/${repository}/compare/${from}...${to}`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+  });
+  if (!response.ok)
+    throw new Error(
+      response.status === 404
+        ? "GitHub no longer has the commit of the review, likely after a force push."
+        : `GitHub answered ${response.status} for the comparison.`,
+    );
+  const data = (await response.json()) as {
+    commits: { sha: string; commit: { message: string; author: { name: string; date: string } | null } }[];
+    files?: { filename: string; status: string; additions: number; deletions: number; patch?: string }[];
+  };
+  return {
+    commits: data.commits.map((item) => ({
+      sha: item.sha.slice(0, 7),
+      title: item.commit.message.split("\n")[0],
+      author: item.commit.author?.name ?? "unknown",
+      at: ago(item.commit.author?.date ?? new Date().toISOString()),
+    })),
+    files: (data.files ?? []).map<ChangedFile>((file) => ({
+      path: file.filename,
+      status: file.status,
+      additions: file.additions,
+      deletions: file.deletions,
+      patch: file.patch,
+    })),
+  };
+}
+
 async function amend(
   token: string,
   pull: { owner: string; repository: string; number: number },
@@ -474,6 +705,28 @@ async function amend(
     const problem = await response.json().catch(() => ({}));
     throw new Error(`GitHub: ${problem.message ?? response.statusText}`);
   }
+}
+
+// Your own open pull request: to draft, back to ready for review, or closed. Refuses one that is not yours.
+async function setState(
+  token: string,
+  pull: { owner: string; repository: string; number: number },
+  to: "draft" | "ready" | "closed",
+) {
+  const url = `https://api.github.com/repos/${pull.owner}/${pull.repository}/pulls/${pull.number}`;
+  const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" };
+  const said = async (response: Response) => {
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(`GitHub: ${body.message ?? response.statusText}`);
+    return body as { node_id: string; user: { login: string } };
+  };
+  const now = await said(await fetch(url, { headers, cache: "no-store" }));
+  if (now.user.login !== (await viewer(token)).login) throw new Error("This pull request is not yours.");
+  if (to === "closed")
+    return void (await said(await fetch(url, { method: "PATCH", headers, body: '{"state":"closed"}' })));
+  if (!/^[\w=-]+$/.test(now.node_id)) throw new Error("GitHub: unexpected id.");
+  const change = to === "draft" ? "convertPullRequestToDraft" : "markPullRequestReadyForReview";
+  await graphql(token, `mutation { ${change}(input: { pullRequestId: "${now.node_id}" }) { clientMutationId } }`);
 }
 
 async function submit(
@@ -509,11 +762,7 @@ async function submit(
   return answer.html_url as string;
 }
 
-async function numbers(token: string, owners: string[], everywhere: boolean) {
-  "use cache";
-  cacheLife("minutes");
-  cacheTag(TAG);
-
+async function numbersRaw(token: string, owners: string[], everywhere: boolean) {
   const scope = owners.map((owner) => `user:${owner}`).join(" ");
   const today = Date.now();
   const weeks = Array.from({ length: WEEKS }, (_, index) => {
@@ -588,5 +837,129 @@ async function numbers(token: string, owners: string[], everywhere: boolean) {
   };
 }
 
-export { TAG, amend, calendar, explain, pull, pullTag, submit, count, numbers, openedOn, pullViews, token, viewer };
-export type { Category, Day, Checks, Owner, PullRequest, Stat, Verdict, View, ChangedFile, Review, Reviewer };
+// Every read above comes in three: the fetch itself, a copy in Next's cache for an app that many people sign
+// in to, and the one the pages call. For the app you run yourself that one keeps the answer in the
+// database (lib/kept.ts), for `ttl` seconds as fresh.
+function stored<A extends unknown[], T>(
+  name: string,
+  ttl: number | ((...args: A) => number),
+  raw: (token: string, ...args: A) => Promise<T>,
+  cached: (token: string, ...args: A) => Promise<T>,
+  wait = false,
+) {
+  return (personal: string, ...args: A) =>
+    process.env.AUTH_GITHUB_ID
+      ? cached(personal, ...args)
+      : kept(
+          // Per account, told by its token: after `gh auth switch` the answers of the other one do not fit.
+          `${name}:${createHash("sha256").update(personal).digest("hex").slice(0, 8)}:${JSON.stringify(args)}`,
+          typeof ttl === "number" ? ttl : ttl(...args),
+          () => raw(personal, ...args),
+          wait,
+        );
+}
+
+async function viewerCached(token: string) {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(TAG);
+  return viewerRaw(token);
+}
+async function weekCached(token: string, scope: string, index: number, current: boolean) {
+  "use cache";
+  if (current) cacheLife("minutes");
+  else cacheLife("hours");
+  cacheTag(TAG);
+  return weekRaw(token, scope, index);
+}
+async function calendarCached(token: string, owners: string[]) {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(TAG);
+  return calendarRaw(token, owners);
+}
+async function pullViewsCached(token: string, owners: string[], everywhere: boolean) {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(TAG);
+  return pullViewsRaw(token, owners, everywhere);
+}
+async function openedOnCached(token: string, owners: string[], date: string) {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(TAG);
+  return openedOnRaw(token, owners, date);
+}
+async function choicesCached(token: string) {
+  "use cache";
+  cacheLife("hours");
+  cacheTag(TAG);
+  return choicesRaw(token);
+}
+async function feedCached(token: string, owners: string[], everywhere: boolean) {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(TAG);
+  return feedRaw(token, owners, everywhere);
+}
+async function numbersCached(token: string, owners: string[], everywhere: boolean) {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(TAG);
+  return numbersRaw(token, owners, everywhere);
+}
+
+const HOUR = 3600;
+const viewer = stored("viewer", HOUR, viewerRaw, viewerCached);
+// A week more than five weeks back hardly changes, and the year costs about 60 requests.
+const week = stored(
+  "week",
+  (_scope, _index, current) => (current ? 300 : 7 * 24 * HOUR),
+  (personal: string, scope: string, index: number, current: boolean) => (void current, weekRaw(personal, scope, index)),
+  weekCached,
+  // The calendar is built from the weeks, so an old week would make an old calendar that counts as new.
+  true,
+);
+const calendar = stored("calendar", 300, calendarRaw, calendarCached);
+// How long each counts as fresh is also how often an open page asks GitHub again: the lists every minute,
+// the heavier feed and the counts less often.
+const pullViews = stored("views", 60, pullViewsRaw, pullViewsCached);
+const openedOn = stored("opened", 120, openedOnRaw, openedOnCached);
+const choices = stored("choices", HOUR, choicesRaw, choicesCached);
+const feed = stored("feed", 180, feedRaw, feedCached);
+const numbers = stored("numbers", 300, numbersRaw, numbersCached);
+
+export {
+  TAG,
+  amend,
+  calendar,
+  choices,
+  explain,
+  feed,
+  freshPull,
+  pull,
+  pullTag,
+  setState,
+  submit,
+  count,
+  numbers,
+  openedOn,
+  pullViews,
+  since,
+  token,
+  viewer,
+};
+export type {
+  Category,
+  Day,
+  Checks,
+  Happening,
+  Owner,
+  PullRequest,
+  Stat,
+  Verdict,
+  View,
+  ChangedFile,
+  Review,
+  Reviewer,
+};

@@ -36,7 +36,68 @@ function db() {
       at TEXT NOT NULL,
       seen INTEGER NOT NULL        -- 1 once you dealt with it, or it was there before the app watched
     );
+    -- Tokens an agent session used, per model. See lib/usage.ts.
+    CREATE TABLE IF NOT EXISTS usage (
+      session TEXT NOT NULL,
+      model TEXT NOT NULL,
+      pull TEXT NOT NULL,          -- "owner/repository#number"
+      input INTEGER NOT NULL,
+      output INTEGER NOT NULL,
+      write5m INTEGER NOT NULL,    -- written to the cache for five minutes
+      write1h INTEGER NOT NULL,    -- written to the cache for an hour
+      read INTEGER NOT NULL,       -- read from the cache
+      at TEXT NOT NULL,            -- time of the last answer
+      PRIMARY KEY (session, model)
+    );
+    -- Runs of the bug finder and what they found. See lib/findings.ts.
+    CREATE TABLE IF NOT EXISTS scans (
+      id INTEGER PRIMARY KEY,
+      repository TEXT NOT NULL,
+      branch TEXT NOT NULL,        -- empty for the default branch
+      focus TEXT NOT NULL,
+      state TEXT NOT NULL,
+      note TEXT NOT NULL,
+      tools INTEGER NOT NULL,
+      at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS findings (
+      id INTEGER PRIMARY KEY,
+      scan INTEGER NOT NULL,
+      repository TEXT NOT NULL,
+      branch TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      severity TEXT NOT NULL,
+      title TEXT NOT NULL,
+      file TEXT NOT NULL,
+      line INTEGER NOT NULL,
+      detail TEXT NOT NULL,
+      suggestion TEXT NOT NULL,
+      more TEXT NOT NULL DEFAULT '{}', -- impact, steps and fixes as JSON
+      status TEXT NOT NULL,        -- new, kept, fixed or dismissed
+      at TEXT NOT NULL
+    );
+    -- What GitHub last answered, per question. See lib/kept.ts.
+    CREATE TABLE IF NOT EXISTS github (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,         -- as JSON
+      at INTEGER NOT NULL          -- milliseconds since 1970, or 0 once it counts as old
+    );
+    -- How much of the Claude subscription is used, per window, as Claude Code last reported it.
+    CREATE TABLE IF NOT EXISTS limits (
+      window TEXT PRIMARY KEY,     -- five_hour, seven_day and the like
+      used REAL NOT NULL,          -- from 0 to 1
+      resets INTEGER NOT NULL,     -- seconds since 1970
+      at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS rules (
+      id INTEGER PRIMARY KEY,
+      rule TEXT NOT NULL           -- as JSON, see lib/rules.ts
+    );
   `);
+  // A table made before the column existed. SQLite has no "add if missing", so a second try fails and is ignored.
+  try {
+    opened.exec("ALTER TABLE findings ADD COLUMN more TEXT NOT NULL DEFAULT '{}'");
+  } catch {}
   return (store.storyviewDb = opened);
 }
 
@@ -62,8 +123,12 @@ function write(pull: Target, column: Column, value: string | null) {
 
 function appendLog(pull: Target, line: string) {
   db()
-    .prepare("UPDATE reviews SET log = log || ? WHERE owner = ? AND repository = ? AND number = ?")
-    .run(line + "\n", ...at(pull));
+    .prepare(
+      // Also for a pull request that has no row yet, so a start that failed leaves its reason.
+      `INSERT INTO reviews (owner, repository, number, log) VALUES (?, ?, ?, ?)
+       ON CONFLICT (owner, repository, number) DO UPDATE SET log = coalesce(log, '') || excluded.log`,
+    )
+    .run(...at(pull), line + "\n");
 }
 
 // Every pull request the agent has reviewed, with when, and when you last sent a review of it.
