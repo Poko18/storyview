@@ -3,45 +3,8 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@ui-sdk/react/avatar";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxGroup, CheckboxIndicator } from "@ui-sdk/react/checkbox";
-import {
-  Combobox,
-  ComboboxChip,
-  ComboboxChipRemove,
-  ComboboxChips,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxGroup,
-  ComboboxGroupLabel,
-  ComboboxClear,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxItemIndicator,
-  ComboboxList,
-  ComboboxValue,
-} from "@ui-sdk/react/combobox";
-import {
-  Menu,
-  MenuCheckboxItem,
-  MenuContent,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItemIndicator,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuSeparator,
-  MenuTrigger,
-} from "@ui-sdk/react/menu";
-import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { createTooltipController, Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
-import {
-  ArrowDownIcon,
-  ArrowUpDownIcon,
-  ArrowUpIcon,
-  CheckIcon,
-  SearchIcon,
-  SlidersHorizontalIcon,
-  XIcon,
-} from "lucide-react";
+import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon } from "lucide-react";
 import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -51,6 +14,7 @@ import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/reac
 import { Start } from "@/components/review/start";
 import { agentStates, checks, verdicts } from "./data";
 import { Swatch } from "./swatch";
+import { Toolbar } from "./toolbar";
 import { Listing } from "./use-param";
 
 type Group = {
@@ -299,13 +263,6 @@ function ReviewRows({ rows, sort, onSort, picked, onToggle }: { rows: PullReques
   );
 }
 
-const same = (a: Record<string, string[]>, b: Record<string, string[]>) =>
-  JSON.stringify(
-    Object.entries(a)
-      .filter(([, values]) => values.length)
-      .toSorted(),
-  ) === JSON.stringify(Object.entries(b).toSorted());
-
 type Opened = { date: string; outcome?: string };
 
 const dayKey = (opened?: Opened) => `${opened?.date} ${opened?.outcome}`;
@@ -373,7 +330,7 @@ function ReviewsTable({ views, me, opened }: { views: View[]; me: string; opened
     options: [...new Set(pulls.flatMap(of))].toSorted().map((login) => [login, login]),
     of,
   });
-  const every = [
+  const every: Group[] = [
     // A request to one of your teams counts as a request to you.
     people("reviewer", "Requested reviewer", (row) => [
       ...row.reviewers.map((reviewer) => reviewer.login),
@@ -413,17 +370,6 @@ function ReviewsTable({ views, me, opened }: { views: View[]; me: string; opened
           ),
       )
       .toSorted((a, b) => sorts[sort.key].compare(a, b) * (sort.reversed ? -1 : 1));
-  const active = Object.values(picked).flat().length;
-
-  // A filter travels as "field:value" through the search box, the Filter menu and the table cells.
-  const tokens = Object.entries(picked).flatMap(([field, values]) => values.map((value) => `${field}:${value}`));
-  const part = (token: string) => {
-    const [field, value] = [token.slice(0, token.indexOf(":")), token.slice(token.indexOf(":") + 1)];
-    const group = groups.find((item) => item.field === field);
-    const label = group?.options.find(([key]) => key === value)?.[1] ?? value;
-    return { field, value, label, group: group?.label ?? field };
-  };
-
   return (
     <section
       id="pulls"
@@ -438,129 +384,19 @@ function ReviewsTable({ views, me, opened }: { views: View[]; me: string; opened
           </ProgressTrack>
         </Progress>
       )}
-      <div className="flex flex-wrap items-start gap-3 px-8 py-6">
-        <Combobox
-          multiple
-          value={tokens}
-          onValueChange={(next) => {
-            const record: Record<string, string[]> = {};
-            for (const token of next as string[]) (record[part(token).field] ??= []).push(part(token).value);
-            choose(record);
-          }}
-          query={query}
-          // Typed text also searches the rows, so it stays when the suggestions close.
-          onQueryChange={(text, details) =>
-            details.reason === "outside-press" || details.reason === "focus-out" ? details.cancel() : setQuery(text)
-          }
-          itemToLabel={(token: string) => part(token).label}
-        >
-          <ComboboxChips className="min-w-64 flex-1">
-            <SearchIcon aria-hidden="true" className="size-4 shrink-0 text-subtle-foreground" />
-            <ComboboxValue>
-              {(state) =>
-                (state.value as string[]).map((token) => (
-                  <ComboboxChip key={token} value={token}>
-                    <span className="text-muted-foreground">{part(token).group}</span>
-                    {part(token).label}
-                    <ComboboxChipRemove aria-label={`Remove ${part(token).group} ${part(token).label}`}>
-                      <XIcon aria-hidden="true" />
-                    </ComboboxChipRemove>
-                  </ComboboxChip>
-                ))
-              }
-            </ComboboxValue>
-            <ComboboxInput
-              aria-label="Search and filter pull requests"
-              placeholder={
-                tokens.length ? "Add a filter or search…" : "Search or filter by author, reviewer, repository…"
-              }
-            />
-            <ComboboxClear aria-label="Clear filters and search">
-              <XIcon aria-hidden="true" />
-            </ComboboxClear>
-          </ComboboxChips>
-          <ComboboxContent>
-            <ComboboxEmpty>No filter matches. Rows are searched for this text.</ComboboxEmpty>
-            <ComboboxList>
-              {groups.map((group) => (
-                <ComboboxGroup key={group.field}>
-                  <ComboboxGroupLabel>{group.label}</ComboboxGroupLabel>
-                  {group.options.map(([value, label]) => (
-                    <ComboboxItem key={value} value={`${group.field}:${value}`} label={label}>
-                      {label}
-                      <ComboboxItemIndicator>
-                        <CheckIcon aria-hidden="true" />
-                      </ComboboxItemIndicator>
-                    </ComboboxItem>
-                  ))}
-                </ComboboxGroup>
-              ))}
-            </ComboboxList>
-          </ComboboxContent>
-        </Combobox>
-        <Menu>
-          <MenuTrigger>
-            <SlidersHorizontalIcon aria-hidden="true" className="size-4" />
-            Filter
-            {active > 0 && <span className="rounded-full bg-raised px-2 text-sm text-muted-foreground">{active}</span>}
-          </MenuTrigger>
-          <MenuContent>
-            {groups.map((group, index) => (
-              <MenuGroup key={group.field}>
-                {index > 0 && <MenuSeparator />}
-                <MenuGroupLabel>{group.label}</MenuGroupLabel>
-                {group.options.map(([value, label]) => (
-                  <MenuCheckboxItem
-                    key={value}
-                    value={`${group.field}:${value}`}
-                    checked={picked[group.field]?.includes(value) ?? false}
-                    onCheckedChange={() => onToggle(group.field, value)}
-                  >
-                    <MenuItemIndicator keepMounted>
-                      <CheckIcon aria-hidden="true" />
-                    </MenuItemIndicator>
-                    {label}
-                  </MenuCheckboxItem>
-                ))}
-              </MenuGroup>
-            ))}
-          </MenuContent>
-        </Menu>
-        <Menu>
-          <MenuTrigger>
-            <ArrowUpDownIcon aria-hidden="true" className="size-4" />
-            Sort by
-            <span className="text-muted-foreground">{sorts[sort.key].label}</span>
-          </MenuTrigger>
-          <MenuContent>
-            <MenuRadioGroup
-              value={sort.key}
-              onValueChange={(value) => setSort({ key: value ?? "updated", reversed: false })}
-            >
-              {Object.entries(sorts).map(([value, option]) => (
-                <MenuRadioItem key={value} value={value}>
-                  <MenuItemIndicator keepMounted />
-                  {option.label}
-                </MenuRadioItem>
-              ))}
-            </MenuRadioGroup>
-          </MenuContent>
-        </Menu>
-        <SegmentedControl
-          aria-label="Quick filters"
-          className="ml-auto"
-          value={presets.find((preset) => same(picked, preset.picked))?.id ?? null}
-          onValueChange={(next) => choose(presets.find((preset) => preset.id === next)?.picked ?? {})}
-        >
-          <SegmentedControlIndicator />
-          {presets.map((preset) => (
-            <SegmentedControlItem key={preset.id} value={preset.id}>
-              {preset.label}
-              <span className="ml-2 text-subtle-foreground tabular-nums">{matching(preset.picked).length}</span>
-            </SegmentedControlItem>
-          ))}
-        </SegmentedControl>
-      </div>
+      <Toolbar
+        noun="pull requests"
+        placeholder="Search or filter by author, reviewer, repository…"
+        groups={groups}
+        picked={picked}
+        onPick={choose}
+        query={query}
+        onQuery={setQuery}
+        sorts={Object.fromEntries(Object.entries(sorts).map(([value, option]) => [value, option.label]))}
+        sort={sort.key}
+        onSort={(key) => setSort({ key, reversed: false })}
+        presets={presets.map((preset) => ({ ...preset, count: matching(preset.picked).length }))}
+      />
 
       <div className="overflow-x-auto transition-opacity group-aria-busy/pulls:opacity-50">
         <ReviewRows rows={matching(picked)} sort={sort} onSort={onSort} picked={picked} onToggle={onToggle} />

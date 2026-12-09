@@ -14,10 +14,10 @@ async function Rows() {
   const rows = await sessions();
   return (
     <SessionRows
-      rows={rows.map(({ reviewedAt, ...row }) => ({
+      rows={rows.map((row) => ({
         ...row,
-        reviewed: reviewedAt
-          ? new Date(reviewedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })
+        reviewed: row.reviewedAt
+          ? new Date(row.reviewedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })
           : undefined,
       }))}
     />
