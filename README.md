@@ -76,3 +76,10 @@ Each rule has a switch, so it can be turned off without deleting it. Rules are s
 The Usage page adds up the tokens of every agent session, read from Claude Code's own transcripts at the end of
 each turn, and shows what they would cost through the Claude API at list prices (`lib/usage.ts` holds the price
 table). With a Claude subscription you are not billed per token, so the cost is a measure of use, not an invoice.
+
+## Overview
+
+The Overview page shows your open pull requests grouped by what holds them (conflicts, failing checks, requested
+changes, open threads, no reviewer, waiting, ready to merge, draft), and a feed of the last two weeks on every pull
+request you are part of: commits, comments, reviews, merges and review requests. The feed hides your own actions and
+bots unless you ask for them, and marks what is new since your last visit.

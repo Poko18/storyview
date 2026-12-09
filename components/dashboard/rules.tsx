@@ -54,7 +54,7 @@ function Rules({ rules }: { rules: Rule[] }) {
 
   return (
     <>
-      <section aria-label="Rules" className="overflow-hidden rounded-3xl border border-border bg-surface">
+      <section aria-label="Rules" className="shrink-0 overflow-hidden rounded-3xl border border-border bg-surface">
         <div className="flex items-center justify-between gap-4 px-8 py-6">
           <p className="text-muted-foreground">
             {rules.length

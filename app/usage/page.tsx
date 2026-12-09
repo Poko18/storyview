@@ -43,7 +43,7 @@ function Numbers({ rows }: { rows: Used[] }) {
     },
   ];
   return (
-    <dl className="grid grid-cols-2 divide-x divide-border overflow-hidden rounded-3xl border border-border bg-surface @4xl:grid-cols-4">
+    <dl className="grid shrink-0 grid-cols-2 divide-x divide-border overflow-hidden rounded-3xl border border-border bg-surface @4xl:grid-cols-4">
       {stats.map((stat) => (
         <div key={stat.label} className="flex flex-col gap-2 p-6">
           <dt className="text-muted-foreground">{stat.label}</dt>
@@ -57,7 +57,7 @@ function Numbers({ rows }: { rows: Used[] }) {
 
 function Table({ caption, head, rows }: { caption: string; head: string[]; rows: React.ReactNode[][] }) {
   return (
-    <section aria-label={caption} className="overflow-hidden rounded-3xl border border-border bg-surface">
+    <section aria-label={caption} className="shrink-0 overflow-hidden rounded-3xl border border-border bg-surface">
       <h2 className="px-8 py-6 text-xl font-medium">{caption}</h2>
       <div className="overflow-x-auto">
         <table className="w-full text-left text-base">

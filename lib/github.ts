@@ -18,6 +18,8 @@ type PullRequest = {
   checks: Checks;
   threads: number;
   unresolved: number;
+  // GitHub cannot merge it as it is.
+  conflict: boolean;
   updated: string;
   updatedAt: string;
   createdAt: string;
@@ -43,6 +45,7 @@ type PullNode = {
   updatedAt: string;
   createdAt: string;
   reviewDecision: string | null;
+  mergeable: string;
   repository: { nameWithOwner: string };
   author: { login: string; avatarUrl: string } | null;
   reviewRequests: { nodes: { requestedReviewer: { login?: string; name?: string; avatarUrl?: string } | null }[] };
@@ -213,7 +216,7 @@ async function list(token: string, filter: string, first: number) {
         issueCount
         nodes {
           ... on PullRequest {
-            id number title url state isDraft updatedAt createdAt reviewDecision
+            id number title url state isDraft updatedAt createdAt reviewDecision mergeable
             repository { nameWithOwner }
             author { login avatarUrl }
             reviewRequests(first: 10) {
@@ -252,6 +255,7 @@ async function list(token: string, filter: string, first: number) {
       threads: node.reviewThreads.totalCount,
       // ponytail: counted in the first 100 threads. Page through them when a pull request has more.
       unresolved: node.reviewThreads.nodes.filter((thread) => !thread.isResolved).length,
+      conflict: node.mergeable === "CONFLICTING",
       updated: ago(node.updatedAt),
       updatedAt: node.updatedAt,
       createdAt: node.createdAt,
@@ -346,6 +350,137 @@ async function openedOn(token: string, owners: string[], date: string): Promise<
 
   const scope = owners.map((owner) => `user:${owner}`).join(" ");
   return { id: "day", label: date, ...(await list(token, `created:${date} ${scope}`, 100)) };
+}
+
+// Something that happened on a pull request you are part of.
+type Happening = {
+  id: string;
+  kind: "commits" | "comment" | "review" | "merged" | "closed" | "reopened" | "requested" | "pushed" | "ready";
+  actor: Owner & { bot: boolean };
+  at: string;
+  pull: { repository: string; number: number; title: string };
+  // The words of a comment or review, the title of the last commit, or who was asked.
+  text?: string;
+  count?: number;
+  state?: string;
+};
+
+type Actor = { __typename?: string; login: string; avatarUrl: string } | null;
+type Event = {
+  __typename: string;
+  id: string;
+  createdAt?: string;
+  submittedAt?: string;
+  state?: string;
+  bodyText?: string;
+  actor?: Actor;
+  author?: Actor;
+  requestedReviewer?: { login?: string; name?: string } | null;
+  commit?: { messageHeadline: string; committedDate: string; author: { name: string | null; user: Actor } | null };
+};
+
+const eventKinds: Record<string, Happening["kind"]> = {
+  IssueComment: "comment",
+  PullRequestReview: "review",
+  MergedEvent: "merged",
+  ClosedEvent: "closed",
+  ReopenedEvent: "reopened",
+  ReviewRequestedEvent: "requested",
+  HeadRefForcePushedEvent: "pushed",
+  ReadyForReviewEvent: "ready",
+};
+
+// The last two weeks on the pull requests you opened, review, are assigned to or commented on.
+// ponytail: the 30 most recently updated pull requests and the last 25 events of each. Page through both
+// when someone is part of more than that.
+async function feed(token: string, owners: string[], everywhere: boolean): Promise<Happening[]> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(TAG);
+
+  const scope = everywhere ? "" : owners.map((owner) => `user:${owner}`).join(" ");
+  const data = await graphql(
+    token,
+    `{
+      pulls: search(type: ISSUE, first: 30, query: "is:pr involves:@me sort:updated-desc updated:>=${day(Date.now() - 14 * DAY)} ${scope}") {
+        nodes {
+          ... on PullRequest {
+            number title repository { nameWithOwner }
+            timelineItems(last: 25, itemTypes: [PULL_REQUEST_COMMIT, ISSUE_COMMENT, PULL_REQUEST_REVIEW, MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT, REVIEW_REQUESTED_EVENT, HEAD_REF_FORCE_PUSHED_EVENT, READY_FOR_REVIEW_EVENT]) {
+              nodes {
+                __typename
+                ... on PullRequestCommit { id commit { messageHeadline committedDate author { name user { __typename login avatarUrl } } } }
+                ... on IssueComment { id createdAt bodyText author { __typename login avatarUrl } }
+                ... on PullRequestReview { id submittedAt state bodyText author { __typename login avatarUrl } }
+                ... on MergedEvent { id createdAt actor { __typename login avatarUrl } }
+                ... on ClosedEvent { id createdAt actor { __typename login avatarUrl } }
+                ... on ReopenedEvent { id createdAt actor { __typename login avatarUrl } }
+                ... on ReviewRequestedEvent { id createdAt actor { __typename login avatarUrl } requestedReviewer { ... on User { login } ... on Team { name } } }
+                ... on HeadRefForcePushedEvent { id createdAt actor { __typename login avatarUrl } }
+                ... on ReadyForReviewEvent { id createdAt actor { __typename login avatarUrl } }
+              }
+            }
+          }
+        }
+      }
+    }`,
+  );
+
+  const person = (actor: Actor | undefined, name?: string | null) => ({
+    login: actor?.login ?? name ?? "ghost",
+    avatar: actor?.avatarUrl ?? "",
+    bot: actor?.__typename === "Bot",
+  });
+  const happenings: Happening[] = [];
+  type Node = {
+    number: number;
+    title: string;
+    repository: { nameWithOwner: string };
+    timelineItems: { nodes: Event[] };
+  };
+  for (const node of (data.pulls.nodes as (Node | null)[]).filter((item): item is Node => Boolean(item?.number))) {
+    const pull = { repository: node.repository.nameWithOwner, number: node.number, title: node.title };
+    let pushing: Happening | undefined;
+    for (const event of node.timelineItems.nodes.filter(Boolean)) {
+      if (event.__typename === "PullRequestCommit" && event.commit) {
+        const actor = person(event.commit.author?.user, event.commit.author?.name);
+        // Commits one person pushed in a row are one line of the feed.
+        if (pushing && pushing.actor.login === actor.login) {
+          pushing.count = (pushing.count ?? 1) + 1;
+          pushing.at = event.commit.committedDate;
+          pushing.text = event.commit.messageHeadline;
+        } else {
+          pushing = { id: event.id, kind: "commits", actor, at: event.commit.committedDate, pull, count: 1 };
+          pushing.text = event.commit.messageHeadline;
+          happenings.push(pushing);
+        }
+        continue;
+      }
+      pushing = undefined;
+      const kind = eventKinds[event.__typename];
+      const at = event.createdAt ?? event.submittedAt;
+      // A review that was started and not sent has no time yet.
+      if (!kind || !at) continue;
+      happenings.push({
+        id: event.id,
+        kind,
+        actor: person(event.actor ?? event.author),
+        at,
+        pull,
+        state: event.state,
+        text:
+          kind === "requested"
+            ? (event.requestedReviewer?.login ?? event.requestedReviewer?.name)
+            : event.bodyText?.trim().slice(0, 300) || undefined,
+      });
+    }
+  }
+  // A merge also closes the pull request, which GitHub lists as a second event.
+  const merged = new Set(happenings.filter((item) => item.kind === "merged").map((item) => item.pull));
+  return happenings
+    .filter((item) => item.kind !== "closed" || !merged.has(item.pull))
+    .toSorted((a, b) => b.at.localeCompare(a.at))
+    .slice(0, 200);
 }
 
 type ChangedFile = { path: string; status: string; additions: number; deletions: number; patch?: string };
@@ -597,6 +732,7 @@ export {
   amend,
   calendar,
   explain,
+  feed,
   freshPull,
   pull,
   pullTag,
@@ -608,4 +744,17 @@ export {
   token,
   viewer,
 };
-export type { Category, Day, Checks, Owner, PullRequest, Stat, Verdict, View, ChangedFile, Review, Reviewer };
+export type {
+  Category,
+  Day,
+  Checks,
+  Happening,
+  Owner,
+  PullRequest,
+  Stat,
+  Verdict,
+  View,
+  ChangedFile,
+  Review,
+  Reviewer,
+};

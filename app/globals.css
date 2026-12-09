@@ -439,6 +439,39 @@
     max-width: none;
   }
 
+  /* A feed row: the time in a narrow first column, what happened beside it, any quoted words below. */
+  [data-slot="timeline"] {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--ui-spacing) * 4);
+  }
+  [data-slot="timeline-item"] {
+    display: grid;
+    grid-template-columns: 5rem minmax(0, 1fr);
+    column-gap: calc(var(--ui-spacing) * 4);
+    row-gap: calc(var(--ui-spacing) * 1);
+    border-radius: var(--radius-lg);
+  }
+  [data-slot="timeline-marker"],
+  [data-slot="timeline-connector"] {
+    display: none;
+  }
+  [data-slot="timeline-time"] {
+    grid-area: 1 / 1;
+    color: var(--color-subtle-foreground);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+    line-height: calc(var(--ui-spacing) * 6);
+  }
+  [data-slot="timeline-title"] {
+    grid-area: 1 / 2;
+  }
+  [data-slot="timeline-description"] {
+    grid-column: 2;
+    color: var(--color-muted-foreground);
+    font-size: var(--text-sm);
+  }
+
   [data-slot="dialog-content"][data-variant="form"] {
     width: min(40rem, calc(100% - 2rem));
   }
