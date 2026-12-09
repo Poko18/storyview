@@ -1,8 +1,8 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { Requests } from "@/components/dashboard/requests";
 import { Rules } from "@/components/dashboard/rules";
 import { Shell } from "@/components/dashboard/shell";
+import { TopBar } from "@/components/dashboard/top-bar";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { TableSkeleton } from "@/components/dashboard/skeletons";
 import { choices, token } from "@/lib/github";
@@ -32,6 +32,7 @@ async function List() {
 export default function RulesPage() {
   return (
     <Shell sidebar={<Sidebar />}>
+      <TopBar page="Rules" />
       <div className="flex items-end justify-between">
         <div className="flex flex-col gap-2">
           <h1 className="text-4xl font-medium tracking-tight">Rules</h1>
@@ -39,7 +40,6 @@ export default function RulesPage() {
             What the agent always does in a repository, and which review requests it picks up by itself.
           </p>
         </div>
-        <Requests />
       </div>
       <Suspense fallback={<TableSkeleton />}>
         <List />

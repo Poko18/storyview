@@ -1,8 +1,8 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { Findings } from "@/components/dashboard/findings";
-import { Requests } from "@/components/dashboard/requests";
 import { Shell } from "@/components/dashboard/shell";
+import { TopBar } from "@/components/dashboard/top-bar";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { TableSkeleton } from "@/components/dashboard/skeletons";
 import { findings } from "@/lib/findings";
@@ -29,6 +29,7 @@ async function Loaded() {
 export default function FindingsPage() {
   return (
     <Shell sidebar={<Sidebar />}>
+      <TopBar page="Findings" />
       <div className="flex items-end justify-between">
         <div className="flex flex-col gap-2">
           <h1 className="text-4xl font-medium tracking-tight">Findings</h1>
@@ -36,7 +37,6 @@ export default function FindingsPage() {
             Let an agent look through a repository for bugs and improvements
           </p>
         </div>
-        <Requests />
       </div>
       <div className="flex flex-col gap-6">
         <Suspense fallback={<TableSkeleton />}>

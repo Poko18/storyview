@@ -2,8 +2,8 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { Limits } from "@/components/dashboard/limits";
-import { Requests } from "@/components/dashboard/requests";
 import { Shell } from "@/components/dashboard/shell";
+import { TopBar } from "@/components/dashboard/top-bar";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { TableSkeleton } from "@/components/dashboard/skeletons";
 import { countMissing } from "@/lib/agent";
@@ -174,12 +174,12 @@ async function Usage() {
 export default function UsagePage() {
   return (
     <Shell sidebar={<Sidebar />}>
+      <TopBar page="Usage" />
       <div className="flex items-end justify-between">
         <div className="flex flex-col gap-2">
           <h1 className="text-4xl font-medium tracking-tight">Usage</h1>
           <p className="text-lg text-muted-foreground">Tokens and cost of every agent session on this machine.</p>
         </div>
-        <Requests />
       </div>
       <Suspense fallback={<TableSkeleton />}>
         <Usage />

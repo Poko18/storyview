@@ -2,8 +2,8 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { Activity } from "@/components/dashboard/activity";
 import { RefreshButton } from "@/components/dashboard/refresh-button";
-import { Requests } from "@/components/dashboard/requests";
 import { Shell } from "@/components/dashboard/shell";
+import { TopBar } from "@/components/dashboard/top-bar";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { NumbersSkeleton, TableSkeleton } from "@/components/dashboard/skeletons";
 import { withAgent } from "@/lib/agent";
@@ -73,15 +73,13 @@ async function Loaded({ searchParams }: { searchParams: Params }) {
 export default function ActivityPage({ searchParams }: { searchParams: Params }) {
   return (
     <Shell sidebar={<Sidebar />}>
+      <TopBar page="Activity" />
       <div className="flex items-end justify-between">
         <div className="flex flex-col gap-2">
           <h1 className="text-4xl font-medium tracking-tight">Activity</h1>
           <p className="text-lg text-muted-foreground">Where your pull requests stand, and what happened on them</p>
         </div>
-        <div className="flex items-center gap-3">
-          <Requests />
-          <RefreshButton />
-        </div>
+        <RefreshButton />
       </div>
       <div className="flex flex-col gap-6 transition-opacity group-aria-busy/main:opacity-50">
         <Suspense

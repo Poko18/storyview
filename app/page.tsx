@@ -1,12 +1,10 @@
 import { connection } from "next/server";
 import { cache, Suspense } from "react";
-import { Requests } from "@/components/dashboard/requests";
-import { CommandPalette } from "@/components/dashboard/command-palette";
 import { outcomes } from "@/components/dashboard/data";
 import { FindingsCard } from "@/components/dashboard/findings-card";
 import { Heatmap } from "@/components/dashboard/heatmap";
 import { ReviewsTable } from "@/components/dashboard/reviews-table";
-import { OrgCrumb } from "@/components/dashboard/org-crumb";
+import { TopBar } from "@/components/dashboard/top-bar";
 import { Shell } from "@/components/dashboard/shell";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { RefreshButton } from "@/components/dashboard/refresh-button";
@@ -107,27 +105,7 @@ async function Pulls({ searchParams }: { searchParams: Params }) {
 export default function Home({ searchParams }: { searchParams: Params }) {
   return (
     <Shell sidebar={<Sidebar />}>
-      <header className="flex items-center justify-between">
-        <nav aria-label="Breadcrumb">
-          <ol className="flex h-11 items-center gap-3 rounded-full border border-border px-5 text-muted-foreground">
-            <li>
-              <Suspense fallback="All organizations">
-                <OrgCrumb />
-              </Suspense>
-            </li>
-            <li aria-hidden="true" className="text-ink-500">
-              /
-            </li>
-            <li aria-current="page" className="text-foreground">
-              Reviews
-            </li>
-          </ol>
-        </nav>
-        <div className="flex items-center gap-3">
-          <CommandPalette />
-          <Requests />
-        </div>
-      </header>
+      <TopBar page="Reviews" />
       <div className="flex items-end justify-between">
         <div className="flex flex-col gap-2">
           <h1 className="text-4xl font-medium tracking-tight">Reviews</h1>
