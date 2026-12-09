@@ -160,9 +160,7 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
   // said right after the app's own checkout (in some repositories a fresh checkout is never clean), and
   // only a tree that still matches is checked out again, by force.
   // The commit too: one you made there leaves the tree clean.
-  const state = async () =>
-    (await exec("git", ["-C", place, "rev-parse", "HEAD"], limits)).stdout +
-    (await exec("git", ["-C", place, "status", "--porcelain"], limits)).stdout.trim();
+  const state = () => shape(place, limits);
   const exists = await readdir(place).then(
     () => true,
     () => false,
@@ -355,8 +353,21 @@ function stop(pull: Target) {
 
 async function cleanup(pull: Target) {
   if (running(pull)) throw new Error("The review is still running. Stop it first.");
-  await remove(worktree(pull));
+  const place = worktree(pull);
+  // Your own edits or commits there are not the app's to delete. A folder git cannot read is: its
+  // clone is gone, and nothing can be compared.
+  const now = await shape(place).catch(() => null);
+  if (now !== null && now !== (await readFile(`${place}.status`, "utf8").catch(() => "")))
+    throw new Error(
+      `The worktree has changes of its own, so the app leaves it. Move them, then run: git worktree remove --force ${place}`,
+    );
+  await remove(place);
 }
+
+// The commit and what git reports as changed. A commit you made there leaves the tree clean, so both.
+const shape = async (place: string, limits: { signal?: AbortSignal; timeout?: number } = { timeout: 60_000 }) =>
+  (await exec("git", ["-C", place, "rev-parse", "HEAD"], limits)).stdout +
+  (await exec("git", ["-C", place, "status", "--porcelain"], limits)).stdout.trim();
 
 async function remove(place: string) {
   await exec("git", ["-C", place, "rev-parse", "--path-format=absolute", "--git-common-dir"])

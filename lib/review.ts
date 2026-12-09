@@ -110,9 +110,15 @@ function saveDraft(
   of: string | null,
   draft: Draft,
   typed: { body: boolean; verdict: boolean } = { body: false, verdict: false },
+  // The send the page knows of. A page that missed a send still shows what went out as waiting,
+  // and its save would queue that for a second send.
+  sent: string | null = savedSent(pull)?.at ?? null,
 ) {
   const review = savedReview(pull);
-  if ((review?.createdAt ?? null) === of) return write(pull, "draft", JSON.stringify(draft));
+  if ((review?.createdAt ?? null) === of) {
+    if ((savedSent(pull)?.at ?? null) !== sent) return "stale";
+    return void write(pull, "draft", JSON.stringify(draft));
+  }
   if (!review) return;
   const now = savedDraft(pull) ?? joined(review, []);
   const next: Draft = {
@@ -140,7 +146,9 @@ function markSent(pull: Target, url: string, out: { body: string; comments: Plac
     const body = draft.body.trim() === out.body ? "" : draft.body;
     write(pull, "draft", JSON.stringify({ ...draft, body, notes } satisfies Draft));
   }
-  write(pull, "sent", JSON.stringify({ at: new Date().toISOString(), url } satisfies Sent));
+  const sent: Sent = { at: new Date().toISOString(), url };
+  write(pull, "sent", JSON.stringify(sent));
+  return sent;
 }
 
 export { markSent, saveDraft, saveReview, savedDraft, savedReview, savedSent };

@@ -117,3 +117,16 @@ test("sending from a page that showed an older review leaves the newer suggestio
     ],
   );
 });
+
+test("a page that missed a send cannot queue what went out again", () => {
+  const pull = fresh();
+  saveReview(pull, review("1"));
+  const before = savedDraft(pull);
+  const sent = markSent(pull, "https://example.com/review", { body: "agent summary", comments: [] });
+  const old = { verdict: "comment", body: "agent summary", notes: [mine("x")] };
+  assert.equal(saveDraft(pull, "1", old, undefined, null), "stale");
+  assert.equal(savedDraft(pull)?.body, "");
+  assert.equal(saveDraft(pull, "1", { ...old, body: "" }, undefined, sent.at), undefined);
+  assert.deepEqual(ids(savedDraft(pull)), ["x"]);
+  assert.equal(before, null);
+});

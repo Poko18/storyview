@@ -140,8 +140,13 @@ function Workspace({
           // A verdict that already went to GitHub is not a choice for the next review.
           verdict: !sent && verdict !== (review?.verdict ?? "comment"),
         },
+        sent?.at ?? null,
       ).then(
-        () => {
+        (answer) => {
+          if (answer === "stale")
+            return setUnkept(
+              "This review was sent since the page loaded, so these edits are not saved. Reload the page before you go on.",
+            );
           stored.current = now;
           setUnkept("");
           // An edit undone while this save was on its way: what is stored is now the undone state.
@@ -554,7 +559,7 @@ function Workspace({
                   }));
                   setProblem("error" in result ? result.error : "");
                   if (!("url" in result)) return;
-                  setSent({ at: new Date().toISOString(), url: result.url });
+                  setSent({ at: result.at, url: result.url });
                   // What went out is unchecked and the summary cleared, so a next review does not repeat it.
                   // Only that: a comment added while it was sending stays.
                   setNotes((now) => now.map((note) => (gone.has(note.id) ? { ...note, kept: false } : note)));

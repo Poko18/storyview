@@ -81,21 +81,28 @@ async function submitReview(
     const out = outgoing(review);
     const url = await submit(personal, target, { commit: review.commit, ...out });
     // GitHub has the review by now. A local record that fails must not make it look unsent.
+    let at = new Date().toISOString();
     try {
-      markSent(target, url, out);
+      at = markSent(target, url, out).at;
     } catch {}
     updateTag(pullTag(target.owner, target.repository, target.number));
-    return { url };
+    return { url, at };
   } catch (error) {
     return failed(error);
   }
 }
 
-async function keepDraft(pr: Target, of: string | null, draft: Draft, typed: { body: boolean; verdict: boolean }) {
+async function keepDraft(
+  pr: Target,
+  of: string | null,
+  draft: Draft,
+  typed: { body: boolean; verdict: boolean },
+  sent: string | null,
+) {
   // A draft stays on this machine, so it needs no GitHub token.
   const target = named(pr);
   if (JSON.stringify(draft).length > 500_000) throw new Error("Too large.");
-  saveDraft(
+  return saveDraft(
     target,
     of,
     {
@@ -114,6 +121,7 @@ async function keepDraft(pr: Target, of: string | null, draft: Draft, typed: { b
       })),
     },
     { body: Boolean(typed?.body), verdict: Boolean(typed?.verdict) },
+    sent === null ? null : String(sent),
   );
 }
 
