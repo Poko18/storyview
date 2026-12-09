@@ -39,6 +39,8 @@ const typed = new Map<string, Map<string, string>>();
 const spots = new Map<string, Spot | null>();
 const shown = new Map<string, string | undefined>();
 const mine = new Map<string, Note[]>();
+// Pull requests whose session panel is open. It stays open across the new review a run brings.
+const panels = new Set<string>();
 
 function Workspace({
   pull,
@@ -76,9 +78,14 @@ function Workspace({
   }
   const [mode, setMode] = useState(review ? "Story" : "Files");
   const [filter, setFilter] = useState("");
-  const [again, setAgain] = useState(false);
   const [read, setRead] = useState<string[]>([]);
   const which = `${pull.owner}/${pull.repository}/${pull.number}`;
+  const [again, setOpen] = useState(() => panels.has(which));
+  const setAgain = (next: boolean) => {
+    if (next) panels.add(which);
+    else panels.delete(which);
+    setOpen(next);
+  };
   const [typing] = useState(() => {
     const kept = typed.get(which) ?? typed.set(which, new Map()).get(which)!;
     // The agent's comments are numbered anew in each review, so text typed into one of an older review
@@ -229,8 +236,8 @@ function Workspace({
           <BotIcon aria-hidden="true" className="size-4" />
           Reviewed by {review.agent} with {review.model}, {review.effort} effort, at commit
           <code className="font-mono">{review.head}</code>
-          <Button data-variant="quiet" onClick={() => setAgain(!again)}>
-            Review again
+          <Button data-variant="quiet" aria-expanded={again} onClick={() => setAgain(!again)}>
+            Session and review again
           </Button>
         </p>
       ) : null}
@@ -345,6 +352,12 @@ function Workspace({
                   <p className="max-w-prose text-lg">
                     <Prose text={review.summary} />
                   </p>
+                  {review.reply && (
+                    <div className="flex max-w-prose flex-col gap-2 border-l border-lilac pl-4">
+                      <p className="text-sm text-muted-foreground">You asked: {review.asked}</p>
+                      <p className="whitespace-pre-wrap">{review.reply}</p>
+                    </div>
+                  )}
                   {review.flow && <FlowChart flow={review.flow} />}
                 </section>
 

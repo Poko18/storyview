@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@ui-sdk/react/textarea";
 import { ChevronsUpDownIcon, SparklesIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { deleteWorktree, reviewStatus, startReview, stopReview } from "@/app/actions";
+import { askAgent, deleteWorktree, reviewStatus, startReview, stopReview } from "@/app/actions";
 import { agents, efforts, type Target } from "@/lib/agents";
 
 // A call to the app itself that got no answer: a restarted server, a new build, a dropped connection.
@@ -97,7 +97,8 @@ function Session({
         )}
         {!running && state?.worktree && (
           <span className="text-sm text-muted-foreground">
-            The agent has exited. Its worktree stays until you delete it, so the resume line above keeps working.
+            The session and its worktree stay until you delete the worktree, so you can ask more below or resume it in
+            your own terminal with the line above.
           </span>
         )}
       </div>
@@ -125,7 +126,9 @@ function Start({
   const [model, setModel] = useState(Object.keys(agents[agent])[0]);
   const [effort, setEffort] = useState("High");
   const [error, setError] = useState("");
-  const [log, setLog] = useState(running);
+  // Open from the start: after a review, the session is where its questions are asked.
+  const [log, setLog] = useState(true);
+  const [question, setQuestion] = useState("");
   const [starting, setStarting] = useState(false);
   const [extra, setExtra] = useState("");
   // Read only again on every pull request: what the agent may do is decided per review.
@@ -168,7 +171,9 @@ function Start({
       <div className="flex flex-wrap items-center gap-3">
         <SparklesIcon aria-hidden="true" className="size-5 text-lilac" />
         <p className="mr-auto flex flex-col">
-          <span className="font-medium">{running ? "Reviewing" : again ? "Review again" : "Review with an agent"}</span>
+          <span className="font-medium">
+            {running ? "Agent at work" : again ? "Review again" : "Review with an agent"}
+          </span>
           <span className="text-sm text-muted-foreground">
             {running
               ? "The agent works in the background. You can leave this page and come back."
@@ -237,6 +242,31 @@ function Start({
         />
       )}
       {log && <Session pull={pull} running={running} state={state} onChange={setState} />}
+      {log && !running && state?.open && (
+        <form
+          className="flex flex-col items-start gap-3"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            const problem = (await askAgent(pull, question).catch(lost))?.error ?? "";
+            setError(problem);
+            if (problem) return;
+            setQuestion("");
+            onRunning(true);
+          }}
+        >
+          <Textarea
+            rows={2}
+            maxLength={4000}
+            aria-label="Question for the agent"
+            placeholder="Ask the agent of this review something more. It still knows what it read and ran."
+            value={question}
+            onChange={(event) => setQuestion(event.target.value)}
+          />
+          <Button type="submit" disabled={!question.trim()}>
+            Ask
+          </Button>
+        </form>
+      )}
       {error && (
         <p role="alert" className="text-sm text-coral">
           {error}
