@@ -137,7 +137,12 @@ function Sidebar() {
                     <span className={collapsedHidden}>{item.label}</span>
                     {list && <LiveCount kind={list} />}
                   </Item>
-                  {list && <LiveList kind={list} />}
+                  {/* It reads the address, which is known only at request time. */}
+                  {list && (
+                    <Suspense>
+                      <LiveList kind={list} />
+                    </Suspense>
+                  )}
                 </Fragment>
               );
             })}
