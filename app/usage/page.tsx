@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { askLimits } from "@/app/actions";
 import { Limits } from "@/components/dashboard/limits";
 import { Shell } from "@/components/dashboard/shell";
 import { TopBar } from "@/components/dashboard/top-bar";
@@ -104,7 +105,7 @@ async function Usage() {
   const rows = used();
   const left = (
     <div className="@container">
-      <Limits rows={limits()} now={new Date().getTime()} />
+      <Limits provider="claude" rows={limits()} now={new Date().getTime()} check={askLimits} />
     </div>
   );
   if (!rows.length)
