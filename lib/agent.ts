@@ -12,7 +12,15 @@ import { agents as models, efforts, type Target } from "@/lib/agents";
 import { appendLog, db, read, reviewed, write } from "@/lib/db";
 import { tell as notify } from "@/lib/notify";
 import { parse } from "@/lib/diff";
-import { heads as pullHeads, token, type ChangedFile, type Remark, type Review, type Thread, type View } from "@/lib/github";
+import {
+  heads as pullHeads,
+  token,
+  type ChangedFile,
+  type Remark,
+  type Review,
+  type Thread,
+  type View,
+} from "@/lib/github";
 import { described, fetchImage } from "@/lib/images";
 import { asked, requested } from "@/lib/requests";
 import { keepShots, reviewFile, saveReview, shotsDir } from "@/lib/review";
