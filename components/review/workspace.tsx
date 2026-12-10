@@ -8,7 +8,7 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { BotIcon, ChevronDownIcon, ChevronRightIcon, FileIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { changesSince, fileAt, keepDraft, submitReview } from "@/app/actions";
+import { changesSince, fileAt, finishReview, keepDraft, submitReview } from "@/app/actions";
 import { ChangedFile } from "@/components/dashboard/changed-file";
 import { Diff } from "@/components/dashboard/diff";
 import type { Target } from "@/lib/agents";
@@ -86,6 +86,9 @@ function Workspace({
   // Chapters folded to their header. Marking one read folds it, so the next one comes up.
   const [shut, setShut] = useState<string[]>([]);
   const [viewed, setViewed] = useState<string[]>([]);
+  // After a review is sent: whether you chose to keep the session and worktree, and whether they are going.
+  const [keep, setKeep] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const which = `${pull.owner}/${pull.repository}/${pull.number}`;
   const [typing] = useState(() => {
     const kept = typed.get(which) ?? typed.set(which, new Map()).get(which)!;
@@ -796,6 +799,31 @@ function Workspace({
                 Sends the verdict, the summary and the {kept.length} checked comments. Nothing goes out before you
                 press.
               </p>
+            )}
+            {sent && !keep && (session?.live || session?.worktree) && (
+              <div className="flex flex-col gap-3 rounded-2xl border border-border p-4 text-sm">
+                <p className="text-muted-foreground">
+                  Done with this pull request? End the agent&apos;s session and delete its worktree. The review and what
+                  you sent stay.
+                </p>
+                <p className="flex flex-wrap gap-2">
+                  <Button
+                    disabled={finishing}
+                    onClick={async () => {
+                      setFinishing(true);
+                      const result = await finishReview(pull).catch(() => ({ error: "The app did not answer." }));
+                      setFinishing(false);
+                      // The session's state is asked for every two seconds, so the box goes once both are gone.
+                      setProblem(result?.error ?? "");
+                    }}
+                  >
+                    {finishing ? "Cleaning up…" : "End session and delete worktree"}
+                  </Button>
+                  <Button data-variant="quiet" onClick={() => setKeep(true)}>
+                    Keep them
+                  </Button>
+                </p>
+              </div>
             )}
           </aside>
         </div>

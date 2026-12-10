@@ -414,6 +414,19 @@ async function dropRule(id: number) {
   if (!process.env.AUTH_GITHUB_ID) removeRule(id);
 }
 
+// Done with a pull request: its session ends, and its worktree goes once the session has closed.
+async function finishReview(pr: Target) {
+  try {
+    const { target } = checked(pr);
+    stop(target);
+    for (let tries = 0; tries < 20 && (await status(target)).live; tries++)
+      await new Promise((done) => setTimeout(done, 250));
+    await cleanup(target);
+  } catch (error) {
+    return failed(error);
+  }
+}
+
 async function deleteWorktree(pr: Target) {
   try {
     await cleanup(checked(pr).target);
@@ -447,6 +460,7 @@ export {
   reviewRequests,
   changePull,
   deleteWorktree,
+  finishReview,
   keepDraft,
   refresh,
   resizeTerminal,
