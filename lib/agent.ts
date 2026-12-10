@@ -55,6 +55,8 @@ type Choice = {
   mine?: boolean;
   // The session addresses the feedback on the pull request: it changes the code and commits, instead of reviewing.
   fix?: boolean;
+  // You asked it to test the change, which the run lists as a step of its own.
+  test?: boolean;
 };
 
 // How each agent in `lib/agents.ts` is started. `inside` says whether it sits in a checkout of the pull request.
@@ -664,7 +666,17 @@ async function open(
   // How the session was started, to resume it after it ends or the server restarts.
   appendLog(
     pull,
-    JSON.stringify({ kind: "run", text: JSON.stringify({ ...choice, extra: undefined, unattended: undefined, id }) }),
+    JSON.stringify({
+      kind: "run",
+      text: JSON.stringify({
+        ...choice,
+        extra: undefined,
+        unattended: undefined,
+        test:
+          choice.test || /\b(test\w*|benchmark\w*|run|try|verify|prove|proof)\b/i.test(choice.extra ?? "") || undefined,
+        id,
+      }),
+    }),
   );
   follow(pull, session, id, choice, place, Boolean(resume));
 }
@@ -955,6 +967,7 @@ async function status(pull: Target) {
         // Fixes are done when the agent's turn ends: there is no review to wait for.
         state: at(run?.fix ? started && !session?.busy && !error : saved, started && Boolean(session?.busy)),
       },
+      ...(run?.test && !run.fix ? [{ label: "Test it, as you asked", state: at(saved, started && live) }] : []),
       ...(run?.fix ? [] : [{ label: "Save the review", state: at(saved, false) }]),
     ] satisfies { label: string; note?: string; state: "done" | "active" | "todo" | "failed" }[],
     running: Boolean(session?.busy),
