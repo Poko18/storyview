@@ -1,6 +1,6 @@
 import "server-only";
 import { start } from "@/lib/agent";
-import type { Target } from "@/lib/agents";
+import { pullOf, type Target } from "@/lib/agents";
 import { appendLog } from "@/lib/db";
 import { adopt, warm } from "@/lib/kept";
 import { freshPull, token } from "@/lib/github";
@@ -32,7 +32,7 @@ async function check() {
   );
   for (const request of arrived) {
     const { target } = planned(request);
-    if (target.owner) tell(target, request.author, request.title, `${request.author} asks for your review`, false);
+    if (target) tell(target, request.author, request.title, `${request.author} asks for your review`, false);
   }
   // ponytail: at most three automatic reviews per round, so a week of requests found at startup does not
   // start as many agents at once. The rest are announced only. Queue them if that is ever missed.
@@ -40,14 +40,13 @@ async function check() {
     .map(planned)
     .filter((plan) => plan.choice)
     .slice(0, 3)
-    .forEach((plan) => void begin(personal, plan.target, plan.choice!));
+    .forEach((plan) => void begin(personal, plan.target!, plan.choice!));
 }
 
 // Whether a rule starts the review of a request by itself, and with what.
 function planned(request: Request) {
-  const [, owner, repository, number] = request.pull.match(/^(.+)\/(.+)#(\d+)$/) ?? [];
-  const target = { owner, repository, number: Number(number) };
-  return { target, choice: owner ? starter(target, request.author) : undefined };
+  const target = pullOf(request.pull);
+  return { target, choice: target && starter(target, request.author) };
 }
 
 // A start that fails is tried twice more, a minute apart: GitHub may just have been down. The last

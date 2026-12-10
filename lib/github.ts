@@ -2,6 +2,8 @@ import "server-only";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cacheLife, cacheTag } from "next/cache";
+import { pullOf } from "@/lib/agents";
+import { count, elapsed, sum } from "@/lib/format";
 import { kept } from "@/lib/kept";
 
 type Owner = { login: string; avatar: string };
@@ -165,15 +167,7 @@ const pullTag = (owner: string, repository: string, number: number) =>
   `pull:${owner}/${repository}#${number}`.toLowerCase();
 
 const day = (time: number) => new Date(time).toISOString().slice(0, 10);
-const count = (value: number) => value.toLocaleString("en-US");
-const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
-
-function ago(iso: string) {
-  const minutes = Math.round((Date.now() - Date.parse(iso)) / 60_000);
-  if (minutes < 60) return `${Math.max(minutes, 1)}m ago`;
-  if (minutes < 60 * 24) return `${Math.round(minutes / 60)}h ago`;
-  return `${Math.round(minutes / 60 / 24)}d ago`;
-}
+const ago = (iso: string) => elapsed((Date.now() - Date.parse(iso)) / 1000);
 
 function change(trend: number[]) {
   const [before, now] = [sum(trend.slice(-8, -4)), sum(trend.slice(-4))];
@@ -751,6 +745,22 @@ async function since(token: string, owner: string, repository: string, from: str
   };
 }
 
+// A call to GitHub's REST API under /repos. A refusal throws with what GitHub said.
+async function rest(token: string, path: string, init: RequestInit = {}) {
+  const response = await fetch(`https://api.github.com/repos/${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const details = (body.errors ?? []).map((error: unknown) =>
+      typeof error === "string" ? error : JSON.stringify(error),
+    );
+    throw new Error(`GitHub: ${[body.message ?? response.statusText, ...details].join(" ")}`);
+  }
+  return body;
+}
+
 async function amend(
   token: string,
   pull: { owner: string; repository: string; number: number },
@@ -758,7 +768,6 @@ async function amend(
   value: string,
   on: boolean,
 ) {
-  const base = `https://api.github.com/repos/${pull.owner}/${pull.repository}`;
   const [path, body] = {
     reviewer: [`/pulls/${pull.number}/requested_reviewers`, { reviewers: [value] }],
     assignee: [`/issues/${pull.number}/assignees`, { assignees: [value] }],
@@ -766,15 +775,10 @@ async function amend(
       ? [`/issues/${pull.number}/labels`, { labels: [value] }]
       : [`/issues/${pull.number}/labels/${encodeURIComponent(value)}`, undefined],
   }[kind] as [string, object | undefined];
-  const response = await fetch(base + path, {
+  await rest(token, `${pull.owner}/${pull.repository}${path}`, {
     method: on ? "POST" : "DELETE",
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
     body: body && JSON.stringify(body),
   });
-  if (!response.ok) {
-    const problem = await response.json().catch(() => ({}));
-    throw new Error(`GitHub: ${problem.message ?? response.statusText}`);
-  }
 }
 
 // Your own open pull request: to draft, back to ready for review, or closed. Refuses one that is not yours.
@@ -783,17 +787,10 @@ async function setState(
   pull: { owner: string; repository: string; number: number },
   to: "draft" | "ready" | "closed",
 ) {
-  const url = `https://api.github.com/repos/${pull.owner}/${pull.repository}/pulls/${pull.number}`;
-  const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" };
-  const said = async (response: Response) => {
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(`GitHub: ${body.message ?? response.statusText}`);
-    return body as { node_id: string; user: { login: string } };
-  };
-  const now = await said(await fetch(url, { headers, cache: "no-store" }));
+  const path = `${pull.owner}/${pull.repository}/pulls/${pull.number}`;
+  const now = (await rest(token, path, { cache: "no-store" })) as { node_id: string; user: { login: string } };
   if (now.user.login !== (await viewer(token)).login) throw new Error("This pull request is not yours.");
-  if (to === "closed")
-    return void (await said(await fetch(url, { method: "PATCH", headers, body: '{"state":"closed"}' })));
+  if (to === "closed") return void (await rest(token, path, { method: "PATCH", body: '{"state":"closed"}' }));
   if (!/^[\w=-]+$/.test(now.node_id)) throw new Error("GitHub: unexpected id.");
   const change = to === "draft" ? "convertPullRequestToDraft" : "markPullRequestReadyForReview";
   await graphql(token, `mutation { ${change}(input: { pullRequestId: "${now.node_id}" }) { clientMutationId } }`);
@@ -809,26 +806,15 @@ async function submit(
     comments: { path: string; line: number; side: "LEFT" | "RIGHT"; body: string }[];
   },
 ) {
-  const response = await fetch(
-    `https://api.github.com/repos/${pull.owner}/${pull.repository}/pulls/${pull.number}/reviews`,
-    {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
-      body: JSON.stringify({
-        commit_id: review.commit,
-        event: review.event,
-        body: review.body,
-        comments: review.comments,
-      }),
-    },
-  );
-  const answer = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const details = (answer.errors ?? []).map((error: unknown) =>
-      typeof error === "string" ? error : JSON.stringify(error),
-    );
-    throw new Error(`GitHub: ${[answer.message ?? response.statusText, ...details].join(" ")}`);
-  }
+  const answer = await rest(token, `${pull.owner}/${pull.repository}/pulls/${pull.number}/reviews`, {
+    method: "POST",
+    body: JSON.stringify({
+      commit_id: review.commit,
+      event: review.event,
+      body: review.body,
+      comments: review.comments,
+    }),
+  });
   return answer.html_url as string;
 }
 
@@ -839,8 +825,8 @@ async function headsRaw(token: string, pulls: string[]): Promise<Record<string, 
     token,
     `{ ${pulls
       .map((pull, index) => {
-        const [, owner, name, number] = /^(.+)\/(.+)#(\d+)$/.exec(pull)!;
-        return `p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { pullRequest(number: ${number}) { title state isDraft reviewDecision } }`;
+        const { owner, repository, number } = pullOf(pull)!;
+        return `p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repository)}) { pullRequest(number: ${number}) { title state isDraft reviewDecision } }`;
       })
       .join("\n")} }`,
   );
@@ -930,18 +916,29 @@ async function numbersRaw(token: string, owners: string[], everywhere: boolean) 
 // Every read above comes in three: the fetch itself, a copy in Next's cache for an app that many people sign
 // in to, and the one the pages call. For the app you run yourself that one keeps the answer in the
 // database (lib/kept.ts), for `ttl` seconds as fresh.
+type Life = "minutes" | "hours";
+type Raw = (token: string, ...args: unknown[]) => Promise<unknown>;
+const raws = new Map<string, Raw>();
+async function cachedRead(name: string, life: Life, token: string, ...args: unknown[]) {
+  "use cache";
+  if (life === "hours") cacheLife("hours");
+  else cacheLife("minutes");
+  cacheTag(TAG);
+  return raws.get(name)!(token, ...args);
+}
 function stored<A extends unknown[], T>(
   name: string,
   ttl: number | ((...args: A) => number),
   raw: (token: string, ...args: A) => Promise<T>,
-  cached: (token: string, ...args: A) => Promise<T>,
+  life: Life | ((...args: A) => Life) = "minutes",
   wait = false,
   newest?: (token: string, ...args: A) => Promise<string>,
   every?: number,
 ) {
+  raws.set(name, raw as unknown as Raw);
   return (personal: string, ...args: A) =>
     process.env.AUTH_GITHUB_ID
-      ? cached(personal, ...args)
+      ? (cachedRead(name, typeof life === "string" ? life : life(...args), personal, ...args) as Promise<T>)
       : kept(
           // Per account, told by its token: after `gh auth switch` the answers of the other one do not fit.
           `${name}:${createHash("sha256").update(personal).digest("hex").slice(0, 8)}:${JSON.stringify(args)}`,
@@ -953,68 +950,18 @@ function stored<A extends unknown[], T>(
         );
 }
 
-async function viewerCached(token: string) {
-  "use cache";
-  cacheLife("minutes");
-  cacheTag(TAG);
-  return viewerRaw(token);
-}
-async function weekCached(token: string, scope: string, index: number, current: boolean) {
-  "use cache";
-  if (current) cacheLife("minutes");
-  else cacheLife("hours");
-  cacheTag(TAG);
-  return weekRaw(token, scope, index);
-}
-async function calendarCached(token: string, owners: string[]) {
-  "use cache";
-  cacheLife("minutes");
-  cacheTag(TAG);
-  return calendarRaw(token, owners);
-}
-async function pullViewsCached(token: string, owners: string[], everywhere: boolean) {
-  "use cache";
-  cacheLife("minutes");
-  cacheTag(TAG);
-  return pullViewsRaw(token, owners, everywhere);
-}
-async function openedOnCached(token: string, owners: string[], date: string) {
-  "use cache";
-  cacheLife("minutes");
-  cacheTag(TAG);
-  return openedOnRaw(token, owners, date);
-}
-async function choicesCached(token: string) {
-  "use cache";
-  cacheLife("hours");
-  cacheTag(TAG);
-  return choicesRaw(token);
-}
-async function feedCached(token: string, owners: string[], everywhere: boolean) {
-  "use cache";
-  cacheLife("minutes");
-  cacheTag(TAG);
-  return feedRaw(token, owners, everywhere);
-}
-async function numbersCached(token: string, owners: string[], everywhere: boolean) {
-  "use cache";
-  cacheLife("minutes");
-  cacheTag(TAG);
-  return numbersRaw(token, owners, everywhere);
-}
-
 const HOUR = 3600;
-const viewer = stored("viewer", HOUR, viewerRaw, viewerCached);
+const viewer = stored("viewer", HOUR, viewerRaw);
 // A week more than five weeks back hardly changes, and the year costs about 60 requests.
 const week = stored(
   "week",
   (_scope, _index, current) => (current ? 300 : 7 * 24 * HOUR),
   (personal: string, scope: string, index: number, current: boolean) => (void current, weekRaw(personal, scope, index)),
-  weekCached,
+  (_scope, _index, current) => (current ? "minutes" : "hours"),
   // The calendar is built from the weeks, so an old week would make an old calendar that counts as new.
   true,
 );
-const calendar = stored("calendar", 300, calendarRaw, calendarCached);
+const calendar = stored("calendar", 300, calendarRaw);
 // The newest update and the count of each search, in one request: an answer built from the same searches
 // is unchanged for as long as this is.
 async function newest(token: string, searches: string[]) {
@@ -1042,13 +989,12 @@ const feedNewest = (token: string, owners: string[], everywhere: boolean) =>
 // The lists and the feed ask every 15 and 30 seconds whether anything changed, and are fetched in full when
 // something did, and anyway every one and three minutes: a finished check or a new conflict does not update
 // a pull request. The counts, at some 30 searches, keep to every five minutes.
-const pullViews = stored("views", 15, pullViewsRaw, pullViewsCached, false, viewsNewest, 60);
-const openedOn = stored("opened", 120, openedOnRaw, openedOnCached);
-const choices = stored("choices", HOUR, choicesRaw, choicesCached);
-const feed = stored("feed", 30, feedRaw, feedCached, false, feedNewest, 180);
-const numbers = stored("numbers", 300, numbersRaw, numbersCached);
-// Only for the worktrees on this machine, so nothing is shared through Next's cache.
-const heads = stored("heads", 120, headsRaw, headsRaw);
+const pullViews = stored("views", 15, pullViewsRaw, "minutes", false, viewsNewest, 60);
+const openedOn = stored("opened", 120, openedOnRaw);
+const choices = stored("choices", HOUR, choicesRaw, "hours");
+const feed = stored("feed", 30, feedRaw, "minutes", false, feedNewest, 180);
+const numbers = stored("numbers", 300, numbersRaw);
+const heads = stored("heads", 120, headsRaw);
 
 export {
   fileLines,

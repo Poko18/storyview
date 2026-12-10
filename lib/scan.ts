@@ -1,17 +1,18 @@
 import "server-only";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { clone, launch, narrate, removeWorktree, reopen, sessionState, stop } from "@/lib/agent";
+import { launch, narrate, removeWorktree, stop } from "@/lib/agent";
 import { answer } from "@/lib/agent-output";
 import { scanTarget } from "@/lib/agents";
 import type { Line } from "@/lib/diff";
 import { kinds, known, noteScan, openScan, removeScan, saveFindings, scans, type Finding } from "@/lib/findings";
 import { headless } from "@/lib/headless";
+import { continueJob, cutOff, inBackground, jobSession, localClone, worktreeAt } from "@/lib/job";
 import { saveLimits } from "@/lib/usage";
 
 const exec = promisify(execFile);
@@ -56,31 +57,14 @@ const placeOf = (id: number) => path.join(homedir(), ".storyview", "scans", Stri
 // One scan: a worktree of your local clone at the branch, the agent in it with reading tools only, and
 // what it reports saved as findings. The worktree stays with the scan, so you can go on with the session.
 async function run(id: number, ask: Ask, signal: AbortSignal, told: ReturnType<typeof narrate>) {
-  const [owner, repository] = ask.repository.split("/");
-  const found = await clone({ owner, repository, number: 0 });
-  if (!found)
-    throw new Error(
-      `No local clone of ${ask.repository} found. Set REVIEW_REPOS to the folder that holds your clones.`,
-    );
+  const found = await localClone(ask.repository);
   const place = placeOf(id);
   let started = false;
-  const git = (...args: string[]) =>
-    exec("git", ["-c", "core.hooksPath=/dev/null", "-C", found.repository, ...args], {
-      timeout: 300_000,
-      signal,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
-    });
-  // A ref of its own: FETCH_HEAD belongs to whichever fetch in this clone came last.
   const ref = `refs/storyview/scan-${id}`;
   try {
     noteScan(id, { note: `Fetching ${ask.branch || "the default branch"}` });
     told.say(`# Fetching ${ask.branch || "the default branch"} of ${ask.repository}`, true);
-    await git("fetch", found.remote, `+${ask.branch || "HEAD"}:${ref}`);
-    const sha = (await git("rev-parse", ref)).stdout.trim();
-    // A scan cut off earlier may have left this folder, and SQLite hands out the number of a removed scan again.
-    await rm(place, { recursive: true, force: true });
-    await git("worktree", "prune");
-    await git("worktree", "add", "--force", "--detach", place, sha);
+    const sha = await worktreeAt(found, ask.branch, ref, place, ["--detach"], signal);
     const session = randomUUID();
     noteScan(id, { note: "The agent starts", session, sha });
     started = true;
@@ -127,33 +111,22 @@ function startScan(ask: Ask) {
   if (!ask.focus.length || !ask.focus.every((kind) => Object.hasOwn(looks, kind)))
     throw new Error("Pick what to look for.");
   const id = openScan(ask.repository, ask.branch, ask.focus.join(", "), ask.model, ask.effort);
-  const stopped = new AbortController();
-  running.set(id, stopped);
   const told = narrate(scanTarget(id));
-  void run(id, ask, stopped.signal, told)
-    .then(() => told.say("# The scan is done. Continue the session to ask the agent more.", true))
-    .catch((error) => {
-      const note = stopped.signal.aborted
-        ? "Stopped."
-        : error instanceof Error
-          ? error.message.split("\n")[0]
-          : String(error);
-      noteScan(id, { state: "failed", note });
-      told.say(`# ${note}`, true);
-    })
-    .finally(() => {
-      told.end();
-      running.delete(id);
-    });
+  inBackground(
+    running,
+    id,
+    told,
+    (signal) => run(id, ask, signal, told),
+    "The scan is done. Continue the session to ask the agent more.",
+    (note) => noteScan(id, { state: "failed", note }),
+  );
 }
 
 const stopScan = (id: number) => void running.get(Number(id))?.abort();
 
 // The scans, with one that this server no longer runs marked as failed: it was cut off by a restart.
 function listScans() {
-  for (const scan of scans())
-    if (scan.state === "running" && !running.has(scan.id))
-      noteScan(scan.id, { state: "failed", note: "Cut off by a restart of the app." });
+  cutOff(running, scans(), (id) => noteScan(id, { state: "failed", note: "Cut off by a restart of the app." }));
   return scans();
 }
 
@@ -161,29 +134,26 @@ const scanOf = (id: number) => scans().find((scan) => scan.id === Number(id));
 
 // The session of a scan: whether it runs, is open in a terminal, or can be opened again.
 function scanSession(id: number) {
-  const scan = scanOf(id);
-  const state = sessionState(scanTarget(Number(id)));
-  const scanning = running.has(Number(id));
-  return {
-    scanning,
-    live: state.live && !scanning,
-    resumable: Boolean(scan?.session) && !scanning && !state.live && existsSync(placeOf(Number(id))),
-  };
+  const { working, ...rest } = jobSession(
+    running,
+    Number(id),
+    scanTarget(Number(id)),
+    scanOf(id)?.session,
+    placeOf(Number(id)),
+  );
+  return { scanning: working, ...rest };
 }
 
-// Opens the agent's session of a finished scan in a terminal, in its worktree, to ask it more.
+// Opens the agent's session of a finished scan, with reading tools only.
 async function continueScan(id: number) {
   const scan = scanOf(id);
-  if (!scan?.session) throw new Error("This scan has no session to go on with.");
-  if (running.has(scan.id)) throw new Error("The scan is still running.");
-  if (!existsSync(placeOf(scan.id))) throw new Error("The worktree of this scan is gone. Start a new scan.");
-  await reopen(
-    scanTarget(scan.id),
-    placeOf(scan.id),
-    scan.session,
-    scan.model || "Sonnet 5.5",
-    scan.effort || "Medium",
-    `${scan.repository}@${scan.branch || "HEAD"}`,
+  await continueJob(
+    running,
+    "scan",
+    scan,
+    scanTarget(Number(id)),
+    placeOf(Number(id)),
+    `${scan?.repository}@${scan?.branch || "HEAD"}`,
   );
 }
 

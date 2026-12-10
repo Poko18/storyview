@@ -2,11 +2,10 @@ import "server-only";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { clone, installed, narrate, SHARED, removeWorktree, reopen, sessionState, stop } from "@/lib/agent";
+import { clone, installed, narrate, SHARED, removeWorktree, stop } from "@/lib/agent";
 import { answer } from "@/lib/agent-output";
 import { agents, efforts, repairTarget } from "@/lib/agents";
 import { parse, type Line } from "@/lib/diff";
@@ -22,6 +21,7 @@ import {
   type Result,
 } from "@/lib/findings";
 import { headless } from "@/lib/headless";
+import { continueJob, cutOff, inBackground, jobSession, localClone, worktreeAt } from "@/lib/job";
 
 const exec = promisify(execFile);
 
@@ -53,32 +53,17 @@ const prompt = (repair: Repair, list: Finding[]) =>
 // One repair: a worktree of your local clone on a new branch from the newest commit of the branch the findings
 // were found on, and the agent in it, allowed to change files. What it fixed moves to Fixed on the board.
 async function run(repair: Repair, signal: AbortSignal, told: ReturnType<typeof narrate>) {
-  const [owner, repository] = repair.repository.split("/");
-  const found = await clone({ owner, repository, number: 0 });
-  if (!found)
-    throw new Error(
-      `No local clone of ${repair.repository} found. Set REVIEW_REPOS to the folder that holds your clones.`,
-    );
+  const found = await localClone(repair.repository);
   const list = findings().filter((finding) => repair.findings.includes(finding.id));
   if (!list.length) throw new Error("Its findings are gone.");
   const place = placeOf(repair.id);
-  const git = (...args: string[]) =>
-    exec("git", ["-c", "core.hooksPath=/dev/null", "-C", found.repository, ...args], {
-      timeout: 300_000,
-      signal,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
-    });
   const ref = `refs/storyview/repair-${repair.id}`;
   const from = repair.branch || "the default branch";
   try {
     noteRepair(repair.id, { note: `Fetching ${from}` });
     told.say(`# Fetching ${from} of ${repair.repository}`, true);
-    await git("fetch", found.remote, `+${repair.branch || "HEAD"}:${ref}`);
-    const sha = (await git("rev-parse", ref)).stdout.trim();
-    // SQLite hands out the number of a removed repair again, and with it the folder and the branch name.
-    await rm(place, { recursive: true, force: true });
-    await git("worktree", "prune");
-    await git("worktree", "add", "--force", "-B", branchOf(repair.id), place, sha);
+    // `-B`: SQLite hands out the number of a removed repair again, and with it the branch name.
+    const sha = await worktreeAt(found, repair.branch, ref, place, ["-B", branchOf(repair.id)], signal);
     await installed(found.repository, place);
     const session = randomUUID();
     noteRepair(repair.id, { note: "The agent starts", session, sha });
@@ -120,26 +105,17 @@ async function run(repair: Repair, signal: AbortSignal, told: ReturnType<typeof 
 }
 
 function begin(repair: Repair) {
-  const stopped = new AbortController();
-  running.set(repair.id, stopped);
   noteRepair(repair.id, { state: "running", note: "Starting" });
   const told = narrate(repairTarget(repair.id));
-  void run(repair, stopped.signal, told)
-    .then(() => told.say("# The repair is done. Continue the session to ask the agent for more.", true))
-    .catch((error) => {
-      const note = stopped.signal.aborted
-        ? "Stopped."
-        : error instanceof Error
-          ? error.message.split("\n")[0]
-          : String(error);
-      noteRepair(repair.id, { state: "failed", note });
-      told.say(`# ${note}`, true);
-    })
-    .finally(() => {
-      told.end();
-      running.delete(repair.id);
-      pump();
-    });
+  inBackground(
+    running,
+    repair.id,
+    told,
+    (signal) => run(repair, signal, told),
+    "The repair is done. Continue the session to ask the agent for more.",
+    (note) => noteRepair(repair.id, { state: "failed", note }),
+    pump,
+  );
 }
 
 // Starts queued repairs, the oldest first, while there is room.
@@ -177,43 +153,27 @@ function startRepairs(ids: number[], together: boolean, model: string, effort: s
 
 // The repairs, with one that this server no longer runs marked as failed: it was cut off by a restart.
 function listRepairs() {
-  for (const repair of repairs())
-    if (repair.state === "running" && !running.has(repair.id))
-      noteRepair(repair.id, { state: "failed", note: "Cut off by a restart of the app." });
+  cutOff(running, repairs(), (id) => noteRepair(id, { state: "failed", note: "Cut off by a restart of the app." }));
   pump();
   return repairs();
 }
 
 const repairOf = (id: number) => repairs().find((repair) => repair.id === Number(id));
 
-function repairSession(id: number) {
-  const repair = repairOf(id);
-  const state = sessionState(repairTarget(Number(id)));
-  const working = running.has(Number(id));
-  return {
-    working,
-    live: state.live && !working,
-    resumable: Boolean(repair?.session) && !working && !state.live && existsSync(placeOf(Number(id))),
-  };
-}
+const repairSession = (id: number) =>
+  jobSession(running, Number(id), repairTarget(Number(id)), repairOf(id)?.session, placeOf(Number(id)));
 
-// Opens the agent's session of a finished repair in a terminal, in its worktree, to ask it for more. It may
-// still change files there.
-async function continueRepair(id: number) {
-  const repair = repairOf(id);
-  if (!repair?.session) throw new Error("This repair has no session to go on with.");
-  if (running.has(repair.id)) throw new Error("The repair is still running.");
-  if (!existsSync(placeOf(repair.id))) throw new Error("The worktree of this repair is gone.");
-  await reopen(
-    repairTarget(repair.id),
-    placeOf(repair.id),
-    repair.session,
-    repair.model,
-    repair.effort,
-    `${repair.repository}@${branchOf(repair.id)}`,
+// Opens the agent's session of a finished repair. It may still change files there.
+const continueRepair = (id: number) =>
+  continueJob(
+    running,
+    "repair",
+    repairOf(id),
+    repairTarget(Number(id)),
+    placeOf(Number(id)),
+    `${repairOf(id)?.repository}@${branchOf(Number(id))}`,
     true,
   );
-}
 
 const endRepairSession = (id: number) => stop(repairTarget(Number(id)));
 const stopRepair = (id: number) => {

@@ -11,5 +11,15 @@ type Target = { owner: string; repository: string; number: number };
 const scanTarget = (id: number): Target => ({ owner: "-", repository: "scan", number: id });
 const repairTarget = (id: number): Target => ({ owner: "-", repository: "repair", number: id });
 
-export { agents, efforts, repairTarget, scanTarget };
+// A pull request as "owner/repository#number", the name the database and the sessions keep it under.
+const pullName = (pull: Target) => `${pull.owner}/${pull.repository}#${pull.number}`;
+const pullOf = (name: string): Target | undefined => {
+  const [, owner, repository, number] = /^(.+)\/(.+)#(\d+)$/.exec(name) ?? [];
+  return owner ? { owner, repository, number: Number(number) } : undefined;
+};
+// Its page in the app, and its short name, "repository #number".
+const pullPage = (name: string) => `/pulls/${name.replace("#", "/")}`;
+const pullShort = (name: string) => name.slice(name.indexOf("/") + 1).replace("#", " #");
+
+export { agents, efforts, pullName, pullOf, pullPage, pullShort, repairTarget, scanTarget };
 export type { Target };

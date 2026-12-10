@@ -8,6 +8,7 @@ import { TopBar } from "@/components/dashboard/top-bar";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { TableSkeleton } from "@/components/dashboard/skeletons";
 import { countMissing } from "@/lib/agent";
+import { pullPage, pullShort } from "@/lib/agents";
 import { cost, limits, used, type Tokens, type Used } from "@/lib/usage";
 
 const DAY = 86_400_000;
@@ -118,8 +119,7 @@ async function Usage() {
       </>
     );
 
-  const models = [...new Set(rows.map((row) => row.model))].map((model) => {
-    const of = rows.filter((row) => row.model === model);
+  const models = [...Map.groupBy(rows, (row) => row.model)].map(([model, of]) => {
     const sum = (key: keyof Tokens) => of.reduce((all, row) => all + row[key], 0);
     return [
       model,
@@ -155,10 +155,10 @@ async function Usage() {
         rows={rows.map((row) => [
           <Link
             key="pull"
-            href={row.pull.includes("#") ? `/pulls/${row.pull.replace("#", "/")}` : "/findings"}
+            href={row.pull.includes("#") ? pullPage(row.pull) : "/findings"}
             className="text-foreground hover:underline"
           >
-            {row.pull.slice(row.pull.indexOf("/") + 1).replace("#", " #")}
+            {pullShort(row.pull)}
           </Link>,
           row.model,
           new Date(row.at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }),
