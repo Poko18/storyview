@@ -15,7 +15,7 @@ const verdicts: Record<Verdict, Badge> = {
   approved: { label: "Approved", swatch: "bg-mint" },
   changes: { label: "Changes requested", swatch: "bg-amber" },
   required: { label: "Review required", swatch: "bg-lilac" },
-  none: { label: "No review", swatch: "bg-ink-500" },
+  none: { label: "No verdict", swatch: "bg-ink-500" },
   draft: { label: "Draft", swatch: "bg-sun" },
   merged: { label: "Merged", swatch: "bg-iris" },
   closed: { label: "Closed", swatch: "bg-ink-600" },
