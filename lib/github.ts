@@ -867,7 +867,7 @@ function stored<A extends unknown[], T>(
   raw: (token: string, ...args: A) => Promise<T>,
   cached: (token: string, ...args: A) => Promise<T>,
   wait = false,
-  changed?: (token: string, since: number, ...args: A) => Promise<boolean>,
+  newest?: (token: string, ...args: A) => Promise<string>,
   every?: number,
 ) {
   return (personal: string, ...args: A) =>
@@ -879,7 +879,7 @@ function stored<A extends unknown[], T>(
           typeof ttl === "number" ? ttl : ttl(...args),
           () => raw(personal, ...args),
           wait,
-          changed && ((since) => changed(personal, since, ...args)),
+          newest && (() => newest(personal, ...args)),
           every,
         );
 }
@@ -946,34 +946,37 @@ const week = stored(
   true,
 );
 const calendar = stored("calendar", 300, calendarRaw, calendarCached);
-// Whether a pull request that these answers can hold was updated since `since`, in one request that asks
-// each search for its count only. Your own lists reach outside the organizations when `everywhere`.
-async function updatedSince(token: string, since: number, owners: string[], everywhere: boolean) {
-  // GitHub's search index runs up to about a minute behind.
-  const after = new Date(since - 60_000).toISOString().replace(/\.\d+Z$/, "Z");
-  const scopes = [
-    owners.map((owner) => `user:${owner}`).join(" "),
-    ...(everywhere ? ["review-requested:@me", "involves:@me"] : []),
-  ];
+// The newest update and the count of each search, in one request: an answer built from the same searches
+// is unchanged for as long as this is.
+async function newest(token: string, searches: string[]) {
   const data = await graphql(
     token,
-    `{ ${scopes
+    `{ ${searches
       .map(
-        (scope, index) =>
-          `s${index}: search(type: ISSUE, first: 0, query: ${JSON.stringify(`is:pr updated:>${after} ${scope}`)}) { issueCount }`,
+        (search, index) =>
+          `s${index}: search(type: ISSUE, first: 1, query: ${JSON.stringify(`is:pr sort:updated-desc ${search}`)}) { issueCount nodes { ... on PullRequest { updatedAt } } }`,
       )
       .join(" ")} }`,
   );
-  return Object.values(data as Record<string, { issueCount: number }>).some((found) => found.issueCount > 0);
+  return JSON.stringify(Object.values(data));
 }
+const viewsNewest = (token: string, owners: string[], everywhere: boolean) => {
+  const scope = owners.map((owner) => `user:${owner}`).join(" ");
+  return newest(
+    token,
+    views.map((view) => `${view.filter} ${everywhere && view.filter ? "" : scope}`),
+  );
+};
+const feedNewest = (token: string, owners: string[], everywhere: boolean) =>
+  newest(token, [`involves:@me ${everywhere ? "" : owners.map((owner) => `user:${owner}`).join(" ")}`]);
 
 // The lists and the feed ask every 15 and 30 seconds whether anything changed, and are fetched in full when
 // something did, and anyway every one and three minutes: a finished check or a new conflict does not update
 // a pull request. The counts, at some 30 searches, keep to every five minutes.
-const pullViews = stored("views", 15, pullViewsRaw, pullViewsCached, false, updatedSince, 60);
+const pullViews = stored("views", 15, pullViewsRaw, pullViewsCached, false, viewsNewest, 60);
 const openedOn = stored("opened", 120, openedOnRaw, openedOnCached);
 const choices = stored("choices", HOUR, choicesRaw, choicesCached);
-const feed = stored("feed", 30, feedRaw, feedCached, false, updatedSince, 180);
+const feed = stored("feed", 30, feedRaw, feedCached, false, feedNewest, 180);
 const numbers = stored("numbers", 300, numbersRaw, numbersCached);
 
 export {

@@ -25,13 +25,15 @@ function RefreshButton() {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     let stamp: number | undefined;
+    // Newer answers that came in while the page was drawn are newer than the first stamp asked for here.
+    const drawn = Date.now() - 5000;
     let live = true;
     const ask = async () => {
       const now = await fresh().catch(() => null);
       if (!live) return;
       setState(now);
       // A newer answer is in than the one the page was drawn from.
-      if (now && stamp !== undefined && now.stamp > stamp) router.refresh();
+      if (now && now.stamp > (stamp ?? drawn)) router.refresh();
       stamp = now?.stamp ?? stamp;
       timer = setTimeout(ask, now?.refreshing ? 1500 : 5000);
     };

@@ -11,8 +11,8 @@ type Kept = {
   failed: Map<string, { message: string; at: number }>;
   // When each answer last came back different from the one before: what makes a page redraw.
   changed: Map<string, number>;
-  // When each answer was last fetched in full, and not only checked for changes.
-  full: Map<string, number>;
+  // When each answer was last fetched in full, and what `newest` said just before.
+  full: Map<string, { at: number; version?: string }>;
   // Counts the changes after which every answer is old. See `refresh`.
   changes: number;
   // No fetch behind a page before this moment: GitHub said the rate limit is used up.
@@ -77,24 +77,27 @@ const due = (key: string, ttl: number) =>
   Date.now() - (state.failed.get(key)?.at ?? 0) > 30_000;
 
 // `ttl` is how many seconds an answer counts as fresh. Only the first ask for a key waits for GitHub,
-// unless `wait` says an old answer will not do: then it is given only when the fetch fails. `changed` asks
-// GitHub cheaply whether anything the answer holds changed since a moment: when nothing did, the answer
-// is kept and counts as fresh again, until it is `every` seconds old, for what the check cannot see.
+// unless `wait` says an old answer will not do: then it is given only when the fetch fails. `newest` asks
+// GitHub cheaply for something that moves whenever what the answer holds is updated: while it says what it
+// said before the last full fetch, the answer is kept and counts as fresh again, until that fetch is `every`
+// seconds old, for what `newest` cannot see.
 async function kept<T>(
   key: string,
   ttl: number,
   fetch: () => Promise<T>,
   wait = false,
-  changed?: (since: number) => Promise<boolean>,
+  newest?: () => Promise<string>,
   every = 300,
 ): Promise<T> {
   const load = async () => {
+    // A failed check is no reason to skip the fetch.
+    const version = newest ? await newest().catch(() => undefined) : undefined;
     const row = saved(key);
-    const full = state.full.get(key) ?? 0;
-    if (changed && row && row.at > 0 && Date.now() - full < every * 1000 && !(await changed(row.at)))
+    const last = state.full.get(key);
+    if (version && version === last?.version && row && row.at > 0 && Date.now() - last.at < every * 1000)
       return JSON.parse(row.value) as T;
     const value = await fetch();
-    state.full.set(key, Date.now());
+    state.full.set(key, { at: Date.now(), version });
     return value;
   };
   state.loaders.set(key, { load, ttl, read: Date.now() });
