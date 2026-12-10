@@ -7,7 +7,7 @@ import { BellIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { approveRequest, dismissNotice, dismissRequest, reviewRequests } from "@/app/actions";
+import { approveRequest, dismissAll, dismissNotice, dismissRequest, reviewRequests } from "@/app/actions";
 import { Start } from "@/components/review/start";
 
 type Request = Awaited<ReturnType<typeof reviewRequests>>["requests"][number];
@@ -116,9 +116,17 @@ function Requests() {
             {requests.length + notices.length > 1 && (
               <Button
                 data-variant="quiet"
-                onClick={() => {
-                  requests.forEach(drop);
-                  notices.forEach((notice) => void dismissNotice(notice.id).catch(() => {}));
+                onClick={async () => {
+                  const failed = await dismissAll(
+                    requests.map((request) => request.pull),
+                    notices.map((notice) => notice.id),
+                  ).then(
+                    () => false,
+                    () => true,
+                  );
+                  setProblem(failed ? "The app did not answer. Nothing was dismissed." : "");
+                  if (failed) return;
+                  setRequests([]);
                   setNotices([]);
                 }}
               >

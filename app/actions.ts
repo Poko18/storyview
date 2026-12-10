@@ -265,6 +265,13 @@ async function dismissRequest(pull: string) {
   dismiss(String(pull));
 }
 
+// What the bell showed, not all there is: a request or notice that came in since stays.
+async function dismissAll(pulls: string[], ids: number[]) {
+  if (process.env.AUTH_GITHUB_ID) return;
+  pulls.forEach((pull) => dismiss(String(pull)));
+  ids.forEach((id) => dropNotice(Number(id)));
+}
+
 // Approves a pull request as it is now, with no comment, straight from its notification.
 async function approveRequest(pr: Target) {
   try {
@@ -480,6 +487,7 @@ export {
   scan,
   keepRule,
   approveRequest,
+  dismissAll,
   dismissRequest,
   reviewRequests,
   dismissNotice,
