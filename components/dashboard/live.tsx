@@ -124,10 +124,10 @@ function LiveList({ kind }: { kind: Kind }) {
             busy: row.busy,
           }))
         : data.scans.map((row) => ({
-            key: String(row.id),
-            to: `/findings/scans/${row.id}`,
-            title: `${row.busy ? "Scanning" : "Scan of"} ${row.repository.slice(row.repository.indexOf("/") + 1)}`,
-            note: row.note || "Looking for bugs",
+            key: `${row.kind}-${row.id}`,
+            to: `/findings/${row.kind}s/${row.id}`,
+            title: `${row.busy ? (row.kind === "scan" ? "Scanning" : "Repairing") : row.kind === "scan" ? "Scan of" : "Repair of"} ${row.repository.slice(row.repository.indexOf("/") + 1)}`,
+            note: row.note || (row.kind === "scan" ? "Looking for bugs" : "Fixing findings"),
             busy: row.busy,
           }));
 

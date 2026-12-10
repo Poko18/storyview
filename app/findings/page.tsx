@@ -7,6 +7,7 @@ import { Sidebar } from "@/components/dashboard/sidebar";
 import { TableSkeleton } from "@/components/dashboard/skeletons";
 import { findings } from "@/lib/findings";
 import { choices, token } from "@/lib/github";
+import { listRepairs } from "@/lib/repair";
 import { listScans } from "@/lib/scan";
 
 async function Loaded() {
@@ -20,6 +21,7 @@ async function Loaded() {
   return (
     <Findings
       scans={listScans()}
+      repairs={listRepairs()}
       findings={findings()}
       repositories={(found?.repositories ?? []).map((value) => ({ value }))}
     />
@@ -34,7 +36,7 @@ export default function FindingsPage() {
         <div className="flex flex-col gap-2">
           <h1 className="text-4xl font-medium tracking-tight">Findings</h1>
           <p className="text-lg text-muted-foreground">
-            Let an agent look through a repository for bugs and improvements
+            Agents scan your repositories for bugs, and repair the ones you pick
           </p>
         </div>
       </div>

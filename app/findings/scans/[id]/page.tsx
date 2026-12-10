@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { Chip, kindLabel, tones } from "@/components/dashboard/finding-parts";
-import { ScanSession } from "@/components/dashboard/scan-session";
+import { RunSession } from "@/components/dashboard/run-session";
 import { Shell } from "@/components/dashboard/shell";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { Bone } from "@/components/dashboard/skeletons";
@@ -42,7 +42,7 @@ async function Detail({ params }: { params: Params }) {
           <span className={scan.state === "failed" ? "text-coral" : ""}>{scan.note}</span>
         </p>
       </div>
-      <ScanSession id={scan.id} />
+      <RunSession kind="scan" id={scan.id} />
       {found.length > 0 && (
         <section aria-label="Findings of this scan" className="flex flex-col gap-3">
           <h2 className="text-xl font-medium">

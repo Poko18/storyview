@@ -98,19 +98,30 @@ puts it back as it came.
 The Findings page is a bug finder. Pick up to five repositories, a branch (the default one when left empty) and what
 to look for: bugs, security, performance, improvements or missing tests. For each repository the app makes a worktree
 of your local clone at that branch and runs Claude Code in it without a terminal, with reading tools only and the
-same limits as a review. What the agent reports lands on a board with four columns: To triage (decide), To fix (you want it fixed, and can
-copy it as a task for an agent), Fixed and Dismissed. Findings are grouped by repository, and the bar above the
+same limits as a review. What the agent reports lands on a board with four columns: To triage (decide), To fix (you want it fixed), Fixed
+and Dismissed. Findings are grouped by repository, and the bar above the
 board searches them and filters by repository, kind and severity. A finding opens in a modal over the board, and the button beside its title shows it full screen, on a page of its
 own. Both have three views. **Story** tells what somebody would notice, how the code gets
 there step by step with the lines that show it, and the change that would fix it. **Files** shows the files it points
 at from the scanned commit, with the fix as removed and added lines and the lines of each step marked, and arrows that
 show more of the file. **Session** is the agent that found it. The app looks up every quoted line in the scanned
 commit and says whether it found it. A later scan is told what earlier ones reported,
-so fixed and dismissed findings do not come back. The scans are listed above the board with their progress, and
-**Session** on a scan shows what its agent reads and says as it goes. When the scan ends, **Continue session** opens
-that same Claude Code session in a terminal, in the worktree of the scan and with reading tools only, so you can ask it
-about what it found. The worktree and the session stay until you remove the scan. The organization picked in the
-sidebar narrows the repositories you can scan, the scans and the findings. The tokens of a scan show on the Usage page.
+so fixed and dismissed findings do not come back.
+
+A repair fixes findings. Tick findings on the board, or press **Repair** on one, and pick **Together** (one session per
+repository and branch, fixing them one after another) or **One by one** (one session per finding, three at once, the
+rest waiting their turn). Each repair fetches the newest commit of the branch its findings were found on, makes a
+worktree on a new local branch `storyview/repair-<n>` from it, and runs Claude Code there in auto mode: it can change
+files, run the checks and commit each fix, but `git push` and changes to the remotes and git config are refused, so
+nothing leaves your machine. While it works its findings sit in an **In repair** column; what it fixed moves to Fixed
+with a link to the branch. The repair's page lists what became of each finding with its commit, the session, and the
+diff of the branch.
+
+**Sessions**, the other view of the page, lists the scans and repairs with their progress. A scan's or a repair's page
+shows what its agent reads and says as it goes. When it ends, **Continue session** opens that same Claude Code session
+in a terminal, in its worktree, to ask it more (a scan's with reading tools only). The worktree and the session stay
+until you remove the scan or repair; removing a repair also deletes its branch. The organization picked in the sidebar
+narrows the repositories you can scan, the scans, the repairs and the findings. Their tokens show on the Usage page.
 
 ## Usage
 

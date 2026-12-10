@@ -60,6 +60,22 @@ function db() {
       tools INTEGER NOT NULL,
       at TEXT NOT NULL
     );
+    -- An agent that fixes findings on a branch of its own. See lib/findings.ts.
+    CREATE TABLE IF NOT EXISTS repairs (
+      id INTEGER PRIMARY KEY,
+      repository TEXT NOT NULL,
+      branch TEXT NOT NULL,        -- the branch it starts from, empty for the default branch
+      findings TEXT NOT NULL,      -- their ids as JSON
+      state TEXT NOT NULL,         -- queued, running, done or failed
+      note TEXT NOT NULL,
+      tools INTEGER NOT NULL,
+      at TEXT NOT NULL,
+      session TEXT NOT NULL,
+      sha TEXT NOT NULL,           -- the commit it starts from
+      model TEXT NOT NULL,
+      effort TEXT NOT NULL,
+      results TEXT NOT NULL        -- what became of each finding, as JSON
+    );
     CREATE TABLE IF NOT EXISTS findings (
       id INTEGER PRIMARY KEY,
       scan INTEGER NOT NULL,
