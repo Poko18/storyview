@@ -867,6 +867,7 @@ function stored<A extends unknown[], T>(
   raw: (token: string, ...args: A) => Promise<T>,
   cached: (token: string, ...args: A) => Promise<T>,
   wait = false,
+  changed?: (token: string, since: number, ...args: A) => Promise<boolean>,
 ) {
   return (personal: string, ...args: A) =>
     process.env.AUTH_GITHUB_ID
@@ -877,6 +878,7 @@ function stored<A extends unknown[], T>(
           typeof ttl === "number" ? ttl : ttl(...args),
           () => raw(personal, ...args),
           wait,
+          changed && ((since) => changed(personal, since, ...args)),
         );
 }
 
@@ -942,13 +944,34 @@ const week = stored(
   true,
 );
 const calendar = stored("calendar", 300, calendarRaw, calendarCached);
-// How long each counts as fresh is also how often an open page asks GitHub again: the lists every minute,
-// the heavier feed and the counts less often.
-const pullViews = stored("views", 60, pullViewsRaw, pullViewsCached);
+// Whether a pull request that these answers can hold was updated since `since`, in one request that asks
+// each search for its count only. Your own lists reach outside the organizations when `everywhere`.
+async function updatedSince(token: string, since: number, owners: string[], everywhere: boolean) {
+  // GitHub's search index runs up to about a minute behind.
+  const after = new Date(since - 60_000).toISOString().replace(/\.\d+Z$/, "Z");
+  const scopes = [
+    owners.map((owner) => `user:${owner}`).join(" "),
+    ...(everywhere ? ["review-requested:@me", "involves:@me"] : []),
+  ];
+  const data = await graphql(
+    token,
+    `{ ${scopes
+      .map(
+        (scope, index) =>
+          `s${index}: search(type: ISSUE, first: 0, query: ${JSON.stringify(`is:pr updated:>${after} ${scope}`)}) { issueCount }`,
+      )
+      .join(" ")} }`,
+  );
+  return Object.values(data as Record<string, { issueCount: number }>).some((found) => found.issueCount > 0);
+}
+
+// How long each counts as fresh is also how often an open page asks GitHub whether anything changed, and
+// fetches it in full only when something did.
+const pullViews = stored("views", 15, pullViewsRaw, pullViewsCached, false, updatedSince);
 const openedOn = stored("opened", 120, openedOnRaw, openedOnCached);
 const choices = stored("choices", HOUR, choicesRaw, choicesCached);
-const feed = stored("feed", 180, feedRaw, feedCached);
-const numbers = stored("numbers", 300, numbersRaw, numbersCached);
+const feed = stored("feed", 30, feedRaw, feedCached, false, updatedSince);
+const numbers = stored("numbers", 60, numbersRaw, numbersCached, false, updatedSince);
 
 export {
   fileLines,

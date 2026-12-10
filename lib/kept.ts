@@ -9,6 +9,8 @@ type Kept = {
   busy: Map<string, Promise<unknown>>;
   // The last fetch of a key that failed, until one succeeds.
   failed: Map<string, { message: string; at: number }>;
+  // When each answer last came back different from the one before: what makes a page redraw.
+  changed: Map<string, number>;
   // Counts the changes after which every answer is old. See `refresh`.
   changes: number;
   // No fetch behind a page before this moment: GitHub said the rate limit is used up.
@@ -21,6 +23,7 @@ const state = (store.storyviewKept ??= {} as Kept);
 state.loaders ??= new Map();
 state.busy ??= new Map();
 state.failed ??= new Map();
+state.changed ??= new Map();
 state.changes ??= 0;
 state.quiet ??= 0;
 
@@ -40,10 +43,12 @@ function refresh(key: string, load: () => Promise<unknown>, behind = false) {
     going = (behind && state.outside ? state.outside(load) : load())
       .then(
         (value) => {
+          const text = JSON.stringify(value);
+          if (saved(key)?.value !== text || !state.changed.has(key)) state.changed.set(key, Date.now());
           // An answer asked for before you changed something may not hold the change. It is kept, as old.
           db()
             .prepare("INSERT OR REPLACE INTO github (key, value, at) VALUES (?, ?, ?)")
-            .run(key, JSON.stringify(value), changes === state.changes ? Date.now() : 0);
+            .run(key, text, changes === state.changes ? Date.now() : 0);
           state.failed.delete(key);
           return value;
         },
@@ -69,8 +74,22 @@ const due = (key: string, ttl: number) =>
   Date.now() - (state.failed.get(key)?.at ?? 0) > 30_000;
 
 // `ttl` is how many seconds an answer counts as fresh. Only the first ask for a key waits for GitHub,
-// unless `wait` says an old answer will not do: then it is given only when the fetch fails.
-async function kept<T>(key: string, ttl: number, load: () => Promise<T>, wait = false): Promise<T> {
+// unless `wait` says an old answer will not do: then it is given only when the fetch fails. `changed` asks
+// GitHub cheaply whether anything the answer holds changed since a moment: when nothing did, the answer
+// is kept and counts as fresh again, for up to five minutes, after which it is fetched in full anyway.
+async function kept<T>(
+  key: string,
+  ttl: number,
+  fetch: () => Promise<T>,
+  wait = false,
+  changed?: (since: number) => Promise<boolean>,
+): Promise<T> {
+  const load = async () => {
+    const row = saved(key);
+    if (changed && row && row.at > 0 && Date.now() - row.at < 300_000 && !(await changed(row.at)))
+      return JSON.parse(row.value) as T;
+    return fetch();
+  };
   state.loaders.set(key, { load, ttl, read: Date.now() });
   const row = saved(key);
   if (!row) return refresh(key, load) as Promise<T>;
@@ -114,7 +133,7 @@ function freshness() {
   const ats = shown.map((key) => saved(key)?.at).filter((at): at is number => Boolean(at));
   return {
     refreshing: shown.some((key) => state.busy.has(key)),
-    stamp: Math.max(0, ...ats),
+    stamp: Math.max(0, ...shown.map((key) => state.changed.get(key) ?? saved(key)?.at ?? 0)),
     age: ats.length ? Math.round((Date.now() - Math.min(...ats)) / 1000) : null,
     error: shown.map((key) => state.failed.get(key)?.message).find(Boolean) ?? null,
   };
