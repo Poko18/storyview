@@ -2,7 +2,8 @@
 
 import { Button } from "@ui-sdk/react/button";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
-import { ArrowLeftIcon } from "lucide-react";
+import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
+import { ArrowLeftIcon, Maximize2Icon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -17,7 +18,16 @@ import { ScanSession } from "./scan-session";
 const modes = ["Story", "Files", "Session"];
 
 // One finding, read like a review: its story, the files it points at, and the session of the agent that found it.
-function FindingPage({ finding, files }: { finding: Finding; files: { path: string; lines: Line[] }[] }) {
+// Opened from the board it is a modal over it, and "Full screen" loads its address as a page.
+function FindingPage({
+  finding,
+  files,
+  modal = false,
+}: {
+  finding: Finding;
+  files: { path: string; lines: Line[] }[];
+  modal?: boolean;
+}) {
   const router = useRouter();
   const [mode, setMode] = useState("Story");
   const move = async (status: Finding["status"]) => {
@@ -25,14 +35,40 @@ function FindingPage({ finding, files }: { finding: Finding; files: { path: stri
     router.refresh();
   };
 
-  return (
+  const title = (
+    <h1 className={modal ? "text-2xl font-medium" : "text-3xl font-medium tracking-tight"}>{finding.title}</h1>
+  );
+  const body = (
     <>
       <div className="flex flex-col gap-3">
-        <Link href="/findings" className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-          <ArrowLeftIcon aria-hidden="true" className="size-4" />
-          All findings
-        </Link>
-        <h1 className="text-3xl font-medium tracking-tight">{finding.title}</h1>
+        {modal ? (
+          <div className="flex items-start gap-3">
+            <DialogTitle render={title} className="min-w-0 flex-1" />
+            {/* The address is already the finding's: loaded anew, it is its own page, not this modal. */}
+            <Button
+              data-variant="ghost"
+              aria-label="Full screen"
+              title="Full screen"
+              onClick={() => window.location.reload()}
+            >
+              <Maximize2Icon aria-hidden="true" className="size-4" />
+            </Button>
+            <DialogClose render={<Button data-variant="ghost" aria-label="Close" />}>
+              <XIcon aria-hidden="true" className="size-4" />
+            </DialogClose>
+          </div>
+        ) : (
+          <>
+            <Link
+              href="/findings"
+              className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+            >
+              <ArrowLeftIcon aria-hidden="true" className="size-4" />
+              All findings
+            </Link>
+            {title}
+          </>
+        )}
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <Chip className={tones[finding.severity]}>{finding.severity}</Chip>
           <Chip>{kindLabel(finding.kind)}</Chip>
@@ -92,6 +128,15 @@ function FindingPage({ finding, files }: { finding: Finding; files: { path: stri
         ))}
       {mode === "Session" && <ScanSession id={finding.scan} />}
     </>
+  );
+  if (!modal) return body;
+  return (
+    <Dialog defaultOpen onOpenChange={(open) => !open && router.back()}>
+      <DialogBackdrop />
+      <DialogContent data-variant="finding" className="flex flex-col gap-6">
+        {body}
+      </DialogContent>
+    </Dialog>
   );
 }
 

@@ -100,7 +100,8 @@ to look for: bugs, security, performance, improvements or missing tests. For eac
 of your local clone at that branch and runs Claude Code in it without a terminal, with reading tools only and the
 same limits as a review. What the agent reports lands on a board with four columns: To triage (decide), To fix (you want it fixed, and can
 copy it as a task for an agent), Fixed and Dismissed. Findings are grouped by repository, and the bar above the
-board searches them and filters by repository, kind and severity. A finding opens on a page of its own with three views. **Story** tells what somebody would notice, how the code gets
+board searches them and filters by repository, kind and severity. A finding opens in a modal over the board, and the button beside its title shows it full screen, on a page of its
+own. Both have three views. **Story** tells what somebody would notice, how the code gets
 there step by step with the lines that show it, and the change that would fix it. **Files** shows the files it points
 at from the scanned commit, with the fix as removed and added lines and the lines of each step marked, and arrows that
 show more of the file. **Session** is the agent that found it. The app looks up every quoted line in the scanned
