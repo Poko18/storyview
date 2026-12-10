@@ -1,3 +1,4 @@
+import { copyFileSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { Target } from "./agents.ts";
@@ -14,6 +15,28 @@ const reviewFile = (pull: Target) =>
     pull.repository.toLowerCase(),
     `${pull.number}.json`,
   );
+
+// The screenshots of a review, beside its file, so they outlive the folder the agent took them in.
+const shotsDir = (pull: Target) => reviewFile(pull).replace(/\.json$/, ".shots");
+
+// Copies the screenshots the agent saved in `folder`, when given, and names those the review can show.
+function keepShots(pull: Target, folder?: string) {
+  const to = shotsDir(pull);
+  if (folder)
+    try {
+      const from = path.join(folder, ".storyview", "shots");
+      for (const name of readdirSync(from))
+        if (/^[\w.-]+\.(png|jpe?g|webp|gif)$/i.test(name) && statSync(path.join(from, name)).size <= 20_000_000) {
+          mkdirSync(to, { recursive: true });
+          copyFileSync(path.join(from, name), path.join(to, name));
+        }
+    } catch {}
+  try {
+    return readdirSync(to);
+  } catch {
+    return [];
+  }
+}
 
 // What the review agent writes for one pull request. `skills/storyview/SKILL.md` tells the agent how.
 type Severity = "major" | "minor" | "nit" | "question";
@@ -33,6 +56,8 @@ type Chapter = {
   check: string[];
   blocks: Block[];
   flow?: Flow;
+  // Shown under the story: an image of the description by its address, or a screenshot as `shots/<name>`.
+  images?: { src: string; caption: string }[];
 };
 type Suggestion = {
   id: string;
@@ -175,5 +200,5 @@ function markSent(pull: Target, url: string, out: { body: string; comments: Plac
   return sent;
 }
 
-export { markSent, reviewFile, saveDraft, saveReview, savedDraft, savedReview, savedSent };
+export { keepShots, markSent, reviewFile, saveDraft, saveReview, savedDraft, savedReview, savedSent, shotsDir };
 export type { Block, Chapter, Draft, Flow, Review, Risk, Sent, Severity, Suggestion, Verdict };

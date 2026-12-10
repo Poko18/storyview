@@ -12,9 +12,10 @@ import { agents as models, efforts, type Target } from "@/lib/agents";
 import { appendLog, db, read, reviewed, write } from "@/lib/db";
 import { tell as notify } from "@/lib/notify";
 import { parse } from "@/lib/diff";
-import type { ChangedFile, View } from "@/lib/github";
+import { token, type ChangedFile, type View } from "@/lib/github";
+import { described, fetchImage } from "@/lib/images";
 import { asked, requested } from "@/lib/requests";
-import { reviewFile, saveReview } from "@/lib/review";
+import { keepShots, reviewFile, saveReview } from "@/lib/review";
 import { standing } from "@/lib/rules";
 import { saveUsage, used } from "@/lib/usage";
 
@@ -428,7 +429,11 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
       try {
         // An answer to a question is not a review, and leaves the saved one as it is.
         saveReview(pull, {
-          ...fitted(answer(fresh ? readFileSync(written, "utf8") : (texts.at(-1) ?? "")), lines),
+          ...fitted(
+            answer(fresh ? readFileSync(written, "utf8") : (texts.at(-1) ?? "")),
+            lines,
+            keepShots(pull, place),
+          ),
           asked: choice.extra?.trim() || undefined,
           agent: choice.agent,
           model: choice.model,
@@ -598,6 +603,21 @@ async function open(pull: Pull, session: Session, choice: Choice, place: string,
   follow(pull, session, id, choice, place, Boolean(resume));
 }
 
+// The images GitHub keeps in a description, saved in `folder`, at most ten. One that cannot be fetched is
+// left out.
+async function saveImages(body: string, folder: string) {
+  const saved: { file: string; src: string; alt: string }[] = [];
+  for (const image of described(body).slice(0, 10)) {
+    const got = await fetchImage(image.src, token()).catch(() => undefined);
+    if (!got) continue;
+    const file = `${saved.length + 1}.${got.type.split("/")[1]?.replace(/\W.*$/, "") || "png"}`;
+    await mkdir(folder, { recursive: true });
+    await writeFile(path.join(folder, file), Buffer.from(got.body));
+    saved.push({ file, ...image });
+  }
+  return saved;
+}
+
 async function work(pull: Pull, choice: Choice, session: Session, note: (step: Step) => Promise<void>) {
   const signal = session.stopped.signal;
   const found = await checkout(pull, note, signal);
@@ -616,6 +636,8 @@ async function work(pull: Pull, choice: Choice, session: Session, note: (step: S
     ).values(),
   ].slice(0, 20);
   const skill = await readFile(path.join(process.cwd(), "skills", "storyview", "SKILL.md"), "utf8");
+  // The agent looks at an image as a file, so the description's are saved in the checkout for it.
+  const images = found ? await saveImages(pull.body, path.join(place, ".storyview", "images")) : [];
   const prompt = [
     "Review the pull request below by the rules of this skill.",
     "The app has collected the facts for you and saves the review itself, so skip steps 1 and 5.",
@@ -628,6 +650,16 @@ async function work(pull: Pull, choice: Choice, session: Session, note: (step: S
           SHARED,
           // As Paradev prepares a workspace: the repository's own install and setup steps.
           "If the repository has .paradev/config.toml, .superset/config.toml or .superset/config.json, its install and setup steps say how to prepare a fresh checkout: use them when the tests need it, except steps that copy secrets or .env files.",
+        ]
+      : []),
+    ...(images.length
+      ? [
+          `The description's images are saved for you to look at:\n${images.map((image) => `- .storyview/images/${image.file}: ${image.alt || "no caption"}, at ${image.src}`).join("\n")}\nLook at them where they show what the change does, and check them against the code. A chapter shows one under its story when you give its address as "src".`,
+        ]
+      : []),
+    ...(found && choice.auto
+      ? [
+          'When the change has something to see, such as a page, a component, a plot or a command\'s output, you may take screenshots of it. Save them in .storyview/shots/ as PNG files, and show one in a chapter with "src": "shots/<file name>".',
         ]
       : []),
     `Write the review, the JSON object only, to the file ${reviewFile(pull)} with the Write tool. The app reads it from there at the end of each of your turns. Talk to the reviewer in plain words, never in JSON: when you are done, say in a few sentences what you found and your verdict. Later in the session the reviewer may ask questions, ask you to check more, or ask you to change the review. Whenever what you say changes the review (a comment, a chapter, the verdict, what you checked), write the whole object to that file again, so the review in the app stays what you would send. Read the file first: the Write tool needs that. When you need the reviewer's answer before you can go on, end your message with that one question: the app then tells them you are asking.`,
