@@ -151,9 +151,11 @@ async function submitReview(
       unrecorded = true;
     }
     // You are off the pull request's requested reviewers now, so the lists and the bell change too.
-    dismiss(`${target.owner}/${target.repository}#${target.number}`);
+    try {
+      dismiss(`${target.owner}/${target.repository}#${target.number}`);
+      expire();
+    } catch {}
     updateTag(TAG);
-    expire();
     updateTag(pullTag(target.owner, target.repository, target.number));
     return { url, at, unrecorded };
   } catch (error) {
