@@ -303,7 +303,7 @@ async function link(repository: string, place: string) {
 
 // The packages are the clone's own, shared through the link: a change to them would change yours.
 const SHARED =
-  "Installed packages (node_modules, .venv or venv) are linked from the reviewer's own clone. Use them to run the tests, but never install, update or remove packages.";
+  "Installed packages (node_modules, .venv or venv) are linked from the reviewer's own clone. Use them to run the tests, but never install, update or remove packages. The project's own packages in there (workspace links, editable installs) load the clone's code, not this checkout's: make the tests import from here (for example with PYTHONPATH), or say that they did not.";
 // A pull request that changes its packages would test against the wrong ones, or install into the clone.
 const manifests =
   /(^|\/)(package(-lock)?\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|requirements[^/]*\.txt|pyproject\.toml|poetry\.lock|uv\.lock|Pipfile(\.lock)?)$/;
@@ -403,7 +403,8 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
       if (said.type === "user" && texts.some(Boolean)) [session.busy, session.asks] = [true, false];
       if (said.type !== "assistant" || said.message?.stop_reason !== "end_turn") continue;
       session.busy = false;
-      session.asks = (texts.at(-1) ?? "").trim().endsWith("?");
+      // A question near the end, also in bold or quotes, or followed by the options to pick from.
+      session.asks = /\?[*_"'”)\]]*\s*$/m.test((texts.at(-1) ?? "").slice(-400));
       // Counted at the end of every turn, so a session that goes on keeps its numbers right.
       void readFile(file, "utf8")
         .then((all) => saveUsage(`${pull.owner}/${pull.repository}#${pull.number}`, id, all))

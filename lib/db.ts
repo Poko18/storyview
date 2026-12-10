@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,9 +9,10 @@ import type { Target } from "./agents.ts";
 // so the storage can change in one place (docs/local-database.md).
 const store = globalThis as { storyviewDb?: DatabaseSync };
 
-// Older installs keep it in the app's data/ folder. Its log of recent writes is folded into it first, then a
-// copy goes in under a name of its own and is renamed into place: a crash or a second process never leaves a
-// half-copied file. The old one stays where it was.
+// Older installs keep it in the app's data/ folder. It comes along as one consistent copy (`VACUUM INTO`
+// takes in its log of recent writes, also while another process has it open), made under a name of its own
+// and renamed into place, so a crash or a second process never leaves half a file. The old one stays. Where
+// it cannot be copied, it is used where it is, and the next start tries again.
 function moveOld(file: string) {
   // The app runs from its checkout; the skill's script from anywhere, so also from where this file is.
   const here = (() => {
@@ -22,25 +23,29 @@ function moveOld(file: string) {
     }
   })();
   const old = [process.cwd(), here].map((root) => path.join(root, "data", "storyview.db")).find(existsSync);
-  if (!old) return;
+  if (!old) return file;
   const moving = `${file}.${process.pid}`;
   try {
     const source = new DatabaseSync(old, { timeout: 5000 });
-    source.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    source.exec(`VACUUM INTO '${moving.replaceAll("'", "''")}'`);
     source.close();
-    copyFileSync(old, moving);
     if (!existsSync(file)) renameSync(moving, file);
-  } catch {}
-  rmSync(moving, { force: true });
+    return file;
+  } catch {
+    return old;
+  } finally {
+    rmSync(moving, { force: true });
+  }
 }
 
 function db() {
   if (store.storyviewDb) return store.storyviewDb;
   // Beside the agents' worktrees, so every checkout of the app and the skill share it. STORYVIEW_DB moves
   // the file, and ":memory:" keeps it out of the disk for tests.
-  const file = process.env.STORYVIEW_DB || path.join(homedir(), ".storyview", "storyview.db");
+  const home = path.join(homedir(), ".storyview", "storyview.db");
+  if (!process.env.STORYVIEW_DB) mkdirSync(path.dirname(home), { recursive: true });
+  const file = process.env.STORYVIEW_DB || (existsSync(home) ? home : moveOld(home));
   if (file !== ":memory:") mkdirSync(path.dirname(file), { recursive: true });
-  if (!process.env.STORYVIEW_DB && !existsSync(file)) moveOld(file);
   // Waits for another process that holds the file, and does not fail at once.
   const opened = new DatabaseSync(file, { timeout: 5000 });
   opened.exec(`
