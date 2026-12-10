@@ -867,6 +867,8 @@ function stored<A extends unknown[], T>(
   raw: (token: string, ...args: A) => Promise<T>,
   cached: (token: string, ...args: A) => Promise<T>,
   wait = false,
+  newest?: (token: string, ...args: A) => Promise<string>,
+  every?: number,
 ) {
   return (personal: string, ...args: A) =>
     process.env.AUTH_GITHUB_ID
@@ -877,6 +879,8 @@ function stored<A extends unknown[], T>(
           typeof ttl === "number" ? ttl : ttl(...args),
           () => raw(personal, ...args),
           wait,
+          newest && (() => newest(personal, ...args)),
+          every,
         );
 }
 
@@ -942,12 +946,37 @@ const week = stored(
   true,
 );
 const calendar = stored("calendar", 300, calendarRaw, calendarCached);
-// How long each counts as fresh is also how often an open page asks GitHub again: the lists every minute,
-// the heavier feed and the counts less often.
-const pullViews = stored("views", 60, pullViewsRaw, pullViewsCached);
+// The newest update and the count of each search, in one request: an answer built from the same searches
+// is unchanged for as long as this is.
+async function newest(token: string, searches: string[]) {
+  const data = await graphql(
+    token,
+    `{ ${searches
+      .map(
+        (search, index) =>
+          `s${index}: search(type: ISSUE, first: 1, query: ${JSON.stringify(`is:pr sort:updated-desc ${search}`)}) { issueCount nodes { ... on PullRequest { updatedAt } } }`,
+      )
+      .join(" ")} }`,
+  );
+  return JSON.stringify(Object.values(data));
+}
+const viewsNewest = (token: string, owners: string[], everywhere: boolean) => {
+  const scope = owners.map((owner) => `user:${owner}`).join(" ");
+  return newest(
+    token,
+    views.map((view) => `${view.filter} ${everywhere && view.filter ? "" : scope}`),
+  );
+};
+const feedNewest = (token: string, owners: string[], everywhere: boolean) =>
+  newest(token, [`involves:@me ${everywhere ? "" : owners.map((owner) => `user:${owner}`).join(" ")}`]);
+
+// The lists and the feed ask every 15 and 30 seconds whether anything changed, and are fetched in full when
+// something did, and anyway every one and three minutes: a finished check or a new conflict does not update
+// a pull request. The counts, at some 30 searches, keep to every five minutes.
+const pullViews = stored("views", 15, pullViewsRaw, pullViewsCached, false, viewsNewest, 60);
 const openedOn = stored("opened", 120, openedOnRaw, openedOnCached);
 const choices = stored("choices", HOUR, choicesRaw, choicesCached);
-const feed = stored("feed", 180, feedRaw, feedCached);
+const feed = stored("feed", 30, feedRaw, feedCached, false, feedNewest, 180);
 const numbers = stored("numbers", 300, numbersRaw, numbersCached);
 
 export {

@@ -9,6 +9,8 @@ type Kept = {
   busy: Map<string, Promise<unknown>>;
   // The last fetch of a key that failed, until one succeeds.
   failed: Map<string, { message: string; at: number }>;
+  // When each answer was last fetched in full, and what `newest` said just before.
+  full: Map<string, { at: number; version?: string }>;
   // Counts the changes after which every answer is old. See `refresh`.
   changes: number;
   // No fetch behind a page before this moment: GitHub said the rate limit is used up.
@@ -21,6 +23,7 @@ const state = (store.storyviewKept ??= {} as Kept);
 state.loaders ??= new Map();
 state.busy ??= new Map();
 state.failed ??= new Map();
+state.full ??= new Map();
 state.changes ??= 0;
 state.quiet ??= 0;
 
@@ -69,8 +72,29 @@ const due = (key: string, ttl: number) =>
   Date.now() - (state.failed.get(key)?.at ?? 0) > 30_000;
 
 // `ttl` is how many seconds an answer counts as fresh. Only the first ask for a key waits for GitHub,
-// unless `wait` says an old answer will not do: then it is given only when the fetch fails.
-async function kept<T>(key: string, ttl: number, load: () => Promise<T>, wait = false): Promise<T> {
+// unless `wait` says an old answer will not do: then it is given only when the fetch fails. `newest` asks
+// GitHub cheaply for something that moves whenever what the answer holds is updated: while it says what it
+// said before the last full fetch, the answer is kept and counts as fresh again, until that fetch is `every`
+// seconds old, for what `newest` cannot see.
+async function kept<T>(
+  key: string,
+  ttl: number,
+  fetch: () => Promise<T>,
+  wait = false,
+  newest?: () => Promise<string>,
+  every = 300,
+): Promise<T> {
+  const load = async () => {
+    // A failed check is no reason to skip the fetch.
+    const version = newest ? await newest().catch(() => undefined) : undefined;
+    const row = saved(key);
+    const last = state.full.get(key);
+    if (version && version === last?.version && row && row.at > 0 && Date.now() - last.at < every * 1000)
+      return JSON.parse(row.value) as T;
+    const value = await fetch();
+    state.full.set(key, { at: Date.now(), version });
+    return value;
+  };
   state.loaders.set(key, { load, ttl, read: Date.now() });
   const row = saved(key);
   if (!row) return refresh(key, load) as Promise<T>;

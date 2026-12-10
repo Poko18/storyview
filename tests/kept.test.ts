@@ -42,3 +42,17 @@ test("an answer is fetched once, given again while fresh, and given old while a 
   expire();
   assert.equal(await kept("b", 60, async () => 10, true), 10);
 });
+
+test("an answer is kept while `newest` says what it said, and fetched again when that moves or fails", async () => {
+  let calls = 0;
+  let version = "1";
+  const load = async () => ++calls;
+  const newest = async () => (version === "down" ? Promise.reject(new Error("down")) : version);
+  // Always old, and waited for: every ask goes to `newest`.
+  const ask = () => kept("c", -1, load, true, newest);
+  assert.deepEqual([await ask(), await ask(), calls], [1, 1, 1]);
+  version = "2";
+  assert.deepEqual([await ask(), await ask(), calls], [2, 2, 2]);
+  version = "down";
+  assert.deepEqual([await ask(), calls], [3, 3]);
+});
