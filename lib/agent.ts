@@ -353,19 +353,9 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
   }, 1000);
 }
 
-// Claude Code in a terminal, in the worktree. With `resume` it goes on from an earlier session.
-async function open(pull: Pull, session: Session, choice: Choice, place: string, checkedOut: boolean, resume?: string) {
-  const id = resume ?? randomUUID();
-  const file = await settings();
-  const [command, ...flags] = commands[choice.agent](
-    models[choice.agent][choice.model],
-    choice.effort.toLowerCase(),
-    checkedOut,
-    file,
-    Boolean(choice.auto),
-  );
+// The terminal package ships its helper without the right to run it.
+function helper() {
   try {
-    // The package ships its helper without the right to run it.
     chmodSync(
       path.join(
         process.cwd(),
@@ -378,6 +368,73 @@ async function open(pull: Pull, session: Session, choice: Choice, place: string,
       0o755,
     );
   } catch {}
+}
+
+// A session with no terminal: the app writes what a run outside a terminal does, for the page to show.
+function narrate(target: Target) {
+  const session: Session = { stopped: new AbortController(), out: "", heard: new Set(), busy: true, tools: 0 };
+  jobs.set(key(target), session);
+  return {
+    say: (text: string, dim = false) =>
+      tell(session, `${dim ? "\x1b[2m" : ""}${text.replace(/\r?\n/g, "\r\n")}${dim ? "\x1b[0m" : ""}\r\n`),
+    end() {
+      session.busy = false;
+      session.ended = true;
+    },
+  };
+}
+
+// Opens a session that ran outside a terminal in one, in the folder it ran in, with reading tools only.
+async function reopen(target: Target, place: string, id: string, model: string, effort: string, label: string) {
+  const before = jobs.get(key(target));
+  if (before && !before.ended) throw new Error("This session is already open.");
+  const { command, flags, env } = await launch(model, effort);
+  const session: Session = {
+    stopped: new AbortController(),
+    out: before?.out ?? "",
+    heard: new Set(),
+    busy: false,
+    tools: 0,
+  };
+  jobs.set(key(target), session);
+  helper();
+  session.term = pty.spawn(command, [...flags, "--resume", id], {
+    name: "xterm-256color",
+    ...(sizes.get(key(target)) ?? { cols: 120, rows: 36 }),
+    cwd: place,
+    env: { ...env, TERM: "xterm-256color" },
+  });
+  session.term.onData((text) => tell(session, text));
+  session.term.onExit(() => {
+    session.ended = true;
+    session.term = undefined;
+    say(session, "The session has ended. Continue it to go on.");
+    void transcript(id)
+      .then((file) => file && readFile(file, "utf8"))
+      .then((all) => all && saveUsage(label, id, all))
+      .catch(() => {});
+  });
+  session.stopped.signal.addEventListener("abort", () => session.term?.kill());
+}
+
+// Whether a session is open, and whether the agent works in it.
+const sessionState = (target: Target) => {
+  const session = jobs.get(key(target));
+  return { live: Boolean(session && !session.ended), busy: Boolean(session?.busy) };
+};
+
+// Claude Code in a terminal, in the worktree. With `resume` it goes on from an earlier session.
+async function open(pull: Pull, session: Session, choice: Choice, place: string, checkedOut: boolean, resume?: string) {
+  const id = resume ?? randomUUID();
+  const file = await settings();
+  const [command, ...flags] = commands[choice.agent](
+    models[choice.agent][choice.model],
+    choice.effort.toLowerCase(),
+    checkedOut,
+    file,
+    Boolean(choice.auto),
+  );
+  helper();
   session.term = pty.spawn(
     command,
     [
@@ -719,6 +776,10 @@ async function remove(place: string) {
 export {
   active,
   clone,
+  narrate,
+  sessionState,
+  remove as removeWorktree,
+  reopen,
   countMissing,
   cleanup,
   launch,

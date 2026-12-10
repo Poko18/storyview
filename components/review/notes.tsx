@@ -236,7 +236,10 @@ function Lines({ path, lines: given, load }: { path: string; lines: Line[]; load
               );
 
             return [
-              <tr key={index} className={`group/line ${tints[line.kind]}`}>
+              <tr
+                key={index}
+                className={`group/line ${line.mark && line.kind === "same" ? "bg-lilac/10" : tints[line.kind]}`}
+              >
                 <td className="w-12 px-2 text-right text-subtle-foreground select-none">{line.before}</td>
                 <td className="w-12 px-2 text-right text-subtle-foreground select-none">{line.after}</td>
                 <td className="w-6">

@@ -11,6 +11,12 @@ type Scan = {
   note: string;
   tools: number;
   at: string;
+  // The agent's session and the commit it read, empty until the agent starts. With the model and effort
+  // it ran at, they let you go on with the session in its worktree.
+  session: string;
+  sha: string;
+  model: string;
+  effort: string;
 };
 
 const kinds = ["bug", "security", "performance", "improvement", "tests"] as const;
@@ -56,21 +62,28 @@ const findings = () =>
     ...JSON.parse(more),
   }));
 
-function openScan(repository: string, branch: string, focus: string) {
+function openScan(repository: string, branch: string, focus: string, model: string, effort: string) {
   const { lastInsertRowid } = db()
     .prepare(
-      "INSERT INTO scans (repository, branch, focus, state, note, tools, at) VALUES (?, ?, ?, 'running', '', 0, ?)",
+      "INSERT INTO scans (repository, branch, focus, state, note, tools, at, model, effort) VALUES (?, ?, ?, 'running', '', 0, ?, ?, ?)",
     )
-    .run(repository, branch, focus, new Date().toISOString());
+    .run(repository, branch, focus, new Date().toISOString(), model, effort);
   return Number(lastInsertRowid);
 }
 
-const noteScan = (id: number, change: Partial<Pick<Scan, "state" | "note" | "tools">>) =>
+const noteScan = (id: number, change: Partial<Pick<Scan, "state" | "note" | "tools" | "session" | "sha">>) =>
   void db()
     .prepare(
-      "UPDATE scans SET state = coalesce(?, state), note = coalesce(?, note), tools = coalesce(?, tools) WHERE id = ?",
+      "UPDATE scans SET state = coalesce(?, state), note = coalesce(?, note), tools = coalesce(?, tools), session = coalesce(?, session), sha = coalesce(?, sha) WHERE id = ?",
     )
-    .run(change.state ?? null, change.note ?? null, change.tools ?? null, id);
+    .run(
+      change.state ?? null,
+      change.note ?? null,
+      change.tools ?? null,
+      change.session ?? null,
+      change.sha ?? null,
+      id,
+    );
 
 // What the agent reported, with every value brought to a kind the board knows. Returns how many were kept.
 // `quoted` says whether a file of the scanned commit holds the lines a step quotes.

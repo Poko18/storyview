@@ -6,5 +6,9 @@ const efforts = ["Low", "Medium", "High", "Max"];
 
 type Target = { owner: string; repository: string; number: number };
 
-export { agents, efforts };
+// A scan of the bug finder has an agent session too. It is kept with the others under a name no
+// repository on GitHub can have.
+const scanTarget = (id: number): Target => ({ owner: "-", repository: "scan", number: id });
+
+export { agents, efforts, scanTarget };
 export type { Target };

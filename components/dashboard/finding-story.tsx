@@ -91,4 +91,4 @@ function FindingStory({ finding }: { finding: Finding }) {
   );
 }
 
-export { FindingStory };
+export { FindingStory, Source };

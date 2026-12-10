@@ -7,6 +7,8 @@ type Line = {
   after?: number;
   at?: number;
   more?: boolean;
+  // A line something points at, such as a step of a finding.
+  mark?: boolean;
 };
 
 function parse(patch: string) {

@@ -15,26 +15,18 @@ import {
   ScanSearchIcon,
   WrenchIcon,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { dropScan, endScan, placeFinding, scan } from "@/app/actions";
 import { agents, efforts } from "@/lib/agents";
 import type { Finding, Scan } from "@/lib/findings";
 import { Board, BoardColumn } from "./board";
 import { Choices } from "./choices";
-import { FindingStory } from "./finding-story";
+import { Chip, copy, focuses, kindLabel, steps, tones } from "./finding-parts";
 import { Picker, type Option } from "./picker";
 import { Toolbar, type Picked } from "./toolbar";
 
-const focuses: Option[] = [
-  { value: "bug", label: "Bugs" },
-  { value: "security", label: "Security" },
-  { value: "performance", label: "Performance" },
-  { value: "improvement", label: "Improvements" },
-  { value: "tests", label: "Missing tests" },
-];
-const kindLabel = (kind: string) => focuses.find((focus) => focus.value === kind)?.label ?? kind;
-const tones = { major: "text-coral", minor: "text-amber", nit: "text-muted-foreground" };
 const ago = (at: string) =>
   new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
@@ -46,10 +38,6 @@ const blank = {
   model: "Sonnet 5.5",
   effort: "Medium",
 };
-
-function Chip({ className = "", children }: { className?: string; children: React.ReactNode }) {
-  return <span className={`rounded-full bg-ink-700 px-2.5 py-0.5 text-sm ${className}`}>{children}</span>;
-}
 
 const order = { major: 0, minor: 1, nit: 2 };
 const sorts = { severity: "Severity", newest: "Newest", file: "File" };
@@ -83,32 +71,28 @@ const lanes = [
     icon: <CircleXIcon aria-hidden="true" className="size-4 text-ink-400" />,
   },
 ] as const;
-// What a card offers besides opening it, by where it is.
-const steps: Record<Finding["status"], [label: string, to: Finding["status"]][]> = {
-  new: [
-    ["Keep to fix", "kept"],
-    ["Dismiss", "dismissed"],
-  ],
-  kept: [["Fixed", "fixed"]],
-  fixed: [["Reopen", "new"]],
-  dismissed: [["Reopen", "new"]],
-};
-const task = (finding: Finding) =>
-  [
-    `In ${finding.repository}, ${finding.file}:${finding.line}\n${finding.title}`,
-    finding.detail,
-    ...finding.steps.map((step, index) => `${index + 1}. ${step.note} (${step.file}:${step.line})\n${step.code}`),
-    `Suggested: ${finding.suggestion}`,
-    ...finding.fixes.map((fix) => `${fix.file}:${fix.line}\nNow:\n${fix.before}\nInstead:\n${fix.after}`),
-  ].join("\n\n");
-const copy = (finding: Finding) => void navigator.clipboard?.writeText(task(finding)).catch(() => {});
-
 // The bug finder: start a scan of a repository, follow it, and sort what it found.
-function Findings({ scans, findings, repositories }: { scans: Scan[]; findings: Finding[]; repositories: Option[] }) {
+function Findings({
+  scans: every,
+  findings: all,
+  repositories: known,
+}: {
+  scans: Scan[];
+  findings: Finding[];
+  repositories: Option[];
+}) {
   const router = useRouter();
+  // The organization picked in the sidebar narrows the repositories, the scans and what they found.
+  const org = useSearchParams().get("org");
+  const inOrg = (repository: string) => !org || repository.toLowerCase().startsWith(`${org.toLowerCase()}/`);
+  const at = (path: string) => (org ? `${path}?org=${encodeURIComponent(org)}` : path);
+  const [scans, findings, repositories] = [
+    every.filter((item) => inOrg(item.repository)),
+    all.filter((item) => inOrg(item.repository)),
+    known.filter((item) => inOrg(item.value)),
+  ];
   const [form, setForm] = useState<typeof blank | null>(null);
   const [problem, setProblem] = useState("");
-  const [open, setOpen] = useState<Finding | null>(null);
   const [picked, setPicked] = useState<Picked>({});
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("severity");
@@ -123,7 +107,6 @@ function Findings({ scans, findings, repositories }: { scans: Scan[]; findings: 
 
   const move = async (finding: Finding, status: Finding["status"]) => {
     await placeFinding(finding.id, status).catch(() => {});
-    setOpen(null);
     router.refresh();
   };
   const fields = { repository: "Repository", kind: "Kind", severity: "Severity" } as const;
@@ -211,9 +194,14 @@ function Findings({ scans, findings, repositories }: { scans: Scan[]; findings: 
                   </span>
                 )}
                 <span className="text-sm text-subtle-foreground">{ago(item.at)}</span>
+                <Button render={<Link href={at(`/findings/scans/${item.id}`)} />}>Session</Button>
                 <Button
                   data-variant="quiet"
-                  title={item.state === "running" ? undefined : "Removes the scan and what it found"}
+                  title={
+                    item.state === "running"
+                      ? undefined
+                      : "Removes the scan, its session and worktree, and what it found"
+                  }
                   onClick={async () => {
                     await (item.state === "running" ? endScan(item.id) : dropScan(item.id)).catch(() => {});
                     router.refresh();
@@ -272,7 +260,7 @@ function Findings({ scans, findings, repositories }: { scans: Scan[]; findings: 
                       </h4>
                     )}
                     <article className="flex flex-col gap-3 rounded-2xl border border-transparent bg-raised p-4 hover:border-border-strong">
-                      <button type="button" onClick={() => setOpen(finding)} className="flex flex-col gap-3 text-left">
+                      <Link href={at(`/findings/${finding.id}`)} className="flex flex-col gap-3 text-left">
                         <span className="flex flex-wrap gap-1.5">
                           <Chip className={tones[finding.severity]}>{finding.severity}</Chip>
                           <Chip className="text-muted-foreground">{kindLabel(finding.kind)}</Chip>
@@ -284,7 +272,7 @@ function Findings({ scans, findings, repositories }: { scans: Scan[]; findings: 
                             {finding.line > 0 && `:${finding.line}`}
                           </span>
                         )}
-                      </button>
+                      </Link>
                       <span className="flex flex-wrap gap-2">
                         {finding.status === "kept" && <Button onClick={() => copy(finding)}>Copy task</Button>}
                         {steps[finding.status].map(([label, to]) => (
@@ -301,37 +289,6 @@ function Findings({ scans, findings, repositories }: { scans: Scan[]; findings: 
           </Board>
         </div>
       </section>
-
-      <Dialog open={open !== null} onOpenChange={(next) => !next && setOpen(null)}>
-        <DialogBackdrop />
-        <DialogContent data-variant="story">
-          <DialogTitle>{open?.title}</DialogTitle>
-          {open && (
-            <div className="flex flex-col gap-4">
-              <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                <Chip className={tones[open.severity]}>{open.severity}</Chip>
-                <Chip>{kindLabel(open.kind)}</Chip>
-                {open.repository} at {open.branch || "the default branch"}
-              </p>
-              {open.file && (
-                <p className="font-mono text-sm break-all text-subtle-foreground">
-                  {open.file}
-                  {open.line > 0 && `:${open.line}`}
-                </p>
-              )}
-              <FindingStory finding={open} />
-              <p className="flex flex-wrap justify-end gap-3">
-                <Button onClick={() => copy(open)}>Copy task</Button>
-                {steps[open.status].map(([label, to]) => (
-                  <Button key={to} data-variant={to === "kept" ? "primary" : undefined} onClick={() => move(open, to)}>
-                    {label}
-                  </Button>
-                ))}
-              </p>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
 
       <Dialog open={form !== null} onOpenChange={(next) => !next && setForm(null)}>
         <DialogBackdrop />
@@ -358,7 +315,10 @@ function Findings({ scans, findings, repositories }: { scans: Scan[]; findings: 
                   value={form.repositories}
                   onChange={(next) => set({ repositories: next })}
                 />
-                <FieldDescription>Each needs a clone on this machine. One scan runs per repository.</FieldDescription>
+                <FieldDescription>
+                  {org ? `Repositories of ${org}. ` : ""}Each needs a clone on this machine. One scan runs per
+                  repository.
+                </FieldDescription>
               </Field>
               <Field>
                 <FieldLabel>Branch</FieldLabel>
