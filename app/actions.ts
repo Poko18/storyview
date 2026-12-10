@@ -66,7 +66,7 @@ async function refresh() {
 
 async function startReview(
   pr: Target,
-  choice: { agent: string; model: string; effort: string; extra?: string; auto?: boolean },
+  choice: { agent: string; model: string; effort: string; extra?: string; auto?: boolean; fix?: boolean },
 ) {
   try {
     const { personal, target } = checked(pr);
@@ -80,6 +80,7 @@ async function startReview(
         ...choice,
         extra: String(choice.extra ?? "").slice(0, 4000),
         auto: choice.auto === true,
+        fix: choice.fix === true,
         mine: await viewer(personal).then(
           (self) => self.login === data.author.login,
           () => false,

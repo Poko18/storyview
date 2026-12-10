@@ -16,6 +16,7 @@ import { parse } from "@/lib/diff";
 import { Swatch } from "@/components/dashboard/swatch";
 import type { ChangedFile as File } from "@/lib/github";
 import type { Draft, Review, Risk, Sent, Verdict } from "@/lib/review";
+import { Feedback } from "./feedback";
 import { FlowChart } from "./flow";
 import { MarkdownEditor } from "./markdown-editor";
 import { Run, Start, useSession } from "./start";
@@ -68,6 +69,7 @@ function Workspace({
   trouble,
   own,
   draft: kept0,
+  feedback,
 }: {
   pull: Target;
   files: File[];
@@ -80,6 +82,7 @@ function Workspace({
   // The pull request is yours. GitHub lets you comment on it, not approve it or request changes.
   own: boolean;
   draft: Draft | null;
+  feedback: Parameters<typeof Feedback>[0]["feedback"];
 }) {
   const [sending, send] = useTransition();
   const [sent, setSent] = useState(sent0);
@@ -98,6 +101,8 @@ function Workspace({
   }
   // With no story yet, or while the agent works, the session is what there is to see.
   const [mode, setMode] = useState(review && !started ? "Story" : "Session");
+  // The form to start a session that addresses the feedback is open.
+  const [fixing, setFixing] = useState(false);
   const [filter, setFilter] = useState("");
   const [read, setRead] = useState<string[]>([]);
   // Chapters folded to their header. Marking one read folds it, so the next one comes up.
@@ -331,7 +336,19 @@ function Workspace({
           )}
         </p>
       ) : null}
-      {(!review || again) && !running && (
+      <Feedback feedback={feedback} onFix={running || fixing ? undefined : () => setFixing(true)} />
+      {fixing && !running && (
+        <Start
+          fix
+          pulls={[pull]}
+          onStarted={() => {
+            setFixing(false);
+            setRunning(true);
+            setMode("Session");
+          }}
+        />
+      )}
+      {(!review || again) && !running && !fixing && (
         <Start
           key={ask}
           pulls={[pull]}

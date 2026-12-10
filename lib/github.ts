@@ -563,7 +563,33 @@ async function feedRaw(token: string, owners: string[], everywhere: boolean): Pr
 }
 
 type ChangedFile = { path: string; status: string; additions: number; deletions: number; patch?: string };
-type Review = { author: Owner; state: string; body: string; at: string };
+// `time` is when, to put them in order; `at` says it in words.
+type Review = { id: string; author: Owner; state: string; body: string; at: string; time: string };
+// A comment on a pull request: in its conversation, or in a thread on a line.
+type Remark = { author: Owner; body: string; at: string; time: string; url: string };
+// `review`: the review its first comment was left with, which GitHub shows it under.
+type Thread = {
+  path: string;
+  line: number | null;
+  resolved: boolean;
+  outdated: boolean;
+  review?: string;
+  comments: Remark[];
+};
+type Written = {
+  body: string;
+  createdAt: string;
+  url: string;
+  author: { login: string; avatarUrl: string } | null;
+  pullRequestReview?: { id: string } | null;
+};
+const remark = (comment: Written): Remark => ({
+  author: { login: comment.author?.login ?? "ghost", avatar: comment.author?.avatarUrl ?? "" },
+  body: comment.body,
+  at: ago(comment.createdAt),
+  time: comment.createdAt,
+  url: comment.url,
+});
 type Reviewer = Owner & { state: string };
 
 async function pull(token: string, owner: string, repository: string, number: number) {
@@ -590,7 +616,10 @@ async function freshPull(token: string, owner: string, repository: string, numbe
         labels(first: 20) { nodes { name } }
         author { login avatarUrl }
         commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
-        reviews(last: 30) { nodes { state body submittedAt author { login avatarUrl } } }
+        reviews(last: 30) { nodes { id state body submittedAt author { login avatarUrl } } }
+        reviewThreads(first: 100) { nodes { isResolved isOutdated path line originalLine
+          comments(first: 30) { nodes { body createdAt url author { login avatarUrl } pullRequestReview { id } } } } }
+        comments(last: 30) { nodes { body createdAt url author { login avatarUrl } } }
       }
       labels(first: 100) { nodes { name } }
       assignableUsers(first: 100) { nodes { login avatarUrl } }
@@ -648,14 +677,34 @@ async function freshPull(token: string, owner: string, repository: string, numbe
     deletions: node.deletions as number,
     changedFiles: node.changedFiles as number,
     opened: ago(node.createdAt),
-    reviews: (node.reviews.nodes as { state: string; body: string; submittedAt: string; author: null }[])
+    reviews: (node.reviews.nodes as { id: string; state: string; body: string; submittedAt: string; author: null }[])
       .filter((review) => review.state !== "PENDING")
       .map<Review>((review) => ({
+        id: review.id,
         author: person(review.author),
         state: review.state,
         body: review.body,
         at: ago(review.submittedAt),
+        time: review.submittedAt,
       })),
+    threads: (
+      node.reviewThreads.nodes as {
+        isResolved: boolean;
+        isOutdated: boolean;
+        path: string;
+        line: number | null;
+        originalLine: number | null;
+        comments: { nodes: Written[] };
+      }[]
+    ).map<Thread>((thread) => ({
+      path: thread.path,
+      line: thread.line ?? thread.originalLine,
+      resolved: thread.isResolved,
+      outdated: thread.isOutdated,
+      review: thread.comments.nodes[0]?.pullRequestReview?.id,
+      comments: thread.comments.nodes.map(remark),
+    })),
+    comments: (node.comments.nodes as Written[]).map(remark),
     files: (
       changed as { filename: string; status: string; additions: number; deletions: number; patch?: string }[]
     ).map<ChangedFile>((file) => ({
@@ -1013,4 +1062,6 @@ export type {
   ChangedFile,
   Review,
   Reviewer,
+  Remark,
+  Thread,
 };
