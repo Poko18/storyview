@@ -9,8 +9,6 @@ type Kept = {
   busy: Map<string, Promise<unknown>>;
   // The last fetch of a key that failed, until one succeeds.
   failed: Map<string, { message: string; at: number }>;
-  // When each answer last came back different from the one before: what makes a page redraw.
-  changed: Map<string, number>;
   // When each answer was last fetched in full, and what `newest` said just before.
   full: Map<string, { at: number; version?: string }>;
   // Counts the changes after which every answer is old. See `refresh`.
@@ -25,7 +23,6 @@ const state = (store.storyviewKept ??= {} as Kept);
 state.loaders ??= new Map();
 state.busy ??= new Map();
 state.failed ??= new Map();
-state.changed ??= new Map();
 state.full ??= new Map();
 state.changes ??= 0;
 state.quiet ??= 0;
@@ -46,12 +43,10 @@ function refresh(key: string, load: () => Promise<unknown>, behind = false) {
     going = (behind && state.outside ? state.outside(load) : load())
       .then(
         (value) => {
-          const text = JSON.stringify(value);
-          if (saved(key)?.value !== text || !state.changed.has(key)) state.changed.set(key, Date.now());
           // An answer asked for before you changed something may not hold the change. It is kept, as old.
           db()
             .prepare("INSERT OR REPLACE INTO github (key, value, at) VALUES (?, ?, ?)")
-            .run(key, text, changes === state.changes ? Date.now() : 0);
+            .run(key, JSON.stringify(value), changes === state.changes ? Date.now() : 0);
           state.failed.delete(key);
           return value;
         },
@@ -143,7 +138,7 @@ function freshness() {
   const ats = shown.map((key) => saved(key)?.at).filter((at): at is number => Boolean(at));
   return {
     refreshing: shown.some((key) => state.busy.has(key)),
-    stamp: Math.max(0, ...shown.map((key) => state.changed.get(key) ?? saved(key)?.at ?? 0)),
+    stamp: Math.max(0, ...ats),
     age: ats.length ? Math.round((Date.now() - Math.min(...ats)) / 1000) : null,
     error: shown.map((key) => state.failed.get(key)?.message).find(Boolean) ?? null,
   };
