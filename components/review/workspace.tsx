@@ -8,7 +8,7 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { BotIcon, ChevronDownIcon, ChevronRightIcon, FileIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { changesSince, fileAt, finishReview, keepDraft, submitReview } from "@/app/actions";
+import { changesSince, fileAt, finishReview, keepDraft, reviewNewCommits, submitReview } from "@/app/actions";
 import { ChangedFile } from "@/components/dashboard/changed-file";
 import { Diff } from "@/components/dashboard/diff";
 import type { Target } from "@/lib/agents";
@@ -84,6 +84,8 @@ function Workspace({
   const [sending, send] = useTransition();
   const [sent, setSent] = useState(sent0);
   const [problem, setProblem] = useState("");
+  // Why the session could not take the new commits.
+  const [onward, setOnward] = useState("");
   const [unkept, setUnkept] = useState("");
   // An agent run ended while you were writing a comment: the page waits with loading its result.
   const [waiting, setWaiting] = useState(false);
@@ -376,7 +378,21 @@ function Workspace({
             </Button>
             {!running && (
               <Button
-                onClick={() => {
+                disabled={loading}
+                onClick={async () => {
+                  // The session that wrote the review goes on with the new commits, where there is one.
+                  if (session?.live || session?.resumable) {
+                    setLoading(true);
+                    const answer = await reviewNewCommits(pull, review.head).catch(() => ({
+                      error: "The app did not answer.",
+                    }));
+                    setLoading(false);
+                    setOnward(answer?.error ?? "");
+                    if (answer?.error) return;
+                    setRunning(true);
+                    setMode("Session");
+                    return;
+                  }
                   // A new session has not seen the earlier review, and its answer replaces it. So the earlier
                   // comments go along, as many as the instructions have room for.
                   setAsk(
@@ -394,7 +410,17 @@ function Workspace({
                 Review the new commits
               </Button>
             )}
+            {!running && (session?.live || session?.resumable) && (
+              <Button data-variant="quiet" onClick={() => setAgain(true)}>
+                Start over
+              </Button>
+            )}
           </p>
+          {onward && (
+            <p role="alert" className="text-sm text-coral">
+              {onward}
+            </p>
+          )}
           {newer && "error" in newer && (
             <p role="alert" className="text-sm text-coral">
               {newer.error}

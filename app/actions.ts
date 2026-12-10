@@ -5,7 +5,7 @@ import { expire, freshness } from "@/lib/kept";
 import { outgoing } from "@/lib/review-check";
 import { markSent, saveDraft, savedSent, type Draft } from "@/lib/review";
 import type { Target } from "@/lib/agents";
-import { active, cleanup, resize, resume, start, status, stop, type } from "@/lib/agent";
+import { active, cleanup, onward, resize, resume, start, status, stop, type } from "@/lib/agent";
 import { dismiss, requested, waiting } from "@/lib/requests";
 import { findings, moveFinding } from "@/lib/findings";
 import { notifying, removeRule, saveRule, type Rule } from "@/lib/rules";
@@ -203,6 +203,20 @@ async function resumeSession(pr: Target) {
     const data = await pull(personal, target.owner, target.repository, target.number);
     if (!data) throw new Error("Pull request not found.");
     await resume({ ...target, ...data });
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+// Takes the new commits of a pull request into the session that reviewed it, at `from`.
+async function reviewNewCommits(pr: Target, from: string) {
+  try {
+    const { personal, target } = checked(pr);
+    if (!/^[0-9a-f]{7,40}$/.test(String(from))) throw new Error("Not a commit.");
+    updateTag(pullTag(target.owner, target.repository, target.number));
+    const data = await pull(personal, target.owner, target.repository, target.number);
+    if (!data) throw new Error("Pull request not found.");
+    await onward({ ...target, ...data }, String(from));
   } catch (error) {
     return failed(error);
   }
@@ -504,6 +518,7 @@ export {
   refresh,
   resizeTerminal,
   resumeSession,
+  reviewNewCommits,
   reviewStatus,
   startReview,
   stopReview,
