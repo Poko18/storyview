@@ -1,8 +1,9 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { shown } from "@/lib/images";
 
-// GitHub-flavored markdown, as text only: HTML inside it is not run, and an image is a link, because
-// loading one tells its host whatever the writer put in its address.
+// GitHub-flavored markdown, as text only: HTML inside it is not run. An image GitHub keeps is shown through
+// this app; any other is a link, because loading it tells its host whatever the writer put in its address.
 // `original` is the line a comment sits on, which a ```suggestion block proposes to replace.
 function Markdown({ text, original }: { text: string; original?: string }) {
   return (
@@ -15,11 +16,16 @@ function Markdown({ text, original }: { text: string; original?: string }) {
               {children}
             </a>
           ),
-          img: ({ src, alt }) => (
-            <a href={typeof src === "string" ? src : undefined} target="_blank" rel="noreferrer">
-              {alt || "image"}
-            </a>
-          ),
+          img: ({ src, alt }) => {
+            const href = typeof src === "string" ? src : undefined;
+            const local = href && shown(href);
+            return (
+              <a href={href} target="_blank" rel="noreferrer">
+                {/* eslint-disable-next-line @next/next/no-img-element -- served by the app's own route, as fetched */}
+                {local ? <img src={local} alt={alt ?? ""} loading="lazy" /> : alt || "image"}
+              </a>
+            );
+          },
           pre: ({ children }) => children,
           code: ({ className, children }) => {
             const code = String(children);
