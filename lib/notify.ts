@@ -32,13 +32,14 @@ function desktop(title: string, text: string) {
 // Tells you about a pull request where the rules that match it ask. A request for your review is in the
 // bell anyway, so `bell: false` leaves it out of the notices there.
 function tell(pull: Target, author: string, title: string, text: string, bell = true) {
+  // Scans and repairs run under a stand-in owner "-", and are no pull request.
+  if (pull.owner === "-") return;
   const where = notifying(pull, author);
   if (where.includes("mac")) desktop(title, text);
   if (where.includes("app") && bell)
     db()
       .prepare("INSERT INTO notices (pull, title, text, at) VALUES (?, ?, ?, ?)")
       .run(`${pull.owner}/${pull.repository}#${pull.number}`, title, text, new Date().toISOString());
-  return where;
 }
 
 const notices = () =>
@@ -50,4 +51,3 @@ const notices = () =>
 const dropNotice = (id: number) => void db().prepare("DELETE FROM notices WHERE id = ?").run(Number(id));
 
 export { dropNotice, notices, tell };
-export type { Notice };

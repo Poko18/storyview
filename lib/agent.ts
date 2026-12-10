@@ -2,7 +2,7 @@ import "server-only";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmodSync, closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
-import { lstat, mkdir, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { appendFile, lstat, mkdir, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -254,7 +254,7 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
         [...quiet, "-C", repository, "worktree", "add", "--force", "--detach", place, pull.sha],
         limits,
       );
-    await installed(repository, place);
+    if (!pull.files.some((file) => manifests.test(file.path))) await installed(repository, place);
     await writeFile(fresh, await state());
   } catch (error) {
     // A checkout cut short, by Stop or a timeout, leaves a tree that matches nothing. It was the app's
@@ -266,16 +266,35 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
 }
 
 // The clone's installed packages, which git does not hold, linked into a worktree so the agent can run the
-// tests. Only where git ignores the link, so no commit and no change check counts it.
+// tests. Only folders the repository ignores. A link is a file to git, which a `node_modules/` pattern does
+// not match, so the clone's own exclude file gets the name too: no commit and no change check counts it.
 async function installed(repository: string, place: string) {
+  const ignored = (name: string) =>
+    exec("git", ["-C", place, "check-ignore", "-q", name], { timeout: 60_000 }).then(
+      () => true,
+      () => false,
+    );
   for (const name of ["node_modules", ".venv", "venv"]) {
     const link = path.join(place, name);
     if (!(await stat(path.join(repository, name)).catch(() => null))?.isDirectory()) continue;
-    if (await lstat(link).catch(() => null)) continue;
+    if ((await lstat(link).catch(() => null)) || !(await ignored(`${name}/`))) continue;
+    if (!(await ignored(name))) {
+      const common = (
+        await exec("git", ["-C", place, "rev-parse", "--path-format=absolute", "--git-common-dir"])
+      ).stdout.trim();
+      await mkdir(path.join(common, "info"), { recursive: true });
+      await appendFile(path.join(common, "info", "exclude"), `\n/${name}\n`);
+    }
     await symlink(path.join(repository, name), link);
-    await exec("git", ["-C", place, "check-ignore", "-q", name], { timeout: 60_000 }).catch(() => rm(link));
   }
 }
+
+// The packages are the clone's own, shared through the link: a change to them would change yours.
+const SHARED =
+  "Installed packages (node_modules, .venv or venv) are linked from the reviewer's own clone. Use them to run the tests, but never install, update or remove packages.";
+// A pull request that changes its packages would test against the wrong ones, or install into the clone.
+const manifests =
+  /(^|\/)(package(-lock)?\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|requirements[^/]*\.txt|pyproject\.toml|poetry\.lock|uv\.lock|Pipfile(\.lock)?)$/;
 
 // The diff as the agent reads it: every line with its number in the old and the new file.
 const numbered = (files: ChangedFile[]) =>
@@ -322,6 +341,8 @@ function named(block: Block) {
 // Follows the session's messages: when the agent's turn ends, the review it wrote in that turn is saved.
 // An agent of an older session answers with the review instead, so its last message is read when it wrote none.
 function follow(pull: Pull, session: Session, id: string, choice: Choice, place: string, resumed: boolean) {
+  // A session you resume is one you are in: what it says next is said to you.
+  session.told ||= resumed;
   const lines = Object.fromEntries(pull.files.map((file) => [file.path, file.patch ? parse(file.patch) : []]));
   const written = reviewFile(pull);
   const stamp = () => {
@@ -401,13 +422,18 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
         if (choice.unattended)
           appendLog(pull, JSON.stringify({ kind: "error", text: "The agent ended its turn without a review." }));
       }
-      // A question before the review is the agent stuck on you.
-      if (!session.told && (saved || session.asks))
+      // A question before the review is the agent stuck on you. An automatic review ends after this turn,
+      // so you hear that it ended instead, and can resume it to answer.
+      if (!session.told && (saved || session.asks || choice.unattended))
         notify(
           pull,
           pull.author.login,
           pull.title,
-          saved ? "The agent's review is ready" : "The agent asks you a question",
+          saved
+            ? "The agent's review is ready"
+            : choice.unattended
+              ? "The automatic review ended without a review"
+              : "The agent asks you a question",
         );
       session.told ||= saved;
       // Whatever the turn gave: nobody is there to go on with it.
@@ -579,6 +605,7 @@ async function work(pull: Pull, choice: Choice, session: Session, note: (step: S
     ...(found && choice.auto
       ? [
           "You may run programs to check the change, such as the tests of the code it touches. Say in the review what you ran and what it showed.",
+          SHARED,
         ]
       : []),
     `Write the review, the JSON object only, to the file ${reviewFile(pull)} with the Write tool. The app reads it from there at the end of each of your turns. Talk to the reviewer in plain words, never in JSON: when you are done, say in a few sentences what you found and your verdict. Later in the session the reviewer may ask questions, ask you to check more, or ask you to change the review. Whenever what you say changes the review (a comment, a chapter, the verdict, what you checked), write the whole object to that file again, so the review in the app stays what you would send. Read the file first: the Write tool needs that. When you need the reviewer's answer before you can go on, end your message with that one question: the app then tells them you are asking.`,
@@ -890,6 +917,7 @@ export {
   active,
   clone,
   installed,
+  SHARED,
   narrate,
   sessionState,
   remove as removeWorktree,

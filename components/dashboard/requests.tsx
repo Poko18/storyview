@@ -62,7 +62,7 @@ function Requests() {
           pop: item.pop,
         })),
         ...next.notices.map((item) => ({
-          key: `notice-${item.id}`,
+          key: `notice-${item.id}-${item.at}`,
           pull: item.pull,
           title: item.text,
           body: item.title,

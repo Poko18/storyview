@@ -41,6 +41,12 @@ const typed = new Map<string, Map<string, string>>();
 const spots = new Map<string, Spot | null>();
 const shown = new Map<string, string | undefined>();
 const TICKS = "storyview-ticks";
+// A short fingerprint of a file's diff: any change to it gives another.
+const digest = (text: string) => {
+  let hash = 5381;
+  for (let index = 0; index < text.length; index++) hash = Math.imul(hash, 33) ^ text.charCodeAt(index);
+  return `${text.length}.${(hash >>> 0).toString(36)}`;
+};
 const ticks = (): Record<string, string> => {
   try {
     return JSON.parse(localStorage.getItem(TICKS) ?? "{}");
@@ -100,7 +106,7 @@ function Workspace({
     chapter: (id: string) => [`${pull.owner}/${pull.repository}#${pull.number} ${id}`, review?.createdAt ?? ""],
     file: (file: { path: string; additions: number; deletions: number; patch?: string }) => [
       `${pull.owner}/${pull.repository}#${pull.number} ${file.path}`,
-      `${file.additions}/${file.deletions}/${file.patch?.length ?? 0}`,
+      digest(file.patch ?? `${file.additions}/${file.deletions}`),
     ],
   };
   const tick = ([key, version]: string[], on: boolean) => {

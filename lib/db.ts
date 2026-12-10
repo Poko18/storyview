@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, renameSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import type { Target } from "./agents.ts";
 
@@ -8,16 +9,36 @@ import type { Target } from "./agents.ts";
 // so the storage can change in one place (docs/local-database.md).
 const store = globalThis as { storyviewDb?: DatabaseSync };
 
+// Older installs keep it in the app's data/ folder. It moves here once, write log included: by copy where
+// the two are on different disks, and not at all when that fails, so the old file is never half moved.
+function moveOld(file: string) {
+  // The app runs from its checkout; the skill's script from anywhere, so also from where this file is.
+  const here = (() => {
+    try {
+      return path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+    } catch {
+      return process.cwd();
+    }
+  })();
+  const old = [process.cwd(), here].map((root) => path.join(root, "data", "storyview.db")).find(existsSync);
+  if (!old) return;
+  const ends = ["", "-wal", "-shm"].filter((end) => existsSync(old + end));
+  try {
+    for (const end of ends) copyFileSync(old + end, file + end);
+  } catch {
+    for (const end of ends) rmSync(file + end, { force: true });
+    return;
+  }
+  for (const end of ends) rmSync(old + end, { force: true });
+}
+
 function db() {
   if (store.storyviewDb) return store.storyviewDb;
   // Beside the agents' worktrees, so every checkout of the app and the skill share it. STORYVIEW_DB moves
   // the file, and ":memory:" keeps it out of the disk for tests.
   const file = process.env.STORYVIEW_DB || path.join(homedir(), ".storyview", "storyview.db");
   if (file !== ":memory:") mkdirSync(path.dirname(file), { recursive: true });
-  // It used to be in the checkout. That file comes along once, with its log of recent writes.
-  const old = path.join(process.cwd(), "data", "storyview.db");
-  if (!process.env.STORYVIEW_DB && !existsSync(file) && existsSync(old))
-    for (const end of ["", "-wal", "-shm"]) if (existsSync(old + end)) renameSync(old + end, file + end);
+  if (!process.env.STORYVIEW_DB && !existsSync(file)) moveOld(file);
   // Waits for another process that holds the file, and does not fail at once.
   const opened = new DatabaseSync(file, { timeout: 5000 });
   opened.exec(`

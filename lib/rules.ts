@@ -102,8 +102,12 @@ function starter(pull: Target, author: string) {
   return rule && { agent: AGENT, model: rule.model, effort: rule.effort, auto: rule.auto };
 }
 
-// Where to tell you about this pull request, from every rule that is on and matches it.
-const notifying = (pull: Target, author: string) => [...new Set(applying(pull, author).flatMap((rule) => rule.notify))];
+// Where to tell you about this pull request, from every rule that is on and matches it. Until a rule of
+// yours notifies at all, everything does, everywhere: as the app did before rules could.
+const notifying = (pull: Target, author: string): Channel[] =>
+  rules().some((rule) => rule.notify.length)
+    ? [...new Set(applying(pull, author).flatMap((rule) => rule.notify))]
+    : [...channels];
 
 export { notifying, removeRule, rules, saveRule, standing, starter };
 export type { Channel, Rule };

@@ -38,6 +38,7 @@ test("a rule that would do nothing, or names no real repository or model, is ref
 });
 
 test("a rule that only notifies tells you where its matching rules say", () => {
+  assert.deepEqual(notifying({ owner: "acme", repository: "web", number: 1 }, "bob"), ["app", "mac"]);
   saveRule({ ...base, name: "Web, in the app", repositories: ["acme/web"], notify: ["app"] });
   saveRule({ ...base, name: "Ana, on the Mac", authors: ["ana"], notify: ["mac", "app"] });
   const web = { owner: "acme", repository: "web", number: 1 };
