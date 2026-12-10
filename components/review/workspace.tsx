@@ -5,7 +5,7 @@ import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Input } from "@ui-sdk/react/input";
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
-import { BotIcon, FileIcon } from "lucide-react";
+import { BotIcon, ChevronDownIcon, ChevronRightIcon, FileIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { changesSince, fileAt, keepDraft, submitReview } from "@/app/actions";
@@ -83,6 +83,9 @@ function Workspace({
   const [mode, setMode] = useState(review && !started ? "Story" : "Session");
   const [filter, setFilter] = useState("");
   const [read, setRead] = useState<string[]>([]);
+  // Chapters folded to their header. Marking one read folds it, so the next one comes up.
+  const [shut, setShut] = useState<string[]>([]);
+  const [viewed, setViewed] = useState<string[]>([]);
   const which = `${pull.owner}/${pull.repository}/${pull.number}`;
   const [typing] = useState(() => {
     const kept = typed.get(which) ?? typed.set(which, new Map()).get(which)!;
@@ -383,7 +386,13 @@ function Workspace({
               <ol className="flex flex-col gap-1">
                 {review.chapters.map((chapter, index) => (
                   <li key={chapter.id}>
-                    <Button data-variant="row" onClick={() => jump(`chapter-${chapter.id}`)}>
+                    <Button
+                      data-variant="row"
+                      onClick={() => {
+                        setShut(shut.filter((id) => id !== chapter.id));
+                        jump(`chapter-${chapter.id}`);
+                      }}
+                    >
                       <span className="w-4 text-subtle-foreground tabular-nums">{index + 1}</span>
                       <span
                         className={`flex-1 ${read.includes(chapter.id) ? "text-subtle-foreground line-through" : ""}`}
@@ -416,7 +425,11 @@ function Workspace({
                         )}
                         <Button data-variant="row" onClick={() => jump(file.path)}>
                           <FileIcon aria-hidden="true" className="size-4 shrink-0 text-subtle-foreground" />
-                          <span className="flex-1 truncate font-mono text-sm">{name(file.path)}</span>
+                          <span
+                            className={`flex-1 truncate font-mono text-sm ${viewed.includes(file.path) ? "text-subtle-foreground line-through" : ""}`}
+                          >
+                            {name(file.path)}
+                          </span>
                           {notes.some((note) => note.path === file.path && note.kept) && (
                             <Swatch className="bg-lilac" />
                           )}
@@ -458,63 +471,99 @@ function Workspace({
                     key={chapter.id}
                     id={`chapter-${chapter.id}`}
                     aria-labelledby={`title-${chapter.id}`}
-                    className="flex scroll-mt-8 flex-col gap-4 rounded-3xl border border-border bg-surface p-8"
+                    className={`flex scroll-mt-24 flex-col gap-4 rounded-3xl border border-border bg-surface ${shut.includes(chapter.id) ? "px-8 py-4" : "p-8"}`}
                   >
                     <header className="flex items-center gap-3">
-                      <span className="text-2xl text-subtle-foreground tabular-nums">{index + 1}</span>
-                      <h2 id={`title-${chapter.id}`} className="text-2xl font-medium">
+                      <Button
+                        data-variant="ghost"
+                        className="shrink-0"
+                        aria-expanded={!shut.includes(chapter.id)}
+                        aria-label={shut.includes(chapter.id) ? "Unfold the chapter" : "Fold the chapter"}
+                        onClick={() =>
+                          setShut(
+                            shut.includes(chapter.id) ? shut.filter((id) => id !== chapter.id) : [...shut, chapter.id],
+                          )
+                        }
+                      >
+                        {shut.includes(chapter.id) ? (
+                          <ChevronRightIcon aria-hidden="true" className="size-4" />
+                        ) : (
+                          <ChevronDownIcon aria-hidden="true" className="size-4" />
+                        )}
+                      </Button>
+                      <span
+                        className={`shrink-0 text-subtle-foreground tabular-nums ${shut.includes(chapter.id) ? "text-xl" : "text-2xl"}`}
+                      >
+                        {index + 1}
+                      </span>
+                      <h2
+                        id={`title-${chapter.id}`}
+                        className={`min-w-0 flex-1 font-medium text-balance ${shut.includes(chapter.id) ? "truncate text-xl" : "text-2xl"} ${read.includes(chapter.id) ? "text-muted-foreground" : ""}`}
+                      >
                         {chapter.title}
                       </h2>
-                      <span className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <span className="flex shrink-0 items-center gap-2 text-sm whitespace-nowrap text-muted-foreground">
                         <Swatch className={risks[chapter.risk].swatch} />
                         {risks[chapter.risk].label}
                       </span>
-                      <label data-slot="label" className="ml-auto text-sm text-muted-foreground">
+                      <label data-slot="label" className="shrink-0 text-sm whitespace-nowrap text-muted-foreground">
                         <Checkbox
                           checked={read.includes(chapter.id)}
-                          onCheckedChange={(next) =>
-                            setRead(next === true ? [...read, chapter.id] : read.filter((id) => id !== chapter.id))
-                          }
+                          onCheckedChange={(next) => {
+                            setRead(next === true ? [...read, chapter.id] : read.filter((id) => id !== chapter.id));
+                            const others = shut.filter((id) => id !== chapter.id);
+                            setShut(next === true ? [...others, chapter.id] : others);
+                            // Folded, its header goes to the top and the next chapter follows right under it.
+                            if (next === true) jump(`chapter-${chapter.id}`);
+                          }}
                         >
                           <CheckboxIndicator />
                         </Checkbox>
                         Read
                       </label>
                     </header>
-                    <p className="max-w-prose text-muted-foreground">
-                      <Prose text={chapter.story} />
-                    </p>
-                    {chapter.flow && <FlowChart flow={chapter.flow} />}
-                    {chapter.check.length > 0 && (
-                      <ul className="flex max-w-prose flex-col gap-1 border-l-2 border-amber pl-4">
-                        {chapter.check.map((item) => (
-                          <li key={item}>
-                            <span className="text-sm text-amber">Check </span>
-                            <Prose text={item} />
-                          </li>
+                    {!shut.includes(chapter.id) && (
+                      <>
+                        <p className="max-w-prose text-muted-foreground">
+                          <Prose text={chapter.story} />
+                        </p>
+                        {chapter.flow && <FlowChart flow={chapter.flow} />}
+                        {chapter.check.length > 0 && (
+                          <ul className="flex max-w-prose flex-col gap-1 border-l-2 border-amber pl-4">
+                            {chapter.check.map((item) => (
+                              <li key={item}>
+                                <span className="text-sm text-amber">Check </span>
+                                <Prose text={item} />
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {chapter.blocks.map((block) => (
+                          <figure
+                            key={`${block.path}-${block.start}`}
+                            className="overflow-hidden rounded-2xl border border-border bg-background"
+                          >
+                            <figcaption className="flex items-center gap-3 border-b border-border px-4 py-2 text-sm">
+                              <span className="text-muted-foreground">{block.note}</span>
+                              <Button
+                                data-variant="quiet"
+                                className="ml-auto font-mono"
+                                onClick={() => jump(block.path)}
+                              >
+                                {name(block.path)}:{block.start}–{block.end}
+                              </Button>
+                            </figcaption>
+                            <Lines
+                              path={block.path}
+                              lines={(parsed[block.path] ?? []).filter((line) => {
+                                const at = block.side === "LEFT" ? line.before : line.at;
+                                return at !== undefined && at >= block.start && at <= block.end;
+                              })}
+                            />
+                          </figure>
                         ))}
-                      </ul>
+                      </>
                     )}
-                    {chapter.blocks.map((block) => (
-                      <figure
-                        key={`${block.path}-${block.start}`}
-                        className="overflow-hidden rounded-2xl border border-border bg-background"
-                      >
-                        <figcaption className="flex items-center gap-3 border-b border-border px-4 py-2 text-sm">
-                          <span className="text-muted-foreground">{block.note}</span>
-                          <Button data-variant="quiet" className="ml-auto font-mono" onClick={() => jump(block.path)}>
-                            {name(block.path)}:{block.start}–{block.end}
-                          </Button>
-                        </figcaption>
-                        <Lines
-                          path={block.path}
-                          lines={(parsed[block.path] ?? []).filter((line) => {
-                            const at = block.side === "LEFT" ? line.before : line.at;
-                            return at !== undefined && at >= block.start && at <= block.end;
-                          })}
-                        />
-                      </figure>
-                    ))}
                   </section>
                 ))}
 
@@ -543,7 +592,14 @@ function Workspace({
               </>
             ) : (
               files.map((file) => (
-                <ChangedFile key={file.path} file={file}>
+                <ChangedFile
+                  key={file.path}
+                  file={file}
+                  viewed={viewed.includes(file.path)}
+                  onViewed={(next) =>
+                    setViewed(next ? [...viewed, file.path] : viewed.filter((path) => path !== file.path))
+                  }
+                >
                   {file.patch ? (
                     <Lines
                       key={sha}
