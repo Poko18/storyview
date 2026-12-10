@@ -31,7 +31,15 @@ type Pull = Target & {
 };
 // `extra` is what you typed for this one review. `auto` lets the agent run programs (see `commands`).
 // `unattended` ends the session once its review is saved: nobody sits at its terminal.
-type Choice = { agent: string; model: string; effort: string; extra?: string; auto?: boolean; unattended?: boolean };
+type Choice = {
+  agent: string;
+  model: string;
+  effort: string;
+  extra?: string;
+  auto?: boolean;
+  unattended?: boolean;
+  mine?: boolean;
+};
 
 // How each agent in `lib/agents.ts` is started. `inside` says whether it sits in a checkout of the pull request.
 const commands: Record<
@@ -625,6 +633,11 @@ async function work(pull: Pull, choice: Choice, session: Session, note: (step: S
         ]
       : []),
     skill,
+    ...(choice.mine
+      ? [
+          'This pull request is the reviewer\'s own. GitHub lets its author only comment on it, so the verdict is "comment". Write for an author checking their own change before others review it: what to fix or test, and what a reviewer will ask.',
+        ]
+      : []),
     ...(rules ? [`The reviewer's standing rules for this pull request. Follow them:\n${rules}`] : []),
     ...(choice.extra?.trim()
       ? [

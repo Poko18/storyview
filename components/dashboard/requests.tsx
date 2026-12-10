@@ -7,7 +7,7 @@ import { BellIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { approveRequest, dismissNotice, dismissRequest, reviewRequests } from "@/app/actions";
+import { approveRequest, dismissAll, dismissNotice, dismissRequest, reviewRequests } from "@/app/actions";
 import { Start } from "@/components/review/start";
 
 type Request = Awaited<ReturnType<typeof reviewRequests>>["requests"][number];
@@ -111,7 +111,29 @@ function Requests() {
           )}
         </PopoverTrigger>
         <PopoverContent data-variant="requests" className="flex flex-col gap-4">
-          <PopoverTitle>Review requests</PopoverTitle>
+          <span className="flex items-center justify-between gap-4">
+            <PopoverTitle>Review requests</PopoverTitle>
+            {requests.length + notices.length > 1 && (
+              <Button
+                data-variant="quiet"
+                onClick={async () => {
+                  const failed = await dismissAll(
+                    requests.map((request) => request.pull),
+                    notices.map((notice) => notice.id),
+                  ).then(
+                    () => false,
+                    () => true,
+                  );
+                  setProblem(failed ? "The app did not answer. Nothing was dismissed." : "");
+                  if (failed) return;
+                  setRequests([]);
+                  setNotices([]);
+                }}
+              >
+                Dismiss all
+              </Button>
+            )}
+          </span>
           {requests.length === 0 && notices.length === 0 && (
             <PopoverDescription>Nobody is waiting for your review. New requests show up here.</PopoverDescription>
           )}

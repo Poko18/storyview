@@ -30,7 +30,7 @@ import {
   startRepairs,
   stopRepair,
 } from "@/lib/repair";
-import { TAG, amend, explain, fileLines, pull, pullTag, setState, since, submit, token } from "@/lib/github";
+import { TAG, amend, explain, fileLines, pull, pullTag, setState, since, submit, token, viewer } from "@/lib/github";
 
 // Actions can be called with any arguments, so the pull request is checked again here.
 function named({ owner, repository, number }: Target) {
@@ -76,7 +76,15 @@ async function startReview(
     if (!data) throw new Error("Pull request not found.");
     await start(
       { ...target, ...data },
-      { ...choice, extra: String(choice.extra ?? "").slice(0, 4000), auto: choice.auto === true },
+      {
+        ...choice,
+        extra: String(choice.extra ?? "").slice(0, 4000),
+        auto: choice.auto === true,
+        mine: await viewer(personal).then(
+          (self) => self.login === data.author.login,
+          () => false,
+        ),
+      },
     );
   } catch (error) {
     return failed(error);
@@ -142,6 +150,12 @@ async function submitReview(
     } catch {
       unrecorded = true;
     }
+    // You are off the pull request's requested reviewers now, so the lists and the bell change too.
+    try {
+      dismiss(`${target.owner}/${target.repository}#${target.number}`);
+      expire();
+    } catch {}
+    updateTag(TAG);
     updateTag(pullTag(target.owner, target.repository, target.number));
     return { url, at, unrecorded };
   } catch (error) {
@@ -255,6 +269,13 @@ async function live() {
 async function dismissRequest(pull: string) {
   if (process.env.AUTH_GITHUB_ID) return;
   dismiss(String(pull));
+}
+
+// What the bell showed, not all there is: a request or notice that came in since stays.
+async function dismissAll(pulls: string[], ids: number[]) {
+  if (process.env.AUTH_GITHUB_ID) return;
+  pulls.forEach((pull) => dismiss(String(pull)));
+  ids.forEach((id) => dropNotice(Number(id)));
 }
 
 // Approves a pull request as it is now, with no comment, straight from its notification.
@@ -472,6 +493,7 @@ export {
   scan,
   keepRule,
   approveRequest,
+  dismissAll,
   dismissRequest,
   reviewRequests,
   dismissNotice,

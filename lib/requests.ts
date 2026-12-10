@@ -36,7 +36,8 @@ const requested = () =>
 // Your review of this pull request ("owner/name#1") is requested right now, dealt with or not.
 const asked = (pull: string) => Boolean(db().prepare("SELECT 1 FROM requests WHERE pull = ? COLLATE NOCASE").get(pull));
 
-const dismiss = (pull: string) => void db().prepare("UPDATE requests SET seen = 1 WHERE pull = ?").run(pull);
+const dismiss = (pull: string) =>
+  void db().prepare("UPDATE requests SET seen = 1 WHERE pull = ? COLLATE NOCASE").run(pull);
 
 export { asked, dismiss, record, requested, waiting };
 export type { Request };
