@@ -510,7 +510,7 @@ function Workspace({
                     </Button>
                   </li>
                 ))}
-                <li hidden={!review.chapters.length && !review.mechanical.length}>
+                <li>
                   <Button data-variant="row" onClick={() => jump("mechanical")}>
                     <span className="w-4" />
                     <span className="flex-1 text-muted-foreground">Not in the story</span>
@@ -690,35 +690,28 @@ function Workspace({
                   </section>
                 ))}
 
-                {!review.chapters.length && !review.mechanical.length ? (
-                  <p className="rounded-3xl border border-border bg-surface p-8 text-muted-foreground">
-                    No story yet: the agent saved this draft before writing its chapters. Ask it for them in the Session
-                    tab, or wait for it to finish.
+                <section
+                  id="mechanical"
+                  aria-labelledby="mechanical-title"
+                  className="flex scroll-mt-8 flex-col gap-4 rounded-3xl border border-border bg-surface p-8"
+                >
+                  <h2 id="mechanical-title" className="text-2xl font-medium">
+                    Not in the story
+                  </h2>
+                  <p className="max-w-prose text-muted-foreground">
+                    Changes the agent read and judged routine. Open a file to see them in full.
                   </p>
-                ) : (
-                  <section
-                    id="mechanical"
-                    aria-labelledby="mechanical-title"
-                    className="flex scroll-mt-8 flex-col gap-4 rounded-3xl border border-border bg-surface p-8"
-                  >
-                    <h2 id="mechanical-title" className="text-2xl font-medium">
-                      Not in the story
-                    </h2>
-                    <p className="max-w-prose text-muted-foreground">
-                      Changes the agent read and judged routine. Open a file to see them in full.
-                    </p>
-                    <ul className="flex flex-col gap-2">
-                      {review.mechanical.map((item) => (
-                        <li key={item.path + item.note} className="flex items-baseline gap-3">
-                          <Button data-variant="quiet" className="font-mono" onClick={() => jump(item.path)}>
-                            {name(item.path)}
-                          </Button>
-                          <span className="text-muted-foreground">{item.note}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
+                  <ul className="flex flex-col gap-2">
+                    {review.mechanical.map((item) => (
+                      <li key={item.path + item.note} className="flex items-baseline gap-3">
+                        <Button data-variant="quiet" className="font-mono" onClick={() => jump(item.path)}>
+                          {name(item.path)}
+                        </Button>
+                        <span className="text-muted-foreground">{item.note}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               </>
             ) : (
               files.map((file) => (
