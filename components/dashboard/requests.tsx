@@ -23,7 +23,8 @@ const page = (request: { pull: string }) => `/pulls/${request.pull.replace("#", 
 const SHOWN = "storyview-notified";
 const shown = () => {
   try {
-    return JSON.parse(localStorage.getItem(SHOWN) ?? "[]") as string[];
+    const kept = localStorage.getItem(SHOWN);
+    return kept === null ? null : (JSON.parse(kept) as string[]);
   } catch {
     return [];
   }
@@ -51,7 +52,6 @@ function Requests() {
       if (!live || !next) return;
       setRequests(next.requests);
       setNotices(next.notices);
-      if (!("Notification" in window) || Notification.permission !== "granted") return;
       const before = shown();
       const all = [
         ...next.requests.map((item) => ({
@@ -69,6 +69,11 @@ function Requests() {
           pop: true,
         })),
       ];
+      try {
+        localStorage.setItem(SHOWN, JSON.stringify(all.map((item) => item.key)));
+      } catch {}
+      // The first look in a browser, or one that may not notify, only learns what is there: old news stays quiet.
+      if (before === null || !("Notification" in window) || Notification.permission !== "granted") return;
       for (const item of all.filter((item) => item.pop && !before.includes(item.key))) {
         const note = new Notification(item.title, { body: item.body, tag: item.key });
         note.onclick = () => {
@@ -76,9 +81,6 @@ function Requests() {
           router.push(page(item));
         };
       }
-      try {
-        localStorage.setItem(SHOWN, JSON.stringify(all.map((item) => item.key)));
-      } catch {}
     };
     void read();
     const timer = setInterval(read, 30_000);

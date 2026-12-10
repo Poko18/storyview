@@ -105,7 +105,7 @@ function starter(pull: Target, author: string) {
 // Where to tell you about this pull request, from every rule that is on and matches it. Until a rule of
 // yours notifies at all, everything does, everywhere: as the app did before rules could.
 const notifying = (pull: Target, author: string): Channel[] =>
-  rules().some((rule) => rule.notify.length)
+  rules().some((rule) => rule.on && rule.notify.length)
     ? [...new Set(applying(pull, author).flatMap((rule) => rule.notify))]
     : [...channels];
 

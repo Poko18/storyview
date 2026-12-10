@@ -254,7 +254,8 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
         [...quiet, "-C", repository, "worktree", "add", "--force", "--detach", place, pull.sha],
         limits,
       );
-    if (!pull.files.some((file) => manifests.test(file.path))) await installed(repository, place);
+    if (pull.files.some((file) => manifests.test(file.path))) await unlinked(place);
+    else await installed(repository, place);
     await writeFile(fresh, await state());
   } catch (error) {
     // A checkout cut short, by Stop or a timeout, leaves a tree that matches nothing. It was the app's
@@ -269,6 +270,17 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
 // tests. Only folders the repository ignores. A link is a file to git, which a `node_modules/` pattern does
 // not match, so the clone's own exclude file gets the name too: no commit and no change check counts it.
 async function installed(repository: string, place: string) {
+  await link(repository, place).catch(() => {});
+}
+
+// Takes away the links of an earlier checkout of the same worktree, for a commit that changes its packages.
+async function unlinked(place: string) {
+  for (const name of ["node_modules", ".venv", "venv"])
+    if ((await lstat(path.join(place, name)).catch(() => null))?.isSymbolicLink())
+      await rm(path.join(place, name)).catch(() => {});
+}
+
+async function link(repository: string, place: string) {
   const ignored = (name: string) =>
     exec("git", ["-C", place, "check-ignore", "-q", name], { timeout: 60_000 }).then(
       () => true,

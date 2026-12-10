@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,8 +9,9 @@ import type { Target } from "./agents.ts";
 // so the storage can change in one place (docs/local-database.md).
 const store = globalThis as { storyviewDb?: DatabaseSync };
 
-// Older installs keep it in the app's data/ folder. It moves here once, write log included: by copy where
-// the two are on different disks, and not at all when that fails, so the old file is never half moved.
+// Older installs keep it in the app's data/ folder. Its log of recent writes is folded into it first, then a
+// copy goes in under a name of its own and is renamed into place: a crash or a second process never leaves a
+// half-copied file. The old one stays where it was.
 function moveOld(file: string) {
   // The app runs from its checkout; the skill's script from anywhere, so also from where this file is.
   const here = (() => {
@@ -22,14 +23,15 @@ function moveOld(file: string) {
   })();
   const old = [process.cwd(), here].map((root) => path.join(root, "data", "storyview.db")).find(existsSync);
   if (!old) return;
-  const ends = ["", "-wal", "-shm"].filter((end) => existsSync(old + end));
+  const moving = `${file}.${process.pid}`;
   try {
-    for (const end of ends) copyFileSync(old + end, file + end);
-  } catch {
-    for (const end of ends) rmSync(file + end, { force: true });
-    return;
-  }
-  for (const end of ends) rmSync(old + end, { force: true });
+    const source = new DatabaseSync(old, { timeout: 5000 });
+    source.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    source.close();
+    copyFileSync(old, moving);
+    if (!existsSync(file)) renameSync(moving, file);
+  } catch {}
+  rmSync(moving, { force: true });
 }
 
 function db() {

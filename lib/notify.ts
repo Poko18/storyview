@@ -34,12 +34,21 @@ function desktop(title: string, text: string) {
 function tell(pull: Target, author: string, title: string, text: string, bell = true) {
   // Scans and repairs run under a stand-in owner "-", and are no pull request.
   if (pull.owner === "-") return;
-  const where = notifying(pull, author);
-  if (where.includes("mac")) desktop(title, text);
-  if (where.includes("app") && bell)
+  // A notice is never worth a failed review: a busy database leaves it out.
+  try {
+    const where = notifying(pull, author);
+    if (where.includes("mac")) desktop(title, text);
+    if (!where.includes("app") || !bell) return;
+    const name = `${pull.owner}/${pull.repository}#${pull.number}`;
+    const now = new Date();
+    // The newest notice of a pull request stands for it, and a week-old one is old news.
+    db()
+      .prepare("DELETE FROM notices WHERE pull = ? OR at < ?")
+      .run(name, new Date(now.getTime() - 7 * 86_400_000).toISOString());
     db()
       .prepare("INSERT INTO notices (pull, title, text, at) VALUES (?, ?, ?, ?)")
-      .run(`${pull.owner}/${pull.repository}#${pull.number}`, title, text, new Date().toISOString());
+      .run(name, title, text, now.toISOString());
+  } catch {}
 }
 
 const notices = () =>
