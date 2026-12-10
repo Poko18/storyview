@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -14,6 +14,10 @@ function db() {
   // the file, and ":memory:" keeps it out of the disk for tests.
   const file = process.env.STORYVIEW_DB || path.join(homedir(), ".storyview", "storyview.db");
   if (file !== ":memory:") mkdirSync(path.dirname(file), { recursive: true });
+  // It used to be in the checkout. That file comes along once, with its log of recent writes.
+  const old = path.join(process.cwd(), "data", "storyview.db");
+  if (!process.env.STORYVIEW_DB && !existsSync(file) && existsSync(old))
+    for (const end of ["", "-wal", "-shm"]) if (existsSync(old + end)) renameSync(old + end, file + end);
   // Waits for another process that holds the file, and does not fail at once.
   const opened = new DatabaseSync(file, { timeout: 5000 });
   opened.exec(`

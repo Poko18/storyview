@@ -18,7 +18,7 @@ With a local copy, every read is a local query. Filters, sorting and the heatmap
 
 ## What to store
 
-One SQLite file, by default `data/storyview.db`, ignored by git. Use the `node:sqlite` module that ships
+One SQLite file, by default `~/.storyview/storyview.db`, beside the agents' worktrees and outside every checkout. Use the `node:sqlite` module that ships
 with Node 22, so there is no new dependency. It prints an "experimental" warning on Node 22. If that becomes
 a problem, switch to `better-sqlite3`, which has the same shape of API.
 
@@ -58,7 +58,7 @@ All three write through one `upsert(pull)` function, so a repeated or late event
 
 ## Order of work
 
-Done so far: `lib/db.ts` opens `data/storyview.db` and holds the `reviews` table (the agent's review, its
+Done so far: `lib/db.ts` opens `~/.storyview/storyview.db` (and moves an older `data/storyview.db` there) and holds the `reviews` table (the agent's review, its
 session log and your edits, one row per pull request). The steps below are still open and add the pull
 request tables to the same file.
 
