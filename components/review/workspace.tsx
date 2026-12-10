@@ -215,10 +215,16 @@ function Workspace({
     // Not `getElementById`: Next keeps pages you left mounted but hidden, and their ids repeat.
     const find = () =>
       [...document.querySelectorAll(`[id="${CSS.escape(id)}"]`)].find((element) => element.checkVisibility());
-    const target = find();
+    // A file marked Viewed is folded: it opens, or the lines a link points at stay hidden.
+    const show = (element?: Element) => {
+      if (element?.matches('[data-slot="collapsible"]:not([data-open])'))
+        element.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')?.click();
+      return element;
+    };
+    const target = show(find());
     if (target) return target.scrollIntoView({ block: "start", behavior: "smooth" });
     setMode("Files");
-    setTimeout(() => find()?.scrollIntoView({ block: "start" }), 50);
+    setTimeout(() => show(find())?.scrollIntoView({ block: "start" }), 50);
   };
 
   return (
