@@ -161,7 +161,7 @@ function Feedback({ feedback, onFix }: { feedback: Feedback; onFix?: () => void 
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   return (
     <Collapsible defaultOpen aria-label="Feedback">
-      <div className="flex items-center gap-4 pr-5">
+      <div className="flex items-center gap-4 pr-3">
         <CollapsibleTrigger className="group min-w-0 flex-1 items-center border-0">
           <ChevronRightIcon
             aria-hidden="true"
@@ -174,7 +174,11 @@ function Feedback({ feedback, onFix }: { feedback: Feedback; onFix?: () => void 
             {approved ? `, ${count(approved, "approval", "approvals")}` : ""}
           </span>
         </CollapsibleTrigger>
-        {onFix && !feedback.done && <Button onClick={onFix}>Address the feedback</Button>}
+        {onFix && !feedback.done && (
+          <Button data-size="sm" onClick={onFix}>
+            Address the feedback
+          </Button>
+        )}
       </div>
       <CollapsiblePanel>
         <div className="flex flex-col gap-4 border-t border-border p-5">

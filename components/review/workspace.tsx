@@ -7,7 +7,7 @@ import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { BotIcon, ChevronDownIcon, ChevronRightIcon, FileIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { changesSince, fileAt, finishReview, keepDraft, reviewNewCommits, submitReview } from "@/app/actions";
 import { ChangedFile } from "@/components/dashboard/changed-file";
 import { Diff } from "@/components/dashboard/diff";
@@ -70,6 +70,7 @@ function Workspace({
   own,
   draft: kept0,
   feedback,
+  heading,
 }: {
   pull: Target;
   files: File[];
@@ -83,6 +84,8 @@ function Workspace({
   own: boolean;
   draft: Draft | null;
   feedback: Parameters<typeof Feedback>[0]["feedback"];
+  // The title of the changed files, which goes under the feedback.
+  heading: ReactNode;
 }) {
   const [sending, send] = useTransition();
   const [sent, setSent] = useState(sent0);
@@ -317,6 +320,20 @@ function Workspace({
         remove: (id) => setNotes(notes.filter((note) => note.id !== id)),
       }}
     >
+      <Feedback feedback={feedback} onFix={running || fixing ? undefined : () => setFixing(true)} />
+      {fixing && !running && (
+        <Start
+          fix
+          reuse={Boolean(session?.worktree && (session.live || session.resumable))}
+          pulls={[pull]}
+          onStarted={() => {
+            setFixing(false);
+            setRunning(true);
+            setMode("Session");
+          }}
+        />
+      )}
+      {heading}
       {review ? (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
           <BotIcon aria-hidden="true" className="size-4" />
@@ -336,18 +353,6 @@ function Workspace({
           )}
         </p>
       ) : null}
-      <Feedback feedback={feedback} onFix={running || fixing ? undefined : () => setFixing(true)} />
-      {fixing && !running && (
-        <Start
-          fix
-          pulls={[pull]}
-          onStarted={() => {
-            setFixing(false);
-            setRunning(true);
-            setMode("Session");
-          }}
-        />
-      )}
       {(!review || again) && !running && !fixing && (
         <Start
           key={ask}
