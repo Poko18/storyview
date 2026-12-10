@@ -40,4 +40,3 @@ const { handlers, auth, signIn, signOut } = NextAuth({
 });
 
 export { auth, handlers, signIn, signOut };
-export type { Org };

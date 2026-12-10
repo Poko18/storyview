@@ -100,4 +100,3 @@ function Checklist({ title, tasks }: { title: string; tasks: Task[] }) {
 }
 
 export { Checklist };
-export type { Task };
