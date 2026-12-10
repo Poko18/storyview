@@ -101,11 +101,11 @@ function Run({ pull, state, onChange }: { pull: Target; state: Status | null; on
           </ProgressTrack>
         </Progress>
       )}
-      {state && state.steps.length > 0 && <Checklist title="Review" tasks={state.tasks} />}
+      {state && state.steps.length > 0 && <Checklist title={state.fix ? "Fixes" : "Review"} tasks={state.tasks} />}
       {state?.live && (
         <p className="text-subtle-foreground">
-          This is Claude Code itself. Type in the terminal to ask it more or to have it change the review. It goes on
-          when you leave this page.
+          This is Claude Code itself. Type in the terminal to ask it more or to have it change{" "}
+          {state.fix ? "its fixes" : "the review"}. It goes on when you leave this page.
         </p>
       )}
       <div className="flex flex-wrap gap-3">
@@ -133,10 +133,13 @@ function Start({
   pulls,
   again,
   ask,
+  fix,
   onStarted,
 }: {
   pulls: Target[];
   again?: boolean;
+  // To address the feedback on the pull request instead of reviewing it.
+  fix?: boolean;
   // What the extra instructions start as.
   ask?: string;
   onStarted: () => void;
@@ -148,25 +151,29 @@ function Start({
   const [starting, setStarting] = useState(false);
   const [extra, setExtra] = useState(ask ?? "");
   const [permissions, setPermissions] = useState("Auto");
+  const modes = fix ? ["Ask me", "Auto"] : ["Read only", "Auto"];
 
   return (
     <section
-      aria-label="Start a review"
+      aria-label={fix ? "Address the feedback" : "Start a review"}
       className="flex flex-col gap-4 rounded-3xl border border-border bg-surface p-6"
     >
       <div className="flex flex-wrap items-center gap-3">
         <SparklesIcon aria-hidden="true" className="size-5 text-lilac" />
         <p className="mr-auto flex flex-col">
           <span className="font-medium">
-            {pulls.length > 1
-              ? `Review ${pulls.length} pull requests with an agent`
-              : again
-                ? "Review again"
-                : "Review with an agent"}
+            {fix
+              ? "Address the feedback with an agent"
+              : pulls.length > 1
+                ? `Review ${pulls.length} pull requests with an agent`
+                : again
+                  ? "Review again"
+                  : "Review with an agent"}
           </span>
           <span className="text-sm text-muted-foreground">
-            It reads the code in a worktree of your local clone, writes the story and suggests comments. Nothing is sent
-            to GitHub.
+            {fix
+              ? "It changes the code in a worktree of your local clone, commits each fix and drafts the replies. You push and post."
+              : "It reads the code in a worktree of your local clone, writes the story and suggests comments. Nothing is sent to GitHub."}
           </span>
         </p>
         <Pick
@@ -179,7 +186,7 @@ function Start({
           }}
         />
         <Pick label="Model" value={model} options={Object.keys(agents[agent])} onChange={setModel} />
-        <Pick label="Permissions" value={permissions} options={["Read only", "Auto"]} onChange={setPermissions} />
+        <Pick label="Permissions" value={permissions} options={modes} onChange={setPermissions} />
         <SegmentedControl aria-label="Effort" value={effort} onValueChange={(next) => setEffort(next ?? effort)}>
           <SegmentedControlIndicator />
           {efforts.map((item) => (
@@ -193,7 +200,7 @@ function Start({
           disabled={starting}
           onClick={async () => {
             setStarting(true);
-            const choice = { agent, model, effort, extra, auto: permissions === "Auto" };
+            const choice = { agent, model, effort, extra, auto: permissions === "Auto", fix };
             const problems = await Promise.all(
               pulls.map(async (pull) => {
                 const problem = (await startReview(pull, choice).catch(lost))?.error;
@@ -206,7 +213,7 @@ function Start({
             if (problems.some((problem) => !problem)) onStarted();
           }}
         >
-          Start review
+          {fix ? "Start" : "Start review"}
         </Button>
       </div>
       {permissions === "Auto" && (
@@ -215,14 +222,16 @@ function Start({
           command. A line hidden in the pull request can ask for the same, so use it for code from people you trust.
         </p>
       )}
-      <Textarea
-        rows={2}
-        maxLength={4000}
-        aria-label="Extra instructions for the agent"
-        placeholder="Extra instructions for this review, if any. For example: focus on the migration, skip the tests."
-        value={extra}
-        onChange={(event) => setExtra(event.target.value)}
-      />
+      {!fix && (
+        <Textarea
+          rows={2}
+          maxLength={4000}
+          aria-label="Extra instructions for the agent"
+          placeholder="Extra instructions for this review, if any. For example: focus on the migration, skip the tests."
+          value={extra}
+          onChange={(event) => setExtra(event.target.value)}
+        />
+      )}
       {error && (
         <p role="alert" className="text-sm whitespace-pre-wrap text-coral">
           {error}
