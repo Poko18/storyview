@@ -4,7 +4,7 @@ import { updateTag } from "next/cache";
 import { expire, freshness } from "@/lib/kept";
 import { outgoing } from "@/lib/review-check";
 import { markSent, saveDraft, savedSent, type Draft } from "@/lib/review";
-import type { Target } from "@/lib/agents";
+import { pullName, pullOf, type Target } from "@/lib/agents";
 import { active, cleanup, heads, onward, resize, resume, start, status, stop, type } from "@/lib/agent";
 import { dismiss, requested, waiting } from "@/lib/requests";
 import { findings, moveFinding } from "@/lib/findings";
@@ -153,7 +153,7 @@ async function submitReview(
     }
     // You are off the pull request's requested reviewers now, so the lists and the bell change too.
     try {
-      dismiss(`${target.owner}/${target.repository}#${target.number}`);
+      dismiss(pullName(target));
       expire();
     } catch {}
     updateTag(TAG);
@@ -239,11 +239,8 @@ async function reviewRequests() {
   return {
     // A request pops up in the browser only where a rule asks for it; all of them are in the bell.
     requests: waiting().map((request) => {
-      const [, owner, repository, number] = request.pull.match(/^(.+)\/(.+)#(\d+)$/) ?? [];
-      return {
-        ...request,
-        pop: Boolean(owner) && notifying({ owner, repository, number: Number(number) }, request.author).includes("app"),
-      };
+      const target = pullOf(request.pull);
+      return { ...request, pop: Boolean(target) && notifying(target!, request.author).includes("app") };
     }),
     notices: notices(),
   };
@@ -310,7 +307,7 @@ async function approveRequest(pr: Target) {
     try {
       markSent(target, url, out);
     } catch {}
-    dismiss(`${target.owner}/${target.repository}#${target.number}`);
+    dismiss(pullName(target));
     updateTag(TAG);
     expire();
   } catch (error) {

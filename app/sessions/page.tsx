@@ -7,6 +7,7 @@ import { TopBar } from "@/components/dashboard/top-bar";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { TableSkeleton } from "@/components/dashboard/skeletons";
 import { heads, sessions } from "@/lib/agent";
+import { pullName } from "@/lib/agents";
 
 async function Rows() {
   // What is on this machine right now, so never from a cache.
@@ -16,7 +17,7 @@ async function Rows() {
     <SessionRows
       rows={rows.map((row) => ({
         ...row,
-        ...known[`${row.owner}/${row.repository}#${row.number}`.toLowerCase()],
+        ...known[pullName(row).toLowerCase()],
         reviewed: row.reviewedAt
           ? new Date(row.reviewedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })
           : undefined,

@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promise
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import type { Target } from "@/lib/agents";
+import { pullName, type Target } from "@/lib/agents";
 import { db } from "@/lib/db";
 import { notifying } from "@/lib/rules";
 
@@ -118,7 +118,7 @@ function tell(pull: Target, author: string, title: string, text: string, bell = 
     const where = notifying(pull, author);
     if (where.includes("mac")) desktop(title, text);
     if (!where.includes("app") || !bell) return;
-    const name = `${pull.owner}/${pull.repository}#${pull.number}`;
+    const name = pullName(pull);
     const now = new Date();
     // The newest notice of a pull request stands for it, and a week-old one is old news.
     db()

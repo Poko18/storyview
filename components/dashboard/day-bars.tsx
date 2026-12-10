@@ -1,3 +1,4 @@
+import { sum } from "@/lib/format";
 import { Swatch } from "./swatch";
 
 type Series = { label: string; swatch: string };
@@ -12,7 +13,6 @@ function DayBars({
   series: Series[];
   days: { label: string; counts: number[] }[];
 }) {
-  const sum = (counts: number[]) => counts.reduce((total, count) => total + count, 0);
   const max = Math.max(...days.map((day) => sum(day.counts)), 1);
   return (
     <figure className="flex flex-col gap-4">

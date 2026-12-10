@@ -9,15 +9,12 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { approveRequest, dismissAll, dismissNotice, dismissRequest, reviewRequests } from "@/app/actions";
 import { Start } from "@/components/review/start";
+import { pullOf, pullPage } from "@/lib/agents";
 
 type Request = Awaited<ReturnType<typeof reviewRequests>>["requests"][number];
 type Notice = Awaited<ReturnType<typeof reviewRequests>>["notices"][number];
 
-const target = (request: Request) => {
-  const [, owner, repository, number] = request.pull.match(/^(.+)\/(.+)#(\d+)$/)!;
-  return { owner, repository, number: Number(number) };
-};
-const page = (request: { pull: string }) => `/pulls/${request.pull.replace("#", "/")}`;
+const target = (request: Request) => pullOf(request.pull)!;
 
 // Which requests and notices this browser has already shown a notification for.
 const SHOWN = "storyview-notified";
@@ -78,7 +75,7 @@ function Requests() {
         const note = new Notification(item.title, { body: item.body, tag: item.key });
         note.onclick = () => {
           window.focus();
-          router.push(page(item));
+          router.push(pullPage(item.pull));
         };
       }
     };
@@ -139,7 +136,7 @@ function Requests() {
           )}
           {requests.map((request) => (
             <article key={request.pull} className="flex flex-col gap-2 border-t border-border pt-4">
-              <Link href={page(request)} className="truncate font-medium hover:underline">
+              <Link href={pullPage(request.pull)} className="truncate font-medium hover:underline">
                 {request.title}
               </Link>
               <span className="truncate text-sm text-muted-foreground">
@@ -175,7 +172,7 @@ function Requests() {
             <article key={notice.id} className="flex items-start gap-3 border-t border-border pt-4">
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="text-sm text-muted-foreground">{notice.text}</span>
-                <Link href={page(notice)} className="truncate font-medium hover:underline">
+                <Link href={pullPage(notice.pull)} className="truncate font-medium hover:underline">
                   {notice.title}
                 </Link>
               </span>
@@ -212,7 +209,7 @@ function Requests() {
               pulls={[target(asked)]}
               onStarted={() => {
                 drop(asked);
-                router.push(page(asked));
+                router.push(pullPage(asked.pull));
                 setAsked(null);
               }}
             />

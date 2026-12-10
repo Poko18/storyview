@@ -8,7 +8,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import pty, { type IPty } from "node-pty";
 import { answer, fitted, type Step } from "@/lib/agent-output";
-import { agents as models, efforts, type Target } from "@/lib/agents";
+import { agents as models, efforts, pullName, type Target } from "@/lib/agents";
 import { appendLog, db, read, reviewed, write } from "@/lib/db";
 import { tell as notify } from "@/lib/notify";
 import { parse } from "@/lib/diff";
@@ -183,7 +183,7 @@ type Session = {
 };
 const store = globalThis as { reviewSessions?: Map<string, Session> };
 const jobs = (store.reviewSessions ??= new Map());
-const key = (pull: Target) => `${pull.owner}/${pull.repository}#${pull.number}`.toLowerCase();
+const key = (pull: Target) => pullName(pull).toLowerCase();
 const worktree = (pull: Target) =>
   // Outside this project, so its linter, compiler and file watcher do not walk another repository.
   path.join(
@@ -470,7 +470,7 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
       session.asks = /\?[*_"'”)\]]*\s*$/m.test((texts.at(-1) ?? "").slice(-400));
       // Counted at the end of every turn, so a session that goes on keeps its numbers right.
       void readFile(file, "utf8")
-        .then((all) => saveUsage(`${pull.owner}/${pull.repository}#${pull.number}`, id, all))
+        .then((all) => saveUsage(pullName(pull), id, all))
         .catch(() => {});
       // In auto mode the agent may have left files in the worktree. They are the app's, not yours. A session's
       // fixes are yours until you push them, so a later checkout must refuse to go over them.
@@ -580,8 +580,23 @@ async function reopen(
     tools: 0,
   };
   jobs.set(key(target), session);
+  spawnTerm(session, target, id, label, place, [command, ...flags, "--resume", id], env, "Continue it to go on.");
+}
+
+// Claude Code in a terminal of `session`. When it exits, the tokens it used are counted under `label`: a
+// session ended in the middle of a turn spent tokens that no end of a turn has counted.
+function spawnTerm(
+  session: Session,
+  target: Target,
+  id: string,
+  label: string,
+  place: string,
+  [command, ...args]: string[],
+  env: NodeJS.ProcessEnv,
+  then: string,
+) {
   helper();
-  session.term = pty.spawn(command, [...flags, "--resume", id], {
+  session.term = pty.spawn(command, args, {
     name: "xterm-256color",
     ...(sizes.get(key(target)) ?? { cols: 120, rows: 36 }),
     cwd: place,
@@ -590,8 +605,9 @@ async function reopen(
   session.term.onData((text) => tell(session, text));
   session.term.onExit(() => {
     session.ended = true;
+    session.busy = false;
     session.term = undefined;
-    say(session, "The session has ended. Continue it to go on.");
+    say(session, `The session has ended. ${then}`);
     void transcript(id)
       .then((file) => file && readFile(file, "utf8"))
       .then((all) => all && saveUsage(label, id, all))
@@ -627,35 +643,22 @@ async function open(
     choice.fix,
     choice.fix ? undefined : reviewFile(pull),
   );
-  helper();
-  session.term = pty.spawn(
-    command,
+  spawnTerm(
+    session,
+    pull,
+    id,
+    pullName(pull),
+    place,
     [
+      command,
       ...flags,
       ...(resume
         ? ["--resume", id, ...(first ? [first] : [])]
         : ["--session-id", id, "Read the file .storyview/prompt.md in this folder and do what it says."]),
     ],
-    {
-      name: "xterm-256color",
-      ...(sizes.get(key(pull)) ?? { cols: 120, rows: 36 }),
-      cwd: place,
-      env: { ...bare(Boolean(choice.auto)), TERM: "xterm-256color" },
-    },
+    bare(Boolean(choice.auto)),
+    "Resume it to go on.",
   );
-  session.term.onData((text) => tell(session, text));
-  session.term.onExit(() => {
-    session.ended = true;
-    session.busy = false;
-    session.term = undefined;
-    say(session, "The session has ended. Resume it to go on.");
-    // A session ended in the middle of a turn spent tokens that no end of a turn has counted.
-    void transcript(id)
-      .then((file) => file && readFile(file, "utf8"))
-      .then((all) => all && saveUsage(`${pull.owner}/${pull.repository}#${pull.number}`, id, all))
-      .catch(() => {});
-  });
-  session.stopped.signal.addEventListener("abort", () => session.term?.kill());
   // Nobody watches a session a rule started. One that never ends its turn (a usage limit, a question at
   // startup) would stay open for ever and block the next review of this pull request.
   if (choice.unattended)
@@ -705,8 +708,8 @@ async function work(pull: Pull, choice: Choice, session: Session, note: (step: S
   // With no clone the agent sits in an empty folder, without tools.
   const place = found ?? worktree(pull);
 
-  const rules = standing(pull, pull.author.login, asked(`${pull.owner}/${pull.repository}#${pull.number}`));
-  const self = `${pull.owner}/${pull.repository}#${pull.number}`.toLowerCase();
+  const rules = standing(pull, pull.author.login, asked(pullName(pull)));
+  const self = key(pull);
   const others = [
     ...new Map(
       [
@@ -1095,7 +1098,7 @@ async function countMissing() {
     for (const line of row.log.split("\n")) {
       const id = /"kind":"run".*?\\"id\\":\\"([0-9a-f-]{36})/.exec(line)?.[1];
       const file = id && !known.has(id) && (await transcript(id));
-      if (file) saveUsage(`${row.owner}/${row.repository}#${row.number}`, id, await readFile(file, "utf8"));
+      if (file) saveUsage(pullName(row), id, await readFile(file, "utf8"));
     }
 }
 

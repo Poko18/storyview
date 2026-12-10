@@ -3,6 +3,7 @@
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { CircleAlertIcon, CircleCheckIcon, CircleDashedIcon, CircleDotIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { sum } from "@/lib/format";
 import type { PullRequest } from "@/lib/github";
 import { Board, BoardColumn } from "./board";
 import { DayBars } from "./day-bars";
@@ -137,7 +138,6 @@ function Activity({
       .map(
         (day) => inScope.filter((event) => event.dayKey === day.key && (!kinds || kinds.includes(event.kind))).length,
       );
-  const sum = (counts: number[]) => counts.reduce((all, count) => all + count, 0);
 
   return (
     <>

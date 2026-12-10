@@ -5,14 +5,10 @@ import { LoaderCircleIcon, RefreshCwIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { use, useEffect, useState } from "react";
 import { fresh, refresh } from "@/app/actions";
+import { elapsed } from "@/lib/format";
 import { Navigation } from "./use-param";
 
-const old = (seconds: number) =>
-  seconds < 60
-    ? "just now"
-    : seconds < 3600
-      ? `${Math.round(seconds / 60)}m ago`
-      : `${Math.round(seconds / 3600)}h ago`;
+const old = (seconds: number) => (seconds < 60 ? "just now" : elapsed(seconds));
 
 // The button, and beside it what the page shows: how old it is, and when newer data is on its way. The
 // page is drawn from the last answers of GitHub, so it asks here until the new ones are in, then redraws.

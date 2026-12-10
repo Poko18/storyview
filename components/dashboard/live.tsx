@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from "react";
 import { live } from "@/app/actions";
+import { pullPage, pullShort } from "@/lib/agents";
 import { verdicts } from "./data";
 import { Swatch } from "./swatch";
 
@@ -26,9 +27,6 @@ const age = (from: string, now: number) => {
   const hours = Math.floor((now - new Date(from).getTime()) / 3600e3);
   return hours < 1 ? "now" : hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
 };
-// "owner/name#1" as the short name and as the address of its page.
-const short = (pull: string) => pull.slice(pull.indexOf("/") + 1).replace("#", " #");
-const page = (pull: string) => `/pulls/${pull.replace("#", "/")}`;
 
 // The navigation of the sidebar, which also keeps what the pages list under themselves: the reviews you
 // owe and the agent runs in progress. It reads them every ten seconds, from this machine only.
@@ -112,18 +110,18 @@ function LiveList({ kind }: { kind: Kind }) {
     kind === "reviews"
       ? data.reviews.map((row) => ({
           key: row.pull,
-          to: page(row.pull),
+          to: pullPage(row.pull),
           title: row.title,
-          note: `${short(row.pull)} · ${row.author} · ${age(row.at, data.now)}`,
+          note: `${pullShort(row.pull)} · ${row.author} · ${age(row.at, data.now)}`,
           busy: false,
           swatch: row.verdict && verdicts[row.verdict],
         }))
       : kind === "sessions"
         ? data.sessions.map((row) => ({
             key: row.pull,
-            to: page(row.pull),
-            title: row.title ?? `Reviewing ${short(row.pull)}`,
-            note: `${row.busy ? "Agent is working" : row.asks ? "Asks you a question" : "Waits for you"}${row.title ? ` · ${short(row.pull)}` : ""}`,
+            to: pullPage(row.pull),
+            title: row.title ?? `Reviewing ${pullShort(row.pull)}`,
+            note: `${row.busy ? "Agent is working" : row.asks ? "Asks you a question" : "Waits for you"}${row.title ? ` · ${pullShort(row.pull)}` : ""}`,
             busy: row.busy,
             swatch: row.verdict && verdicts[row.verdict],
           }))

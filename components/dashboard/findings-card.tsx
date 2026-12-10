@@ -1,8 +1,8 @@
+import { count } from "@/lib/format";
 import type { Category } from "@/lib/github";
 import { Swatch } from "./swatch";
 
 // Not the one of lib/github: this card is also drawn in the browser, where that module cannot go.
-const count = (value: number) => value.toLocaleString("en-US");
 
 // A total split into its parts on the left, and a chart of the same thing on the right.
 function FindingsCard({
