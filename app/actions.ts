@@ -5,7 +5,7 @@ import { expire, freshness } from "@/lib/kept";
 import { outgoing } from "@/lib/review-check";
 import { markSent, saveDraft, savedSent, type Draft } from "@/lib/review";
 import type { Target } from "@/lib/agents";
-import { active, cleanup, onward, resize, resume, start, status, stop, type } from "@/lib/agent";
+import { active, cleanup, heads, onward, resize, resume, start, status, stop, type } from "@/lib/agent";
 import { dismiss, requested, waiting } from "@/lib/requests";
 import { findings, moveFinding } from "@/lib/findings";
 import { notifying, removeRule, saveRule, type Rule } from "@/lib/rules";
@@ -262,7 +262,13 @@ async function live() {
     now: Date.now(),
     reviews: local ? requested() : [],
     // A scan's session is listed with its scan.
-    sessions: local ? active().filter((session) => !session.pull.startsWith("-/")) : [],
+    sessions: local
+      ? await heads().then((known) =>
+          active()
+            .filter((session) => !session.pull.startsWith("-/"))
+            .map((session) => ({ ...session, ...known[session.pull] })),
+        )
+      : [],
     scans: local
       ? [
           ...listScans().map((scan) => ({ ...scan, kind: "scan" as const, ...scanSession(scan.id) })),

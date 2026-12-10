@@ -832,6 +832,26 @@ async function submit(
   return answer.html_url as string;
 }
 
+// The title and verdict of each pull request, as "owner/repository#number", in one request.
+async function headsRaw(token: string, pulls: string[]): Promise<Record<string, { title: string; verdict: Verdict }>> {
+  if (!pulls.length) return {};
+  const data = await graphql(
+    token,
+    `{ ${pulls
+      .map((pull, index) => {
+        const [, owner, name, number] = /^(.+)\/(.+)#(\d+)$/.exec(pull)!;
+        return `p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { pullRequest(number: ${number}) { title state isDraft reviewDecision } }`;
+      })
+      .join("\n")} }`,
+  );
+  return Object.fromEntries(
+    pulls.flatMap((pull, index) => {
+      const node = data[`p${index}`]?.pullRequest;
+      return node ? [[pull, { title: node.title, verdict: verdictOf(node) }]] : [];
+    }),
+  );
+}
+
 async function numbersRaw(token: string, owners: string[], everywhere: boolean) {
   const scope = owners.map((owner) => `user:${owner}`).join(" ");
   const today = Date.now();
@@ -1027,6 +1047,8 @@ const openedOn = stored("opened", 120, openedOnRaw, openedOnCached);
 const choices = stored("choices", HOUR, choicesRaw, choicesCached);
 const feed = stored("feed", 30, feedRaw, feedCached, false, feedNewest, 180);
 const numbers = stored("numbers", 300, numbersRaw, numbersCached);
+// Only for the worktrees on this machine, so nothing is shared through Next's cache.
+const heads = stored("heads", 120, headsRaw, headsRaw);
 
 export {
   fileLines,
@@ -1043,6 +1065,7 @@ export {
   submit,
   count,
   numbers,
+  heads,
   openedOn,
   pullViews,
   since,

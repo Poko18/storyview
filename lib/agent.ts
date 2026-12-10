@@ -12,7 +12,15 @@ import { agents as models, efforts, type Target } from "@/lib/agents";
 import { appendLog, db, read, reviewed, write } from "@/lib/db";
 import { tell as notify } from "@/lib/notify";
 import { parse } from "@/lib/diff";
-import { token, type ChangedFile, type Remark, type Review, type Thread, type View } from "@/lib/github";
+import {
+  heads as pullHeads,
+  token,
+  type ChangedFile,
+  type Remark,
+  type Review,
+  type Thread,
+  type View,
+} from "@/lib/github";
 import { described, fetchImage } from "@/lib/images";
 import { asked, requested } from "@/lib/requests";
 import { keepShots, reviewFile, saveReview, shotsDir } from "@/lib/review";
@@ -1081,7 +1089,15 @@ async function remove(place: string) {
   await rm(`${place}.status`, { force: true });
 }
 
+// What GitHub says of each pull request with a worktree here. Without GitHub the pages show none of it.
+async function heads(): ReturnType<typeof pullHeads> {
+  const personal = token();
+  const pulls = (await sessions()).map(key).toSorted();
+  return personal ? pullHeads(personal, pulls).catch(() => ({})) : {};
+}
+
 export {
+  heads,
   active,
   clone,
   installed,

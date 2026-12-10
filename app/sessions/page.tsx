@@ -6,16 +6,17 @@ import { Shell } from "@/components/dashboard/shell";
 import { TopBar } from "@/components/dashboard/top-bar";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { TableSkeleton } from "@/components/dashboard/skeletons";
-import { sessions } from "@/lib/agent";
+import { heads, sessions } from "@/lib/agent";
 
 async function Rows() {
   // What is on this machine right now, so never from a cache.
   await connection();
-  const rows = await sessions();
+  const [rows, known] = await Promise.all([sessions(), heads()]);
   return (
     <SessionRows
       rows={rows.map((row) => ({
         ...row,
+        ...known[`${row.owner}/${row.repository}#${row.number}`.toLowerCase()],
         reviewed: row.reviewedAt
           ? new Date(row.reviewedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })
           : undefined,

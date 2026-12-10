@@ -7,11 +7,20 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { deleteWorktree, stopReview } from "@/app/actions";
 import type { Target } from "@/lib/agents";
-import { agentStates } from "./data";
+import type { Verdict } from "@/lib/github";
+import { agentStates, verdicts } from "./data";
 import { Swatch } from "./swatch";
 import { Toolbar, type Picked } from "./toolbar";
 
-type Row = Target & { state: string; model?: string; reviewed?: string; reviewedAt?: string; place: string };
+type Row = Target & {
+  state: string;
+  title?: string;
+  verdict?: Verdict;
+  model?: string;
+  reviewed?: string;
+  reviewedAt?: string;
+  place: string;
+};
 
 const open = (row: Row) => ["working", "asking", "waiting"].includes(row.state);
 const states = ["working", "asking", "waiting", "ended", "none"];
@@ -23,6 +32,7 @@ const presets: { id: string; label: string; picked: Picked }[] = [
 ];
 const sorts: Record<string, { label: string; of: (row: Row) => string; down?: boolean }> = {
   pull: { label: "Pull request", of: (row) => `${row.repository} ${String(row.number).padStart(9, "0")}` },
+  verdict: { label: "Status", of: (row) => String(Object.keys(verdicts).indexOf(row.verdict ?? "")) },
   state: { label: "Session", of: (row) => String(states.indexOf(row.state)) },
   model: { label: "Model", of: (row) => row.model ?? "" },
   reviewed: { label: "Reviewed", of: (row) => row.reviewedAt ?? "", down: true },
@@ -42,11 +52,17 @@ function SessionRows({ rows: all }: { rows: Row[] }) {
   const inOrg = all.filter((row) => !org || row.owner.toLowerCase() === org);
   const fields: Record<string, (row: Row) => string> = {
     state: (row) => row.state,
+    verdict: (row) => row.verdict ?? "",
     repository: (row) => row.repository,
     model: (row) => row.model ?? "",
   };
   const found = (field: string) => [...new Set(inOrg.map(fields[field]).filter(Boolean))].toSorted();
   const groups = [
+    {
+      field: "verdict",
+      label: "Status",
+      options: found("verdict").map((verdict): [string, string] => [verdict, verdicts[verdict as Verdict].label]),
+    },
     {
       field: "state",
       label: "Session",
@@ -64,7 +80,9 @@ function SessionRows({ rows: all }: { rows: Row[] }) {
     inOrg
       .filter(
         (row) =>
-          `${row.owner}/${row.repository} #${row.number} ${row.model ?? ""}`.toLowerCase().includes(needle) &&
+          `${row.title ?? ""} ${row.owner}/${row.repository} #${row.number} ${row.model ?? ""}`
+            .toLowerCase()
+            .includes(needle) &&
           Object.entries(chosen).every(([field, values]) => !values.length || values.includes(fields[field](row))),
       )
       .toSorted((a, b) => sorts[sort].of(a).localeCompare(sorts[sort].of(b)) * (sorts[sort].down ? -1 : 1));
@@ -96,7 +114,7 @@ function SessionRows({ rows: all }: { rows: Row[] }) {
     >
       <Toolbar
         noun="sessions"
-        placeholder="Search or filter by session, repository, model…"
+        placeholder="Search or filter by title, session, repository, model…"
         groups={groups}
         picked={picked}
         onPick={setPicked}
@@ -137,7 +155,7 @@ function SessionRows({ rows: all }: { rows: Row[] }) {
                   <CheckboxIndicator />
                 </Checkbox>
               </th>
-              {["Pull request", "Session", "Model", "Reviewed", ""].map((label, index) => (
+              {["Pull request", "Status", "Session", "Model", "Reviewed", ""].map((label, index) => (
                 <th
                   key={label}
                   className={`h-16 px-4 font-normal whitespace-nowrap ${index ? "border-l border-border" : ""}`}
@@ -160,11 +178,21 @@ function SessionRows({ rows: all }: { rows: Row[] }) {
                     href={`/pulls/${row.owner}/${row.repository}/${row.number}`}
                     className="block truncate hover:underline"
                   >
-                    {row.repository} #{row.number}
+                    {row.title ?? `${row.repository} #${row.number}`}
                   </Link>
                   <span title={row.place} className="block truncate text-sm text-subtle-foreground">
-                    {row.owner}
+                    {row.title ? `${row.owner}/${row.repository} #${row.number}` : row.owner}
                   </span>
+                </td>
+                <td className="px-4 whitespace-nowrap">
+                  {row.verdict ? (
+                    <span className="flex items-center gap-2">
+                      <Swatch className={verdicts[row.verdict].swatch} />
+                      {verdicts[row.verdict].label}
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
                 </td>
                 <td className="px-4 whitespace-nowrap">
                   <span className="flex items-center gap-2">
