@@ -109,5 +109,7 @@ npm test
 npm run build
 ```
 
+`site/` is the product page, a single HTML file that GitHub Pages serves from `main`.
+
 The UI is built with ui-sdk. The brand palette and its theme live in
 `app/globals.css`. `AGENTS.md` has the rules for working in this codebase.
