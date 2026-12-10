@@ -28,6 +28,8 @@
   --color-sun: #f5e31d;
   --color-amber: #f5bc5e;
   --color-coral: #f0785a;
+  /* The orange of Claude's mark, for that mark only. */
+  --color-claude: #d97757;
 
   --color-background: var(--color-ink-900);
   --color-sidebar: var(--color-ink-950);
@@ -176,6 +178,18 @@
     border-radius: 0;
     background: transparent;
     overflow: hidden;
+  }
+
+  /* A meter fills as its value grows, and the rest of its track stays in view. */
+  [data-variant="meter"] [data-slot="progress-track"] {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--color-ink-700);
+  }
+
+  [data-variant="meter"] [data-slot="progress-indicator"] {
+    border-radius: 999px;
+    background: currentColor;
   }
 
   [data-slot="progress-indicator"][data-indeterminate] {

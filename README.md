@@ -109,7 +109,10 @@ reports this with every scan; "Check now" asks it one word with Haiku to hear it
 
 ## Your own pull requests
 
-For an open pull request of yours, the header of its page has "Convert to draft" (or "Ready for review") and "Close".
+The card with reviewers, assignees and labels on a pull request page ends with **Open in VS Code**, which opens
+the pull request in github.dev, as the dot key does on GitHub. For an open pull request of yours, the same card has
+"Convert to draft" (or "Ready for review") and "Close". In the table, a click on a title with Command or Control
+held opens the pull request on GitHub.
 The same buttons appear above the table when you check rows of your own. Closing asks once more. The app refuses these
 for a pull request somebody else opened.
 
