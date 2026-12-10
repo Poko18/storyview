@@ -36,3 +36,14 @@ test("a rule that would do nothing, or names no real repository or model, is ref
   assert.throws(() => saveRule({ ...base, name: "Path", repositories: ["acme"], instructions: "x" }), /owner\/name/);
   assert.throws(() => saveRule({ name: "Model", model: "Nope", effort: "High", instructions: "x" }), /Unknown/);
 });
+
+test("every ready-made rule can be stored as it is", async () => {
+  const { presets } = await import("../lib/presets.ts");
+  for (const preset of presets) saveRule({ ...base, ...preset.rule, name: preset.name, preset: preset.id });
+  assert.deepEqual(
+    rules()
+      .filter((rule) => rule.preset)
+      .map((rule) => rule.preset),
+    presets.map((preset) => preset.id),
+  );
+});

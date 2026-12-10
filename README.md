@@ -89,6 +89,10 @@ local database.
 While the agent works, the Session view of a pull request ticks off the steps of the run (check out, read and judge,
 save) and shows how many tools the agent has used and the last one.
 
+The page opens with **ready-made** rules, such as a first pass on every request, a quick review of dependency
+updates, and a security pass. A switch turns one on and stores it as a rule of yours, which you can edit. "Reset"
+puts it back as it came.
+
 ## Findings
 
 The Findings page is a bug finder. Pick up to five repositories, a branch (the default one when left empty) and what

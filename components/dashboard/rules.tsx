@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { dropRule, keepRule } from "@/app/actions";
 import { agents, efforts } from "@/lib/agents";
+import { presets } from "@/lib/presets";
 import type { Rule } from "@/lib/rules";
 import { Choices } from "./choices";
 import { Picker, type Option } from "./picker";
@@ -30,7 +31,7 @@ const blank: Form = {
   auto: false,
 };
 
-const does = (rule: Rule) =>
+const does = (rule: Form) =>
   [
     rule.instructions &&
       (rule.requested ? "Adds instructions when your review is requested" : "Adds instructions to every review"),
@@ -40,7 +41,8 @@ const does = (rule: Rule) =>
     .filter(Boolean)
     .join(". ");
 
-// Standing instructions and automatic reviews, one list. Each can be switched off without losing it.
+// Standing instructions and automatic reviews: the ready-made ones, then your own. Each can be switched off
+// without losing it.
 function Rules({ rules, repositories, people }: { rules: Rule[]; repositories: Option[]; people: Option[] }) {
   const router = useRouter();
   const [form, setForm] = useState<Form | null>(null);
@@ -57,15 +59,91 @@ function Rules({ rules, repositories, people }: { rules: Rule[]; repositories: O
     return !failed?.error;
   };
 
+  const own = rules.filter((rule) => !presets.some((preset) => preset.id === rule.preset));
+  // A stored rule has an id. A ready-made one that was never switched on does not, and is stored by its switch.
+  const row = (rule: Form, about?: string) => (
+    <li key={rule.preset ?? rule.id} className="flex items-center gap-6 px-8 py-5">
+      <Switch
+        aria-label={`${rule.name} is on`}
+        checked={rule.on}
+        disabled={busy}
+        onCheckedChange={(on) => void save({ ...rule, on })}
+      >
+        <SwitchThumb />
+      </Switch>
+      <div className={`flex min-w-0 flex-1 flex-col gap-1 ${rule.on ? "" : "opacity-50"}`}>
+        <p className="flex flex-wrap items-baseline gap-x-3">
+          <span className="font-medium">{rule.name}</span>
+          <span className="text-sm text-muted-foreground">
+            {rule.repositories.join(", ") || "every repository"}
+            {rule.authors.length > 0 && `, by ${rule.authors.join(", ")}`}
+          </span>
+        </p>
+        <p className="text-sm text-muted-foreground">{about ?? does(rule)}</p>
+        {rule.instructions && !about && (
+          <p className="line-clamp-2 text-sm whitespace-pre-wrap text-subtle-foreground">{rule.instructions}</p>
+        )}
+      </div>
+      {rule.id !== undefined && (
+        <>
+          <Button
+            onClick={() => {
+              setProblem("");
+              setForm(rule);
+            }}
+          >
+            Edit
+          </Button>
+          <Button
+            data-variant="quiet"
+            disabled={busy}
+            aria-label={`${about ? "Reset" : "Delete"} ${rule.name}`}
+            onClick={async () => {
+              await dropRule(rule.id!).catch(() => {});
+              router.refresh();
+            }}
+          >
+            {about ? "Reset" : "Delete"}
+          </Button>
+        </>
+      )}
+    </li>
+  );
+
   return (
     <>
+      <section
+        aria-label="Ready-made rules"
+        className="shrink-0 overflow-hidden rounded-3xl border border-border bg-surface"
+      >
+        <div className="flex flex-col gap-1 px-8 py-6">
+          <h2 className="font-medium">Ready-made</h2>
+          <p className="text-muted-foreground">Switch one on to use it. After that you can edit it like your own.</p>
+        </div>
+        <ul className="divide-y divide-border border-t border-border">
+          {presets.map((preset) =>
+            row(
+              rules.find((rule) => rule.preset === preset.id) ?? {
+                ...blank,
+                ...preset.rule,
+                name: preset.name,
+                preset: preset.id,
+                on: false,
+              },
+              preset.about,
+            ),
+          )}
+        </ul>
+      </section>
       <section aria-label="Rules" className="shrink-0 overflow-hidden rounded-3xl border border-border bg-surface">
         <div className="flex items-center justify-between gap-4 px-8 py-6">
-          <p className="text-muted-foreground">
-            {rules.length
-              ? `${rules.filter((rule) => rule.on).length} of ${rules.length} on`
-              : "No rules yet. A rule tells the agent what to always do, or starts reviews for you."}
-          </p>
+          <div className="flex flex-col gap-1">
+            <h2 className="font-medium">Custom</h2>
+            <p className="text-muted-foreground">
+              Rules you wrote. Each tells the agent what to always do, or starts reviews for you.
+              {own.length > 0 && ` ${own.filter((rule) => rule.on).length} of ${own.length} on.`}
+            </p>
+          </div>
           <Button
             data-variant="primary"
             onClick={() => {
@@ -77,52 +155,7 @@ function Rules({ rules, repositories, people }: { rules: Rule[]; repositories: O
             New rule
           </Button>
         </div>
-        <ul className="divide-y divide-border border-t border-border empty:hidden">
-          {rules.map((rule) => (
-            <li key={rule.id} className="flex items-center gap-6 px-8 py-5">
-              <Switch
-                aria-label={`${rule.name} is on`}
-                checked={rule.on}
-                disabled={busy}
-                onCheckedChange={(on) => void save({ ...rule, on })}
-              >
-                <SwitchThumb />
-              </Switch>
-              <div className={`flex min-w-0 flex-1 flex-col gap-1 ${rule.on ? "" : "opacity-50"}`}>
-                <p className="flex flex-wrap items-baseline gap-x-3">
-                  <span className="font-medium">{rule.name}</span>
-                  <span className="text-sm text-muted-foreground">
-                    {rule.repositories.join(", ") || "every repository"}
-                    {rule.authors.length > 0 && `, by ${rule.authors.join(", ")}`}
-                  </span>
-                </p>
-                <p className="text-sm text-muted-foreground">{does(rule)}</p>
-                {rule.instructions && (
-                  <p className="line-clamp-2 text-sm whitespace-pre-wrap text-subtle-foreground">{rule.instructions}</p>
-                )}
-              </div>
-              <Button
-                onClick={() => {
-                  setProblem("");
-                  setForm(rule);
-                }}
-              >
-                Edit
-              </Button>
-              <Button
-                data-variant="quiet"
-                disabled={busy}
-                aria-label={`Delete ${rule.name}`}
-                onClick={async () => {
-                  await dropRule(rule.id).catch(() => {});
-                  router.refresh();
-                }}
-              >
-                Delete
-              </Button>
-            </li>
-          ))}
-        </ul>
+        <ul className="divide-y divide-border border-t border-border empty:hidden">{own.map((rule) => row(rule))}</ul>
       </section>
       {problem && !form && (
         <p role="alert" className="text-sm text-coral">
