@@ -365,6 +365,19 @@
   }
 
   /* Text-only action inside a card. */
+  /* A button in a header row, smaller than the row it sits in, and the pull request's actions, on one line. */
+  [data-slot="button"][data-size="sm"],
+  [data-slot="actions"] > [data-slot="button"] {
+    height: calc(var(--ui-spacing) * 8);
+    padding-inline: calc(var(--ui-spacing) * 3);
+    font-size: 0.875rem;
+
+    &[data-icon] {
+      width: calc(var(--ui-spacing) * 8);
+      padding: 0;
+    }
+  }
+
   [data-slot="button"][data-variant="quiet"] {
     height: calc(var(--ui-spacing) * 7);
     padding: 0 calc(var(--ui-spacing) * 2);

@@ -123,15 +123,6 @@ async function Detail({ params }: { params: Params }) {
             <Swatch className={checks[data.checks].swatch} />
             {checks[data.checks].label}
           </span>
-          <a
-            href={data.url}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-1.5 hover:text-foreground"
-          >
-            GitHub
-            <ExternalLinkIcon aria-hidden="true" className="size-4" />
-          </a>
           <span className="ml-auto">
             <RefreshButton />
           </span>
@@ -170,10 +161,20 @@ async function Detail({ params }: { params: Params }) {
           >
             {/* The address GitHub goes to when you press the dot key on a pull request. */}
             <Button
+              aria-label="Open in VS Code"
+              title="Open in VS Code"
+              data-icon
               render={<a href={data.url.replace("//github.com/", "//github.dev/")} target="_blank" rel="noreferrer" />}
             >
               <CodeIcon aria-hidden="true" className="size-4" />
-              Open in VS Code
+            </Button>
+            <Button
+              aria-label="Open on GitHub"
+              title="Open on GitHub"
+              data-icon
+              render={<a href={data.url} target="_blank" rel="noreferrer" />}
+            >
+              <ExternalLinkIcon aria-hidden="true" className="size-4" />
             </Button>
             {me && data.author.login === me && !["merged", "closed"].includes(data.verdict) && (
               <PullState
@@ -184,12 +185,14 @@ async function Detail({ params }: { params: Params }) {
         </div>
       </div>
 
-      <h2 id="files-title" className="flex items-baseline gap-3 text-2xl font-medium">
-        {data.changedFiles} changed files
-        <span className="text-base text-positive tabular-nums">+{data.additions}</span>
-        <span className="text-base text-coral tabular-nums">−{data.deletions}</span>
-      </h2>
       <Workspace
+        heading={
+          <h2 id="files-title" className="flex items-baseline gap-3 text-2xl font-medium">
+            {data.changedFiles} changed files
+            <span className="text-base text-positive tabular-nums">+{data.additions}</span>
+            <span className="text-base text-coral tabular-nums">−{data.deletions}</span>
+          </h2>
+        }
         key={review?.createdAt}
         pull={{ owner, repository: repo, number: Number(number) }}
         files={data.files}

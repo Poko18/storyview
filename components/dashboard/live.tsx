@@ -116,7 +116,7 @@ function LiveList({ kind }: { kind: Kind }) {
           title: row.title,
           note: `${short(row.pull)} · ${row.author} · ${age(row.at, data.now)}`,
           busy: false,
-          swatch: undefined,
+          swatch: row.verdict && verdicts[row.verdict],
         }))
       : kind === "sessions"
         ? data.sessions.map((row) => ({

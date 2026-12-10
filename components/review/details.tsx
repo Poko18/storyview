@@ -179,7 +179,7 @@ function Details({
           {error}
         </p>
       )}
-      <section aria-label="Actions" className="flex flex-wrap items-center gap-3">
+      <section aria-label="Actions" data-slot="actions" className="flex items-center gap-2 whitespace-nowrap">
         {children}
       </section>
     </aside>

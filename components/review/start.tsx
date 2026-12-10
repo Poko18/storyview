@@ -134,12 +134,15 @@ function Start({
   again,
   ask,
   fix,
+  reuse,
   onStarted,
 }: {
   pulls: Target[];
   again?: boolean;
   // To address the feedback on the pull request instead of reviewing it.
   fix?: boolean;
+  // The feedback goes to the session that reviewed the pull request.
+  reuse?: boolean;
   // What the extra instructions start as.
   ask?: string;
   onStarted: () => void;
@@ -172,7 +175,7 @@ function Start({
           </span>
           <span className="text-sm text-muted-foreground">
             {fix
-              ? "It changes the code in a worktree of your local clone, commits each fix and drafts the replies. You push and post."
+              ? `${reuse ? "It goes on in the session that reviewed this pull request: it" : "It"} changes the code in a worktree of your local clone, commits each fix and drafts the replies. You push and post.`
               : "It reads the code in a worktree of your local clone, writes the story and suggests comments. Nothing is sent to GitHub."}
           </span>
         </p>
@@ -222,16 +225,18 @@ function Start({
           command. A line hidden in the pull request can ask for the same, so use it for code from people you trust.
         </p>
       )}
-      {!fix && (
-        <Textarea
-          rows={2}
-          maxLength={4000}
-          aria-label="Extra instructions for the agent"
-          placeholder="Extra instructions for this review, if any. For example: focus on the migration, skip the tests."
-          value={extra}
-          onChange={(event) => setExtra(event.target.value)}
-        />
-      )}
+      <Textarea
+        rows={2}
+        maxLength={4000}
+        aria-label="Extra instructions for the agent"
+        placeholder={
+          fix
+            ? "Extra instructions, if any. For example: only the nits, and leave the API question to me."
+            : "Extra instructions for this review, if any. For example: focus on the migration, skip the tests."
+        }
+        value={extra}
+        onChange={(event) => setExtra(event.target.value)}
+      />
       {error && (
         <p role="alert" className="text-sm whitespace-pre-wrap text-coral">
           {error}

@@ -258,16 +258,15 @@ async function dismissNotice(id: number) {
 // is on this machine, so asking often costs GitHub nothing.
 async function live() {
   const local = !process.env.AUTH_GITHUB_ID;
+  const known = local ? await heads() : {};
   return {
     now: Date.now(),
-    reviews: local ? requested() : [],
+    reviews: local ? requested().map((row) => ({ ...row, verdict: known[row.pull.toLowerCase()]?.verdict })) : [],
     // A scan's session is listed with its scan.
     sessions: local
-      ? await heads().then((known) =>
-          active()
-            .filter((session) => !session.pull.startsWith("-/"))
-            .map((session) => ({ ...session, ...known[session.pull] })),
-        )
+      ? active()
+          .filter((session) => !session.pull.startsWith("-/"))
+          .map((session) => ({ ...session, ...known[session.pull] }))
       : [],
     scans: local
       ? [
