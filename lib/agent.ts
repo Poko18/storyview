@@ -343,7 +343,7 @@ async function transcript(id: string) {
 }
 
 type Block = { type: string; text?: string; name?: string; input?: Record<string, unknown> };
-type Said = { type: string; message?: { stop_reason?: string; content?: string | Block[] } };
+type Said = { type: string; message?: { id?: string; stop_reason?: string; content?: string | Block[] } };
 
 // A tool call in a few words: "Read agent.ts", "Grep saveReview".
 function named(block: Block) {
@@ -370,6 +370,9 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
   let file: string | undefined;
   let read = 0;
   let rest = "";
+  // Claude Code writes the last message of a turn in one row per block, its thinking and then its text, each
+  // marked as the end of the turn. The row after the first is the same turn ending.
+  let ended: string | undefined;
   const timer = setInterval(async () => {
     if (session.ended) return clearInterval(timer);
     if (!file) {
@@ -404,6 +407,8 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
       // Something you typed, not the result of a tool.
       if (said.type === "user" && texts.some(Boolean)) [session.busy, session.asks] = [true, false];
       if (said.type !== "assistant" || said.message?.stop_reason !== "end_turn") continue;
+      const again = Boolean(said.message.id) && said.message.id === ended;
+      ended = said.message.id;
       session.busy = false;
       // A question near the end, also in bold or quotes, or followed by the options to pick from.
       session.asks = /\?[*_"'”)\]]*\s*$/m.test((texts.at(-1) ?? "").slice(-400));
@@ -434,7 +439,7 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
         appendLog(pull, JSON.stringify({ kind: "done", text: "Review saved." }));
         saved = true;
       } catch {
-        if (choice.unattended)
+        if (choice.unattended && !again)
           appendLog(pull, JSON.stringify({ kind: "error", text: "The agent ended its turn without a review." }));
       }
       // A question before the review is the agent stuck on you. An automatic review ends after this turn,
