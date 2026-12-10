@@ -1,7 +1,11 @@
 import { agents, efforts, type Target } from "./agents.ts";
 import { db } from "./db.ts";
 
-// A standing instruction for the agent, an automatic start of a review, or both.
+// Where a rule tells you: in the app (the bell, and the browser's notifications) and as a notification of macOS.
+const channels = ["app", "mac"] as const;
+type Channel = (typeof channels)[number];
+
+// A standing instruction for the agent, an automatic start of a review, a notification, or any of them.
 type Rule = {
   id: number;
   name: string;
@@ -18,8 +22,9 @@ type Rule = {
   model: string;
   effort: string;
   auto: boolean;
-  // The ready-made rule (lib/presets.ts) this one was switched on from.
-  preset?: string;
+  // Tell you when a matching pull request asks for your review, and when the agent's review of it is ready
+  // or the agent asks you something. Empty for never.
+  notify: Channel[];
 };
 
 const AGENT = "Claude Code";
@@ -39,14 +44,15 @@ function clean(input: Partial<Rule>): Omit<Rule, "id"> {
     model: String(input.model ?? ""),
     effort: String(input.effort ?? ""),
     auto: input.auto === true,
-    preset: typeof input.preset === "string" ? input.preset.slice(0, 40) : undefined,
+    notify: channels.filter((channel) => names(input.notify).includes(channel)),
   };
   if (!rule.name || rule.name.length > 100) throw new Error("Give the rule a name of up to 100 characters.");
   if (!rule.repositories.every((name) => /^[\w.-]+\/([\w.-]+|\*)$/.test(name)))
     throw new Error("Pick each repository as owner/name or owner/*, or none for every repository.");
   if (!rule.authors.every((login) => /^[\w-]+(\[bot\])?$/.test(login))) throw new Error("Pick authors by their login.");
   if (rule.instructions.length > 4000) throw new Error("Instructions can be up to 4000 characters.");
-  if (!rule.instructions && !rule.start) throw new Error("Add instructions, or turn on the automatic review.");
+  if (!rule.instructions && !rule.start && !rule.notify.length)
+    throw new Error("Add instructions, or turn on the automatic review or a notification.");
   if (!Object.hasOwn(agents[AGENT], rule.model) || !efforts.includes(rule.effort))
     throw new Error("Unknown model or effort.");
   return rule;
@@ -57,6 +63,7 @@ const rules = () =>
     repositories: [],
     authors: [],
     requested: false,
+    notify: [],
     ...JSON.parse(row.rule),
     id: row.id,
   }));
@@ -95,5 +102,8 @@ function starter(pull: Target, author: string) {
   return rule && { agent: AGENT, model: rule.model, effort: rule.effort, auto: rule.auto };
 }
 
-export { removeRule, rules, saveRule, standing, starter };
-export type { Rule };
+// Where to tell you about this pull request, from every rule that is on and matches it.
+const notifying = (pull: Target, author: string) => [...new Set(applying(pull, author).flatMap((rule) => rule.notify))];
+
+export { notifying, removeRule, rules, saveRule, standing, starter };
+export type { Channel, Rule };

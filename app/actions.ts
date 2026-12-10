@@ -8,7 +8,8 @@ import type { Target } from "@/lib/agents";
 import { active, cleanup, resize, resume, start, status, stop, type } from "@/lib/agent";
 import { dismiss, requested, waiting } from "@/lib/requests";
 import { findings, moveFinding } from "@/lib/findings";
-import { removeRule, saveRule, type Rule } from "@/lib/rules";
+import { notifying, removeRule, saveRule, type Rule } from "@/lib/rules";
+import { dropNotice, notices } from "@/lib/notify";
 import {
   checkLimits,
   continueScan,
@@ -205,8 +206,23 @@ async function resizeTerminal(pr: Target, columns: number, rows: number) {
 
 // What waits for your review and you have not dealt with. Asked for by every open page.
 async function reviewRequests() {
-  if (process.env.AUTH_GITHUB_ID) return [];
-  return waiting();
+  if (process.env.AUTH_GITHUB_ID) return { requests: [], notices: [] };
+  return {
+    // A request pops up in the browser only where a rule asks for it; all of them are in the bell.
+    requests: waiting().map((request) => {
+      const [, owner, repository, number] = request.pull.match(/^(.+)\/(.+)#(\d+)$/) ?? [];
+      return {
+        ...request,
+        pop: Boolean(owner) && notifying({ owner, repository, number: Number(number) }, request.author).includes("app"),
+      };
+    }),
+    notices: notices(),
+  };
+}
+
+async function dismissNotice(id: number) {
+  if (process.env.AUTH_GITHUB_ID) return;
+  dropNotice(Number(id));
 }
 
 // What the sidebar lists under its pages: the reviews you owe and the agent runs in progress. All of it
@@ -458,6 +474,7 @@ export {
   approveRequest,
   dismissRequest,
   reviewRequests,
+  dismissNotice,
   changePull,
   deleteWorktree,
   finishReview,

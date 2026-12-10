@@ -13,11 +13,11 @@ import { Toolbar, type Picked } from "./toolbar";
 
 type Row = Target & { state: string; model?: string; reviewed?: string; reviewedAt?: string; place: string };
 
-const open = (row: Row) => row.state === "working" || row.state === "waiting";
-const states = ["working", "waiting", "ended", "none"];
+const open = (row: Row) => ["working", "asking", "waiting"].includes(row.state);
+const states = ["working", "asking", "waiting", "ended", "none"];
 const presets: { id: string; label: string; picked: Picked }[] = [
   { id: "all", label: "All", picked: {} },
-  { id: "open", label: "Open", picked: { state: ["working", "waiting"] } },
+  { id: "open", label: "Open", picked: { state: ["working", "asking", "waiting"] } },
   { id: "working", label: "At work", picked: { state: ["working"] } },
   { id: "ended", label: "Ended", picked: { state: ["ended", "none"] } },
 ];

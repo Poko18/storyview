@@ -6,7 +6,7 @@ import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { clone, narrate, removeWorktree, reopen, sessionState, stop } from "@/lib/agent";
+import { clone, installed, narrate, removeWorktree, reopen, sessionState, stop } from "@/lib/agent";
 import { answer } from "@/lib/agent-output";
 import { agents, efforts, repairTarget } from "@/lib/agents";
 import { parse, type Line } from "@/lib/diff";
@@ -78,6 +78,7 @@ async function run(repair: Repair, signal: AbortSignal, told: ReturnType<typeof 
     await rm(place, { recursive: true, force: true });
     await git("worktree", "prune");
     await git("worktree", "add", "--force", "-B", branchOf(repair.id), place, sha);
+    await installed(found.repository, place);
     const session = randomUUID();
     noteRepair(repair.id, { note: "The agent starts", session, sha });
     told.say(

@@ -6,7 +6,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { clone, launch, narrate, removeWorktree, reopen, sessionState, stop } from "@/lib/agent";
+import { clone, installed, launch, narrate, removeWorktree, reopen, sessionState, stop } from "@/lib/agent";
 import { answer } from "@/lib/agent-output";
 import { scanTarget } from "@/lib/agents";
 import type { Line } from "@/lib/diff";
@@ -81,6 +81,7 @@ async function run(id: number, ask: Ask, signal: AbortSignal, told: ReturnType<t
     await rm(place, { recursive: true, force: true });
     await git("worktree", "prune");
     await git("worktree", "add", "--force", "--detach", place, sha);
+    await installed(found.repository, place);
     const session = randomUUID();
     noteScan(id, { note: "The agent starts", session, sha });
     started = true;

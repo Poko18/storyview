@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 process.env.STORYVIEW_DB = ":memory:";
-const { removeRule, rules, saveRule, standing, starter } = await import("../lib/rules.ts");
+const { notifying, removeRule, rules, saveRule, standing, starter } = await import("../lib/rules.ts");
 
 const base = { model: "Opus 5.5", effort: "High" };
 const api = { owner: "Acme", repository: "api", number: 1 };
@@ -32,18 +32,17 @@ test("a rule applies to its repository, its owner, or everything, and only while
 });
 
 test("a rule that would do nothing, or names no real repository or model, is refused", () => {
-  assert.throws(() => saveRule({ ...base, name: "Empty" }), /Add instructions/);
+  assert.throws(() => saveRule({ ...base, name: "Empty", notify: ["email"] as never }), /Add instructions/);
   assert.throws(() => saveRule({ ...base, name: "Path", repositories: ["acme"], instructions: "x" }), /owner\/name/);
   assert.throws(() => saveRule({ name: "Model", model: "Nope", effort: "High", instructions: "x" }), /Unknown/);
 });
 
-test("every ready-made rule can be stored as it is", async () => {
-  const { presets } = await import("../lib/presets.ts");
-  for (const preset of presets) saveRule({ ...base, ...preset.rule, name: preset.name, preset: preset.id });
-  assert.deepEqual(
-    rules()
-      .filter((rule) => rule.preset)
-      .map((rule) => rule.preset),
-    presets.map((preset) => preset.id),
-  );
+test("a rule that only notifies tells you where its matching rules say", () => {
+  saveRule({ ...base, name: "Web, in the app", repositories: ["acme/web"], notify: ["app"] });
+  saveRule({ ...base, name: "Ana, on the Mac", authors: ["ana"], notify: ["mac", "app"] });
+  const web = { owner: "acme", repository: "web", number: 1 };
+  assert.deepEqual(notifying(web, "bob"), ["app"]);
+  assert.deepEqual(notifying(web, "ana").toSorted(), ["app", "mac"]);
+  assert.deepEqual(notifying({ ...web, repository: "api" }, "bob"), []);
+  for (const rule of rules()) removeRule(rule.id);
 });

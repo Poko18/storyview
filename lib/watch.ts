@@ -1,36 +1,12 @@
 import "server-only";
-import { execFile } from "node:child_process";
 import { start } from "@/lib/agent";
 import type { Target } from "@/lib/agents";
 import { appendLog } from "@/lib/db";
 import { adopt, warm } from "@/lib/kept";
 import { freshPull, token } from "@/lib/github";
 import { starter } from "@/lib/rules";
+import { tell } from "@/lib/notify";
 import { record, type Request } from "@/lib/requests";
-
-// A notification of the system, so it arrives with no page of the app open.
-function announce(request: Request) {
-  const text = `${request.author} asks for your review`;
-  const done = () => {};
-  if (process.platform === "darwin")
-    execFile(
-      "osascript",
-      // The texts go in as arguments, never into the script: a title is somebody else's words.
-      [
-        "-e",
-        "on run argv",
-        "-e",
-        "display notification (item 1 of argv) with title (item 2 of argv) subtitle (item 3 of argv)",
-        "-e",
-        "end run",
-        request.title,
-        "Storyview",
-        text,
-      ],
-      done,
-    );
-  else if (process.platform === "linux") execFile("notify-send", ["--", `Storyview: ${text}`, request.title], done);
-}
 
 async function check() {
   const personal = token();
@@ -54,7 +30,10 @@ async function check() {
       at,
     })),
   );
-  arrived.forEach(announce);
+  for (const request of arrived) {
+    const { target } = planned(request);
+    if (target.owner) tell(target, request.author, request.title, `${request.author} asks for your review`, false);
+  }
   // ponytail: at most three automatic reviews per round, so a week of requests found at startup does not
   // start as many agents at once. The rest are announced only. Queue them if that is ever missed.
   arrived

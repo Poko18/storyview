@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@ui-sdk/react/button";
+import { Checkbox, CheckboxGroup, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
@@ -12,8 +13,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { dropRule, keepRule } from "@/app/actions";
 import { agents, efforts } from "@/lib/agents";
-import { presets } from "@/lib/presets";
-import type { Rule } from "@/lib/rules";
+import type { Channel, Rule } from "@/lib/rules";
 import { Choices } from "./choices";
 import { Picker, type Option } from "./picker";
 
@@ -29,7 +29,10 @@ const blank: Form = {
   model: "Opus 5.5",
   effort: "High",
   auto: false,
+  notify: [],
 };
+
+const where: Record<Channel, string> = { app: "in the app", mac: "on macOS" };
 
 const does = (rule: Form) =>
   [
@@ -37,12 +40,12 @@ const does = (rule: Form) =>
       (rule.requested ? "Adds instructions when your review is requested" : "Adds instructions to every review"),
     rule.start &&
       `Starts a review when yours is requested: ${rule.model}, ${rule.effort.toLowerCase()} effort, ${rule.auto ? "auto permissions" : "read only"}`,
+    rule.notify.length > 0 && `Notifies you ${rule.notify.map((channel) => where[channel]).join(" and ")}`,
   ]
     .filter(Boolean)
     .join(". ");
 
-// Standing instructions and automatic reviews: the ready-made ones, then your own. Each can be switched off
-// without losing it.
+// Standing instructions, automatic reviews and notifications. Each can be switched off without losing it.
 function Rules({ rules, repositories, people }: { rules: Rule[]; repositories: Option[]; people: Option[] }) {
   const router = useRouter();
   const [form, setForm] = useState<Form | null>(null);
@@ -59,10 +62,8 @@ function Rules({ rules, repositories, people }: { rules: Rule[]; repositories: O
     return !failed?.error;
   };
 
-  const own = rules.filter((rule) => !presets.some((preset) => preset.id === rule.preset));
-  // A stored rule has an id. A ready-made one that was never switched on does not, and is stored by its switch.
-  const row = (rule: Form, about?: string) => (
-    <li key={rule.preset ?? rule.id} className="flex items-center gap-6 px-8 py-5">
+  const row = (rule: Rule) => (
+    <li key={rule.id} className="flex items-center gap-6 px-8 py-5">
       <Switch
         aria-label={`${rule.name} is on`}
         checked={rule.on}
@@ -79,69 +80,42 @@ function Rules({ rules, repositories, people }: { rules: Rule[]; repositories: O
             {rule.authors.length > 0 && `, by ${rule.authors.join(", ")}`}
           </span>
         </p>
-        <p className="text-sm text-muted-foreground">{about ?? does(rule)}</p>
-        {rule.instructions && !about && (
+        <p className="text-sm text-muted-foreground">{does(rule)}</p>
+        {rule.instructions && (
           <p className="line-clamp-2 text-sm whitespace-pre-wrap text-subtle-foreground">{rule.instructions}</p>
         )}
       </div>
-      {rule.id !== undefined && (
-        <>
-          <Button
-            onClick={() => {
-              setProblem("");
-              setForm(rule);
-            }}
-          >
-            Edit
-          </Button>
-          <Button
-            data-variant="quiet"
-            disabled={busy}
-            aria-label={`${about ? "Reset" : "Delete"} ${rule.name}`}
-            onClick={async () => {
-              await dropRule(rule.id!).catch(() => {});
-              router.refresh();
-            }}
-          >
-            {about ? "Reset" : "Delete"}
-          </Button>
-        </>
-      )}
+      <Button
+        onClick={() => {
+          setProblem("");
+          setForm(rule);
+        }}
+      >
+        Edit
+      </Button>
+      <Button
+        data-variant="quiet"
+        disabled={busy}
+        aria-label={`Delete ${rule.name}`}
+        onClick={async () => {
+          await dropRule(rule.id).catch(() => {});
+          router.refresh();
+        }}
+      >
+        Delete
+      </Button>
     </li>
   );
 
   return (
     <>
-      <section
-        aria-label="Ready-made rules"
-        className="shrink-0 overflow-hidden rounded-3xl border border-border bg-surface"
-      >
-        <div className="flex flex-col gap-1 px-8 py-6">
-          <h2 className="font-medium">Ready-made</h2>
-          <p className="text-muted-foreground">Switch one on to use it. After that you can edit it like your own.</p>
-        </div>
-        <ul className="divide-y divide-border border-t border-border">
-          {presets.map((preset) =>
-            row(
-              rules.find((rule) => rule.preset === preset.id) ?? {
-                ...blank,
-                ...preset.rule,
-                name: preset.name,
-                preset: preset.id,
-                on: false,
-              },
-              preset.about,
-            ),
-          )}
-        </ul>
-      </section>
       <section aria-label="Rules" className="shrink-0 overflow-hidden rounded-3xl border border-border bg-surface">
         <div className="flex items-center justify-between gap-4 px-8 py-6">
           <div className="flex flex-col gap-1">
-            <h2 className="font-medium">Custom</h2>
+            <h2 className="font-medium">Your rules</h2>
             <p className="text-muted-foreground">
-              Rules you wrote. Each tells the agent what to always do, or starts reviews for you.
-              {own.length > 0 && ` ${own.filter((rule) => rule.on).length} of ${own.length} on.`}
+              Each tells the agent what to always do, starts reviews for you, or tells you when something happens.
+              {rules.length > 0 && ` ${rules.filter((rule) => rule.on).length} of ${rules.length} on.`}
             </p>
           </div>
           <Button
@@ -155,7 +129,7 @@ function Rules({ rules, repositories, people }: { rules: Rule[]; repositories: O
             New rule
           </Button>
         </div>
-        <ul className="divide-y divide-border border-t border-border empty:hidden">{own.map((rule) => row(rule))}</ul>
+        <ul className="divide-y divide-border border-t border-border empty:hidden">{rules.map(row)}</ul>
       </section>
       {problem && !form && (
         <p role="alert" className="text-sm text-coral">
@@ -266,6 +240,39 @@ function Rules({ rules, repositories, people }: { rules: Rule[]; repositories: O
                     </p>
                   )}
                 </div>
+              )}
+              <label className="flex items-center justify-between gap-4">
+                <span className="flex flex-col">
+                  Notify me
+                  <span className="text-sm text-muted-foreground">
+                    When a matching pull request asks for your review, when the agent&apos;s review of it is ready, and
+                    when the agent is stuck on a question for you. Requests a rule does not notify about only show in
+                    the bell.
+                  </span>
+                </span>
+                <Switch
+                  checked={form.notify.length > 0}
+                  onCheckedChange={(on) => set({ notify: on ? ["app", "mac"] : [] })}
+                >
+                  <SwitchThumb />
+                </Switch>
+              </label>
+              {form.notify.length > 0 && (
+                <CheckboxGroup
+                  aria-label="Where to notify you"
+                  value={form.notify}
+                  onValueChange={(next) => set({ notify: next as Channel[] })}
+                  className="flex flex-wrap gap-6 rounded-2xl border border-border p-4"
+                >
+                  {(["app", "mac"] as const).map((channel) => (
+                    <label key={channel} className="flex items-center gap-2">
+                      <Checkbox value={channel}>
+                        <CheckboxIndicator />
+                      </Checkbox>
+                      {channel === "app" ? "In the app (bell and browser)" : "macOS notification"}
+                    </label>
+                  ))}
+                </CheckboxGroup>
               )}
               {problem && (
                 <p role="alert" className="text-sm text-coral">
