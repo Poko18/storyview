@@ -212,6 +212,5 @@ export {
   repairs,
   saveFindings,
   scans,
-  severities,
 };
-export type { Finding, Fix, Repair, Result, Scan, Step };
+export type { Finding, Fix, Repair, Result, Scan };

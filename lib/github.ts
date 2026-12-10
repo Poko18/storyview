@@ -1063,7 +1063,6 @@ export {
   pullTag,
   setState,
   submit,
-  count,
   numbers,
   heads,
   openedOn,
