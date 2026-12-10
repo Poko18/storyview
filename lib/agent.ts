@@ -15,7 +15,7 @@ import { parse } from "@/lib/diff";
 import { token, type ChangedFile, type View } from "@/lib/github";
 import { described, fetchImage } from "@/lib/images";
 import { asked, requested } from "@/lib/requests";
-import { keepShots, reviewFile, saveReview } from "@/lib/review";
+import { keepShots, reviewFile, saveReview, shotsDir } from "@/lib/review";
 import { standing } from "@/lib/rules";
 import { saveUsage, used } from "@/lib/usage";
 
@@ -605,10 +605,11 @@ async function open(pull: Pull, session: Session, choice: Choice, place: string,
 
 // The images GitHub keeps in a description, saved in `folder`, at most ten. One that cannot be fetched is
 // left out.
-async function saveImages(body: string, folder: string) {
+async function saveImages(body: string, folder: string, signal: AbortSignal) {
   const saved: { file: string; src: string; alt: string }[] = [];
   for (const image of described(body).slice(0, 10)) {
-    const got = await fetchImage(image.src, token()).catch(() => undefined);
+    const got = await fetchImage(image.src, token(), signal).catch(() => undefined);
+    signal.throwIfAborted();
     if (!got) continue;
     const file = `${saved.length + 1}.${got.type.split("/")[1]?.replace(/\W.*$/, "") || "png"}`;
     await mkdir(folder, { recursive: true });
@@ -637,7 +638,7 @@ async function work(pull: Pull, choice: Choice, session: Session, note: (step: S
   ].slice(0, 20);
   const skill = await readFile(path.join(process.cwd(), "skills", "storyview", "SKILL.md"), "utf8");
   // The agent looks at an image as a file, so the description's are saved in the checkout for it.
-  const images = found ? await saveImages(pull.body, path.join(place, ".storyview", "images")) : [];
+  const images = found ? await saveImages(pull.body, path.join(place, ".storyview", "images"), signal) : [];
   const prompt = [
     "Review the pull request below by the rules of this skill.",
     "The app has collected the facts for you and saves the review itself, so skip steps 1 and 5.",
@@ -698,8 +699,9 @@ async function work(pull: Pull, choice: Choice, session: Session, note: (step: S
   // In a file, not on the command line: a diff can be longer than a command line may be.
   await mkdir(path.join(place, ".storyview"), { recursive: true });
   await writeFile(path.join(place, ".storyview", "prompt.md"), prompt);
-  // A review of an earlier run must not be saved again as this one's.
+  // A review of an earlier run must not be saved again as this one's, nor its screenshots shown with it.
   await rm(reviewFile(pull), { force: true });
+  await rm(shotsDir(pull), { recursive: true, force: true });
   await mkdir(path.dirname(reviewFile(pull)), { recursive: true });
   // The file is the app's, so the record of the worktree counts it in.
   if (found) await writeFile(`${place}.status`, await shape(place));

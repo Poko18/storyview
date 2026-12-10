@@ -17,7 +17,8 @@ const imageHeaders = (type: string) => ({
 const shown = (src: string) => (GITHUB_IMAGE.test(src) ? `/api/image?url=${encodeURIComponent(src)}` : undefined);
 
 // An image GitHub keeps, as its bytes and type, or nothing when GitHub has no image there.
-async function fetchImage(url: string, token?: string) {
+async function fetchImage(url: string, token?: string, stop?: AbortSignal) {
+  const signal = AbortSignal.any([AbortSignal.timeout(20_000), ...(stop ? [stop] : [])]);
   // A file in a repository, private ones too, is read from raw.githubusercontent.com with the token.
   const file = url.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:blob|raw)\/([^?#]+)/);
   const from = file ? `https://raw.githubusercontent.com/${file[1]}/${file[2]}` : url;
@@ -25,10 +26,12 @@ async function fetchImage(url: string, token?: string) {
   let answer = await fetch(from, {
     headers: token && !signed ? { authorization: `Bearer ${token}` } : {},
     redirect: "manual",
+    signal,
   });
   // A pasted image answers with a signed address elsewhere, which must not get the token.
   const next = answer.headers.get("location");
-  if (answer.status >= 300 && answer.status < 400 && next?.startsWith("https://")) answer = await fetch(next);
+  if (answer.status >= 300 && answer.status < 400 && next?.startsWith("https://"))
+    answer = await fetch(next, { signal });
   const type = answer.headers.get("content-type") ?? "";
   if (!answer.ok || !type.startsWith("image/")) return undefined;
   const body = await answer.arrayBuffer();
