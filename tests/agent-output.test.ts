@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { answer, fitted } from "../lib/agent-output.ts";
 import { parse } from "../lib/diff.ts";
+import { described } from "../lib/images.ts";
 
 const lines = { "app/job.py": parse("@@ -1,3 +1,3 @@\n a\n-old\n+b\n c") };
 
@@ -143,4 +144,33 @@ test("a code fence inside the review's own text is not taken for the wrapper", (
   const review = { summary: "x", body: "Use ```{ retries: 3 }``` here" };
   assert.deepEqual(answer(JSON.stringify(review)), review);
   assert.deepEqual(answer("Here:\n" + JSON.stringify(review)), review);
+});
+
+test("a chapter keeps the images the app can show: GitHub's, and screenshots that were kept", () => {
+  const pasted = "https://github.com/user-attachments/assets/68002e69-0b44";
+  const committed = "https://github.com/o/r/blob/assets/plot.png?raw=true";
+  const images = [
+    { src: pasted, caption: "Before" },
+    { src: committed },
+    { src: "https://example.com/track.png", caption: "Elsewhere" },
+    { src: "shots/page.png", caption: "The page" },
+    { src: "shots/missing.png", caption: "Not kept" },
+    { src: "shots/../../secret.png", caption: "Outside" },
+  ];
+  const review = fitted({ summary: "s", chapters: [{ title: "t", images } as never] }, lines, ["page.png"]);
+  assert.deepEqual(review.chapters[0].images, [
+    { src: pasted, caption: "Before" },
+    { src: committed, caption: "" },
+    { src: "shots/page.png", caption: "The page" },
+  ]);
+});
+
+test("the images GitHub keeps are found in a description, once each", () => {
+  const body = `![plot](https://github.com/o/r/blob/a/p.png?raw=true)
+<img width="300" alt="the form" src="https://github.com/user-attachments/assets/abc-1">
+![again](https://github.com/o/r/blob/a/p.png?raw=true) ![elsewhere](https://example.com/x.png)`;
+  assert.deepEqual(described(body), [
+    { src: "https://github.com/o/r/blob/a/p.png?raw=true", alt: "plot" },
+    { src: "https://github.com/user-attachments/assets/abc-1", alt: "the form" },
+  ]);
 });

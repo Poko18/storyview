@@ -11,7 +11,7 @@ const { answer, fitted } = await import("../../lib/agent-output.ts");
 const { agents } = await import("../../lib/agents.ts");
 const { appendLog } = await import("../../lib/db.ts");
 const { parse } = await import("../../lib/diff.ts");
-const { reviewFile, saveReview } = await import("../../lib/review.ts");
+const { keepShots, reviewFile, saveReview } = await import("../../lib/review.ts");
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -91,7 +91,7 @@ const model =
 
 let review;
 try {
-  review = fitted(answer(readFileSync(reviewFile(pull), "utf8")), lines);
+  review = fitted(answer(readFileSync(reviewFile(pull), "utf8")), lines, keepShots(pull));
 } catch (error) {
   console.error(`Not saved: ${error instanceof Error ? error.message : error} (${reviewFile(pull)})`);
   process.exit(1);

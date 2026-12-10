@@ -1,4 +1,5 @@
 import type { Line } from "./diff.ts";
+import { GITHUB_IMAGE, SHOT } from "./images.ts";
 import type { Flow, Review } from "./review.ts";
 
 type Step = { kind: "note" | "run" | "error" | "done"; text: string };
@@ -44,10 +45,12 @@ function drawn(flow: Flow | undefined): Flow | undefined {
 }
 
 // A review the page can render: every list present, every value of a kind it knows, and nothing that
-// points outside the diff. `lines` holds the parsed diff of each changed file.
+// points outside the diff. `lines` holds the parsed diff of each changed file, `shots` the names of the
+// screenshots kept beside the review.
 function fitted(
   written: Partial<Review>,
   lines: Record<string, Line[]>,
+  shots: string[] = [],
 ): Omit<Review, "agent" | "model" | "effort" | "createdAt" | "head"> {
   if (typeof written.summary !== "string" || !written.summary.trim()) throw new Error("The review has no summary.");
   // The page puts a comment on the old side only at a removed line, and on the new side anywhere else.
@@ -85,6 +88,10 @@ function fitted(
           }),
         ),
       flow: drawn(chapter.flow),
+      images: rows(chapter.images)
+        .map((image) => ({ src: String(image.src ?? ""), caption: String(image.caption ?? "") }))
+        .filter(({ src }) => GITHUB_IMAGE.test(src) || shots.includes(src.match(SHOT)?.[1] ?? ""))
+        .slice(0, 6),
     })),
     mechanical: rows(written.mechanical)
       .filter((item) => changed(item?.path))

@@ -20,6 +20,7 @@ import { FlowChart } from "./flow";
 import { MarkdownEditor } from "./markdown-editor";
 import { Run, Start, useSession } from "./start";
 import { Terminal } from "./terminal";
+import { SHOT, shown as imageAt } from "@/lib/images";
 import { Lines, Notes, Prose, severities, type Note, type Spot } from "./notes";
 
 const risks: Record<Risk, { label: string; swatch: string }> = {
@@ -592,6 +593,21 @@ function Workspace({
                           <Prose text={chapter.story} />
                         </p>
                         {chapter.flow && <FlowChart flow={chapter.flow} />}
+                        {chapter.images?.map((image) => (
+                          <figure key={image.src} data-slot="story-image">
+                            {/* eslint-disable-next-line @next/next/no-img-element -- served by the app's own routes */}
+                            <img
+                              src={
+                                image.src.match(SHOT)
+                                  ? `/api/shot/${pull.owner}/${pull.repository}/${pull.number}/${image.src.match(SHOT)![1]}`
+                                  : imageAt(image.src)
+                              }
+                              alt={image.caption}
+                              loading="lazy"
+                            />
+                            {image.caption && <figcaption>{image.caption}</figcaption>}
+                          </figure>
+                        ))}
                         {chapter.check.length > 0 && (
                           <ul className="flex max-w-prose flex-col gap-1 border-l-2 border-amber pl-4">
                             {chapter.check.map((item) => (

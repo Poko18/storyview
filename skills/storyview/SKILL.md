@@ -111,6 +111,8 @@ type Review = {
     flow?: Flow;
     // Lines of the new file, or of the old file when side is "LEFT".
     blocks: { path: string; start: number; end: number; side?: "LEFT" | "RIGHT"; note: string }[];
+    // Shown under the story, at most six. See Images.
+    images?: { src: string; caption: string }[];
   }[];
   mechanical: { path: string; note: string }[];
   comments: {
@@ -127,3 +129,17 @@ type Flow = { title: string; steps: { label: string; note?: string; changed?: bo
 ```
 
 The types live in `lib/review.ts`. When they differ from this file, the code is right.
+
+## Images
+
+A chapter can show images under its story, each with a caption that says what to see in it:
+
+- An image of the description, by its address as the description gives it. Only images GitHub keeps
+  (`github.com/user-attachments/...`, a file in a repository, `raw.githubusercontent.com`) are shown. Look at
+  an image before you use it: download it (`gh api` or `curl` with `gh auth token`) and read the file.
+- A screenshot you took, when the change has something to see: a page, a component, a plot, a command's
+  output. Save it as a PNG in `~/.storyview/reviews/<owner>/<repository>/<number>.shots/` (lower case, as the
+  review file) and give `"src": "shots/<file name>"`. In a session the Storyview app opened, its prompt says
+  where to save them instead.
+
+An image the app cannot show is dropped when the review is saved.
