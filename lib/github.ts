@@ -109,6 +109,27 @@ function token() {
   return cli.token || undefined;
 }
 
+// A file as it is at a commit, line by line. A commit never changes, so what was read is kept.
+// ponytail: the last 200 files asked for, in memory. They are read again after a restart.
+const texts = new Map<string, string[]>();
+async function fileLines(token: string, owner: string, repository: string, path: string, sha: string) {
+  const key = `${owner}/${repository}@${sha}:${path}`.toLowerCase();
+  const kept = texts.get(key);
+  if (kept) return kept;
+  const response = await fetch(
+    `https://api.github.com/repos/${owner}/${repository}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${sha}`,
+    { headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github.raw+json" }, cache: "no-store" },
+  );
+  if (!response.ok) throw new Error(`GitHub answered ${response.status} for the file.`);
+  const text = await response.text();
+  if (text.length > 2_000_000) throw new Error("The file is too large to show.");
+  const lines = text.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  if (texts.size >= 200) texts.delete(texts.keys().next().value!);
+  texts.set(key, lines);
+  return lines;
+}
+
 async function graphql(token: string, query: string) {
   const response = await fetch("https://api.github.com/graphql", {
     method: "POST",
@@ -930,6 +951,7 @@ const feed = stored("feed", 180, feedRaw, feedCached);
 const numbers = stored("numbers", 300, numbersRaw, numbersCached);
 
 export {
+  fileLines,
   TAG,
   amend,
   calendar,

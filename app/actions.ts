@@ -10,7 +10,7 @@ import { dismiss, requested, waiting } from "@/lib/requests";
 import { moveFinding, removeScan } from "@/lib/findings";
 import { removeRule, saveRule, type Rule } from "@/lib/rules";
 import { checkLimits, listScans, startScan, stopScan } from "@/lib/scan";
-import { TAG, amend, explain, pull, pullTag, setState, since, submit, token } from "@/lib/github";
+import { TAG, amend, explain, fileLines, pull, pullTag, setState, since, submit, token } from "@/lib/github";
 
 // Actions can be called with any arguments, so the pull request is checked again here.
 function named({ owner, repository, number }: Target) {
@@ -242,6 +242,24 @@ async function changesSince(pr: Target, from: string, to: string) {
   }
 }
 
+// A changed file as it is at the head of the pull request, to show the lines around a hunk.
+async function fileAt(pr: Target, path: string, sha: string) {
+  try {
+    const { personal, target } = checked(pr);
+    if (!/^[0-9a-f]{40}$/.test(String(sha))) throw new Error("Not a commit.");
+    if (
+      typeof path !== "string" ||
+      !path ||
+      path.length > 1000 ||
+      path.split("/").some((part) => !part || part === "..")
+    )
+      throw new Error("Not a file.");
+    return { lines: await fileLines(personal, target.owner, target.repository, path, sha) };
+  } catch (error) {
+    return failed(error);
+  }
+}
+
 // The bug finder runs an agent on this machine, like a review.
 async function scan(ask: {
   repositories: string[];
@@ -324,6 +342,7 @@ async function deleteWorktree(pr: Target) {
 
 export {
   askLimits,
+  fileAt,
   live,
   fresh,
   setPullState,

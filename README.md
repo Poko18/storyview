@@ -133,6 +133,11 @@ card per pull request (Draft, Needs work, In review, Ready to merge), and a feed
 and pull request. The feed hides your own actions and bots unless you ask for them, and marks what is new since your
 last visit.
 
+## More of a file
+
+In the Files view each hunk has arrows that show twenty more lines of the file above or below it, as on GitHub.
+The lines are read from GitHub at the head commit, once per file. A comment can go only on a line of the diff.
+
 ## Changes since a review
 
 When a pull request gets new commits after its review, the pull request page offers **Show what changed** (the commits
