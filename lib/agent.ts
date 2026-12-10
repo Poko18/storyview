@@ -461,8 +461,9 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
       void readFile(file, "utf8")
         .then((all) => saveUsage(`${pull.owner}/${pull.repository}#${pull.number}`, id, all))
         .catch(() => {});
-      // In auto mode the agent may have left files in the worktree. They are the app's, not yours.
-      if (choice.auto)
+      // In auto mode the agent may have left files in the worktree. They are the app's, not yours. A session's
+      // fixes are yours until you push them, so a later checkout must refuse to go over them.
+      if (choice.auto && !choice.fix)
         void shape(place)
           .then((now) => writeFile(`${place}.status`, now))
           .catch(() => {});
