@@ -1,17 +1,18 @@
 import "server-only";
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { clone, launch, named, narrate, removeWorktree, reopen, sessionState, stop, transcript } from "@/lib/agent";
+import { clone, launch, narrate, removeWorktree, reopen, sessionState, stop } from "@/lib/agent";
 import { answer } from "@/lib/agent-output";
 import { scanTarget } from "@/lib/agents";
 import type { Line } from "@/lib/diff";
 import { kinds, known, noteScan, openScan, removeScan, saveFindings, scans, type Finding } from "@/lib/findings";
-import { saveLimits, saveUsage } from "@/lib/usage";
+import { headless } from "@/lib/headless";
+import { saveLimits } from "@/lib/usage";
 
 const exec = promisify(execFile);
 
@@ -81,47 +82,20 @@ async function run(id: number, ask: Ask, signal: AbortSignal, told: ReturnType<t
     await git("worktree", "prune");
     await git("worktree", "add", "--force", "--detach", place, sha);
     const session = randomUUID();
-    const { command, flags, env } = await launch(ask.model, ask.effort);
     noteScan(id, { note: "The agent starts", session, sha });
     started = true;
     told.say(`# Claude Code starts with ${ask.model}, ${ask.effort.toLowerCase()} effort, at ${sha.slice(0, 7)}`, true);
-    const child = spawn(
-      command,
-      [...flags, "--session-id", session, "--output-format", "stream-json", "--verbose", "-p", prompt(ask)],
-      { cwd: place, env, signal, stdio: ["ignore", "pipe", "pipe"] },
-    );
-    // A stop ends the process, and `close` below reports it. Without a listener the stop would throw here.
-    child.on("error", () => {});
-    let tools = 0;
-    let rest = "";
-    let result = "";
-    let complaint = "";
-    child.stdout!.setEncoding("utf8");
-    child.stderr!.setEncoding("utf8");
-    child.stderr!.on("data", (text) => (complaint = (complaint + text).slice(-2000)));
-    child.stdout!.on("data", (chunk) => {
-      const rows = (rest + chunk).split("\n");
-      rest = rows.pop() ?? "";
-      for (const row of rows) {
-        let said;
-        try {
-          said = JSON.parse(row);
-        } catch {
-          continue;
-        }
-        if (said.type === "result") result = String(said.result ?? "");
-        if (said.type === "rate_limit_event") saveLimits(said.rate_limit_info);
-        for (const block of said.type === "assistant" ? (said.message?.content ?? []) : [])
-          if (block.type === "tool_use") {
-            noteScan(id, { tools: ++tools, note: named(block) });
-            told.say(`> ${named(block)}`, true);
-          } else if (block.type === "text" && block.text) told.say(block.text);
-      }
+    const result = await headless({
+      place,
+      prompt: prompt(ask),
+      session,
+      model: ask.model,
+      effort: ask.effort,
+      label: `${ask.repository}@${ask.branch || "HEAD"}`,
+      signal,
+      told,
+      used: (tools, note) => noteScan(id, { tools, note }),
     });
-    const code = await new Promise((done) => child.on("close", done));
-    const file = await transcript(session);
-    if (file) saveUsage(`${ask.repository}@${ask.branch || "HEAD"}`, session, await readFile(file, "utf8"));
-    if (code !== 0) throw new Error(complaint.trim().split("\n").at(-1) || `claude exited with ${code}.`);
     // Whether the checkout holds the quoted lines, whatever their indentation. Only inside the checkout.
     const squash = (text: string) => text.replace(/\s+/g, " ").trim();
     const quoted = (file: string, code: string) => {

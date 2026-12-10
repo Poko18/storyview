@@ -7,6 +7,7 @@ import { Sidebar } from "@/components/dashboard/sidebar";
 import { Bone } from "@/components/dashboard/skeletons";
 import { TopBar } from "@/components/dashboard/top-bar";
 import { findings } from "@/lib/findings";
+import { listRepairs } from "@/lib/repair";
 import { excerpts } from "@/lib/scan";
 
 type Params = Promise<{ id: string }>;
@@ -20,7 +21,13 @@ async function Detail({ params }: { params: Params }) {
     return <p className="text-muted-foreground">This page needs an app you run yourself.</p>;
   const finding = /^\d+$/.test(id) ? findings().find((item) => item.id === Number(id)) : undefined;
   if (!finding) notFound();
-  return <FindingPage finding={finding} files={excerpts(finding)} />;
+  return (
+    <FindingPage
+      finding={finding}
+      files={excerpts(finding)}
+      repair={listRepairs().find((repair) => repair.findings.includes(finding.id))}
+    />
+  );
 }
 
 export default function FindingRoute({ params }: { params: Params }) {

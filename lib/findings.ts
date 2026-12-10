@@ -145,11 +145,73 @@ function moveFinding(id: number, status: string) {
   db().prepare("UPDATE findings SET status = ? WHERE id = ?").run(status, Number(id));
 }
 
-// A scan goes with what it found.
+// A scan goes with what it found. Its repairs stay: their branches hold your fixes.
 function removeScan(id: number) {
   db().prepare("DELETE FROM findings WHERE scan = ?").run(Number(id));
   db().prepare("DELETE FROM scans WHERE id = ?").run(Number(id));
 }
 
-export { findings, kinds, known, moveFinding, noteScan, openScan, removeScan, saveFindings, scans, severities };
-export type { Finding, Fix, Scan, Step };
+// What a repair did with one finding: fixed in a commit of its branch, or not, and why.
+type Result = { finding: number; fixed: boolean; commit: string; note: string };
+
+// An agent that fixes findings of one repository, on a branch of its own cut from the branch they were
+// found on. Queued ones wait until fewer than three run.
+type Repair = Omit<Scan, "state" | "focus"> & {
+  state: "queued" | "running" | "done" | "failed";
+  findings: number[];
+  results: Result[];
+};
+
+const repairs = () =>
+  all<Repair & { findings: string; results: string }>("SELECT * FROM repairs ORDER BY id DESC").map((row): Repair => ({
+    ...row,
+    findings: JSON.parse(row.findings),
+    results: JSON.parse(row.results),
+  }));
+
+function openRepair(repository: string, branch: string, ids: number[], model: string, effort: string) {
+  const { lastInsertRowid } = db()
+    .prepare(
+      "INSERT INTO repairs (repository, branch, findings, state, note, tools, at, session, sha, model, effort, results) VALUES (?, ?, ?, 'queued', 'Waits for a free place', 0, ?, '', '', ?, ?, '[]')",
+    )
+    .run(repository, branch, JSON.stringify(ids), new Date().toISOString(), model, effort);
+  return Number(lastInsertRowid);
+}
+
+const noteRepair = (
+  id: number,
+  change: Partial<Pick<Repair, "state" | "note" | "tools" | "session" | "sha" | "results">>,
+) =>
+  void db()
+    .prepare(
+      "UPDATE repairs SET state = coalesce(?, state), note = coalesce(?, note), tools = coalesce(?, tools), session = coalesce(?, session), sha = coalesce(?, sha), results = coalesce(?, results) WHERE id = ?",
+    )
+    .run(
+      change.state ?? null,
+      change.note ?? null,
+      change.tools ?? null,
+      change.session ?? null,
+      change.sha ?? null,
+      change.results ? JSON.stringify(change.results) : null,
+      id,
+    );
+
+const removeRepair = (id: number) => void db().prepare("DELETE FROM repairs WHERE id = ?").run(Number(id));
+
+export {
+  findings,
+  kinds,
+  known,
+  moveFinding,
+  noteRepair,
+  noteScan,
+  openRepair,
+  openScan,
+  removeRepair,
+  removeScan,
+  repairs,
+  saveFindings,
+  scans,
+  severities,
+};
+export type { Finding, Fix, Repair, Result, Scan, Step };

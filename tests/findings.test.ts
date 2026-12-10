@@ -2,8 +2,20 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 process.env.STORYVIEW_DB = ":memory:";
-const { findings, known, moveFinding, noteScan, openScan, removeScan, saveFindings, scans } =
-  await import("../lib/findings.ts");
+const {
+  findings,
+  known,
+  moveFinding,
+  noteRepair,
+  noteScan,
+  openRepair,
+  openScan,
+  removeRepair,
+  removeScan,
+  repairs,
+  saveFindings,
+  scans,
+} = await import("../lib/findings.ts");
 
 test("what the agent reports is saved with kinds the board knows, and goes with its scan", () => {
   const id = openScan("acme/api", "", "bug", "Sonnet 5.5", "Medium");
@@ -52,4 +64,19 @@ test("what the agent reports is saved with kinds the board knows, and goes with 
   assert.deepEqual([scans()[0].state, scans()[0].tools, scans()[0].note], ["done", 4, "Read a.ts"]);
   removeScan(id);
   assert.deepEqual([scans().length, findings().length], [0, 0]);
+});
+
+test("a repair keeps its findings and what became of each, and outlives the scan", () => {
+  const scan = openScan("acme/api", "main", "bug", "Sonnet 5.5", "Medium");
+  saveFindings(scan, [{ title: "One" }, { title: "Two" }]);
+  const ids = findings().map((finding) => finding.id);
+  const id = openRepair("acme/api", "main", ids, "Sonnet 5.5", "Medium");
+  assert.deepEqual([repairs()[0].state, repairs()[0].findings, repairs()[0].results], ["queued", ids, []]);
+  const results = [{ finding: ids[0], fixed: true, commit: "abc1234", note: "Guarded it." }];
+  noteRepair(id, { state: "done", results, note: "1 of 2 fixed" });
+  assert.deepEqual([repairs()[0].state, repairs()[0].results, repairs()[0].note], ["done", results, "1 of 2 fixed"]);
+  removeScan(scan);
+  assert.equal(repairs().length, 1);
+  removeRepair(id);
+  assert.equal(repairs().length, 0);
 });

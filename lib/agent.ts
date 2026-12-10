@@ -35,9 +35,9 @@ type Choice = { agent: string; model: string; effort: string; extra?: string; au
 // How each agent in `lib/agents.ts` is started. `inside` says whether it sits in a checkout of the pull request.
 const commands: Record<
   string,
-  (model: string, effort: string, inside: boolean, settings: string, auto: boolean) => string[]
+  (model: string, effort: string, inside: boolean, settings: string, auto: boolean, edits?: boolean) => string[]
 > = {
-  "Claude Code": (model, effort, inside, settings, auto) => [
+  "Claude Code": (model, effort, inside, settings, auto, edits) => [
     "claude",
     "--model",
     model,
@@ -50,7 +50,12 @@ const commands: Record<
     "--setting-sources",
     "",
     // Without a checkout it still reads its task, which the app puts in a file.
-    ...(inside ? ["--tools", "Read,Grep,Glob,Bash"] : ["--tools", "Read"]),
+    // A repair changes files and commits them on a branch of its own.
+    ...(edits
+      ? ["--tools", "Read,Grep,Glob,Bash,Edit,Write"]
+      : inside
+        ? ["--tools", "Read,Grep,Glob,Bash"]
+        : ["--tools", "Read"]),
     // Your choice, for a pull request from someone you trust: Claude Code's auto mode, where its own
     // safety check decides on each command. Tests, ssh and the network then work, also for a hidden line.
     // Otherwise what is not a read is refused without a question, so a review nobody watches goes on.
@@ -61,6 +66,8 @@ const commands: Record<
     "Bash(git remote:*)",
     "Bash(git config:*)",
     "Bash(git ls-remote:*)",
+    // What the agent changes stays on this machine until you send it.
+    "Bash(git push:*)",
     // Left out on purpose: MCP servers, which reach live systems.
     "--strict-mcp-config",
     "--settings",
@@ -100,17 +107,19 @@ async function settings() {
   return own;
 }
 
-// How to start an agent outside a terminal, with reading tools only: the same limits as a review.
-async function launch(model: string, effort: string) {
+// How to start an agent outside a terminal, with reading tools only: the same limits as a review. With
+// `edits`, for a repair, it also changes files, in auto mode.
+async function launch(model: string, effort: string, edits = false) {
   if (!chosen({ agent: "Claude Code", model, effort })) throw new Error("Unknown model or effort.");
   const [command, ...flags] = commands["Claude Code"](
     models["Claude Code"][model],
     effort.toLowerCase(),
     true,
     await settings(),
-    false,
+    edits,
+    edits,
   );
-  return { command, flags, env: bare(false) };
+  return { command, flags, env: bare(edits) };
 }
 
 // Runs outlive the request that started them, and in development the reload of this file.
@@ -385,10 +394,18 @@ function narrate(target: Target) {
 }
 
 // Opens a session that ran outside a terminal in one, in the folder it ran in, with reading tools only.
-async function reopen(target: Target, place: string, id: string, model: string, effort: string, label: string) {
+async function reopen(
+  target: Target,
+  place: string,
+  id: string,
+  model: string,
+  effort: string,
+  label: string,
+  edits = false,
+) {
   const before = jobs.get(key(target));
   if (before && !before.ended) throw new Error("This session is already open.");
-  const { command, flags, env } = await launch(model, effort);
+  const { command, flags, env } = await launch(model, effort, edits);
   const session: Session = {
     stopped: new AbortController(),
     out: before?.out ?? "",

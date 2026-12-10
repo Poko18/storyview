@@ -20,6 +20,15 @@ import {
   startScan,
   stopScan,
 } from "@/lib/scan";
+import {
+  continueRepair,
+  endRepairSession,
+  forgetRepair,
+  listRepairs,
+  repairSession,
+  startRepairs,
+  stopRepair,
+} from "@/lib/repair";
 import { TAG, amend, explain, fileLines, pull, pullTag, setState, since, submit, token } from "@/lib/github";
 
 // Actions can be called with any arguments, so the pull request is checked again here.
@@ -210,13 +219,17 @@ async function live() {
     // A scan's session is listed with its scan.
     sessions: local ? active().filter((session) => !session.pull.startsWith("-/")) : [],
     scans: local
-      ? listScans()
-          .map((scan) => ({ ...scan, open: scanSession(scan.id).live }))
-          .filter((scan) => scan.state === "running" || scan.open)
-          .map(({ id, repository, note, state }) => ({
+      ? [
+          ...listScans().map((scan) => ({ ...scan, kind: "scan" as const, ...scanSession(scan.id) })),
+          ...listRepairs().map((repair) => ({ ...repair, kind: "repair" as const, ...repairSession(repair.id) })),
+        ]
+          .filter((run) => run.state === "running" || run.state === "queued" || run.live)
+          .toSorted((a, b) => b.at.localeCompare(a.at))
+          .map(({ id, kind, repository, note, state }) => ({
             id,
+            kind,
             repository,
-            note: state === "running" ? note : "The session waits for you",
+            note: state === "running" || state === "queued" ? note : "The session waits for you",
             busy: state === "running",
           }))
       : [],
@@ -326,23 +339,49 @@ async function dropScan(id: number) {
   if (!process.env.AUTH_GITHUB_ID) await forgetScan(id);
 }
 
-// The agent session of a scan: its state, going on with it in a terminal, and ending it.
-async function scanStatus(id: number) {
-  if (process.env.AUTH_GITHUB_ID) return { scanning: false, live: false, resumable: false };
-  return scanSession(Number(id));
+// The agent session of a scan or a repair: its state, going on with it in a terminal, and ending it.
+type Run = "scan" | "repair";
+async function runStatus(kind: Run, id: number) {
+  if (process.env.AUTH_GITHUB_ID) return { working: false, live: false, resumable: false };
+  if (kind === "repair") return repairSession(Number(id));
+  const { scanning, ...rest } = scanSession(Number(id));
+  return { working: scanning, ...rest };
 }
 
-async function goOnScan(id: number) {
+async function goOnRun(kind: Run, id: number) {
   try {
     if (process.env.AUTH_GITHUB_ID) throw new Error("This needs an app you run yourself.");
-    await continueScan(Number(id));
+    await (kind === "repair" ? continueRepair : continueScan)(Number(id));
   } catch (error) {
     return failed(error);
   }
 }
 
-async function closeScan(id: number) {
-  if (!process.env.AUTH_GITHUB_ID) endScanSession(Number(id));
+async function closeRun(kind: Run, id: number) {
+  if (!process.env.AUTH_GITHUB_ID) (kind === "repair" ? endRepairSession : endScanSession)(Number(id));
+}
+
+// Repairs of findings, each an agent on a branch of its own: all of them together, or one by one.
+async function repair(ids: number[], together: boolean, model: string, effort: string) {
+  try {
+    if (process.env.AUTH_GITHUB_ID) throw new Error("This needs an app you run yourself.");
+    startRepairs(
+      (Array.isArray(ids) ? ids : []).map(Number).slice(0, 50),
+      Boolean(together),
+      String(model),
+      String(effort),
+    );
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+async function endRepair(id: number) {
+  if (!process.env.AUTH_GITHUB_ID) stopRepair(Number(id));
+}
+
+async function dropRepair(id: number) {
+  if (!process.env.AUTH_GITHUB_ID) await forgetRepair(Number(id));
 }
 
 // A file a finding points at, as it would be with the suggested fix, to show the lines around it.
@@ -385,10 +424,13 @@ async function deleteWorktree(pr: Target) {
 
 export {
   askLimits,
-  closeScan,
+  closeRun,
   findingFile,
-  goOnScan,
-  scanStatus,
+  goOnRun,
+  runStatus,
+  repair,
+  endRepair,
+  dropRepair,
   fileAt,
   live,
   fresh,
