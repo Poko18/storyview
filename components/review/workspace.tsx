@@ -214,20 +214,23 @@ function Workspace({
   const adrift = notes.filter((note) => note.kept && !placed(note));
   const stale = kept.filter((note) => note.head && note.head !== commit).length;
   // Go to a comment, chapter or file. One the story does not show is in the full diff.
-  const jump = (id: string) => {
+  const jump = (id: string, file = id) => {
     // Not `getElementById`: Next keeps pages you left mounted but hidden, and their ids repeat.
-    const find = () =>
-      [...document.querySelectorAll(`[id="${CSS.escape(id)}"]`)].find((element) => element.checkVisibility());
-    // A file marked Viewed is folded: it opens, or the lines a link points at stay hidden.
-    const show = (element?: Element) => {
-      if (element?.matches('[data-slot="collapsible"]:not([data-open])'))
-        element.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')?.click();
-      return element;
+    const find = (key: string) =>
+      [...document.querySelectorAll(`[id="${CSS.escape(key)}"]`)].find((element) => element.checkVisibility());
+    // A file marked Viewed is folded, and its lines are not in the page until it opens.
+    const unfold = () => {
+      const folded = find(file);
+      if (!folded?.matches('[data-slot="collapsible"]:not([data-open])')) return false;
+      folded.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')?.click();
+      return true;
     };
-    const target = show(find());
+    const scroll = () => find(id)?.scrollIntoView({ block: "start" });
+    if (unfold()) return void setTimeout(scroll, 50);
+    const target = find(id);
     if (target) return target.scrollIntoView({ block: "start", behavior: "smooth" });
     setMode("Files");
-    setTimeout(() => show(find())?.scrollIntoView({ block: "start" }), 50);
+    setTimeout(() => (unfold() ? setTimeout(scroll, 50) : scroll()), 50);
   };
 
   return (
@@ -672,7 +675,11 @@ function Workspace({
                     >
                       <CheckboxIndicator />
                     </Checkbox>
-                    <Button data-variant="row" className="items-start" onClick={() => jump(`note-${note.id}`)}>
+                    <Button
+                      data-variant="row"
+                      className="items-start"
+                      onClick={() => jump(`note-${note.id}`, note.path)}
+                    >
                       <span className="flex min-w-0 flex-1 flex-col text-left">
                         <span className="flex items-center gap-1.5 text-sm">
                           <Swatch square className={note.severity ? severities[note.severity].swatch : "bg-iris"} />

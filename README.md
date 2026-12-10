@@ -57,7 +57,8 @@ The agent may read and search the code and read its git history. That history is
 clone, with its other branches and stashes, so read a suggested comment before you send it. It starts with a small environment
 (`PATH`, `HOME`, the `ANTHROPIC_*` and `CLAUDE_*` variables and a few more), so other secrets of the app's
 environment stay out of its reach. If your Claude sign-in needs more, put it in `env` of your Claude
-settings: that whole block is passed on to the agent. It cannot edit files, reach the network or run programs, and it loads no Claude settings, MCP servers or hooks: a pull request holds code from someone
+settings: that whole block is passed on to the agent. It cannot edit files (apart from its review, under
+`~/.storyview/reviews`), reach the network or run programs, and it loads no Claude settings, MCP servers or hooks: a pull request holds code from someone
 else, and a line hidden in it must not be able to act as you. For a pull request from someone you trust, pick
 **Auto** under Permissions when you start a review: the agent then runs in Claude Code's auto mode, where
 it can run the tests, use ssh and reach the network, and Claude Code's own safety check decides on each
@@ -65,6 +66,15 @@ command. The agent is Claude Code itself, in a
 terminal of its own that the Session view shows: after the review you can type there to ask it more or to
 have it change the review. The session goes on until you end it. This works when you run the app yourself. A
 hosted instance has no access to your clones or your agent.
+
+### From your own agent
+
+`npm run skill` links the `storyview` skill into Claude Code (`~/.claude/skills`) and Codex (`~/.agents/skills`).
+Then, in any session: "review owner/repo#123 with storyview". The agent reviews the pull request where it runs,
+saves the review to this app's database (no need for the app to be running) and answers with a link to its page.
+It talks to you in plain words; when the review changes later in the conversation, it saves it again.
+The page's Session view can resume a Claude Code session in the folder it ran in, with the app's limits on
+tools; for Codex it shows the `codex resume` command. Set `STORYVIEW_URL` when the app is not on port 3000.
 
 ## Review requests
 

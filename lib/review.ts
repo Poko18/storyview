@@ -1,7 +1,21 @@
+import { homedir } from "node:os";
+import path from "node:path";
 import type { Target } from "./agents.ts";
 import { read, write } from "./db.ts";
 
-// What the review agent writes for one pull request. `skills/review-pr/SKILL.md` tells the agent how.
+// Where an agent writes its review of a pull request, in the app or with the skill, for the app to read.
+// Outside every repository, so no checkout gets a file of the app's.
+const reviewFile = (pull: Target) =>
+  path.join(
+    homedir(),
+    ".storyview",
+    "reviews",
+    pull.owner.toLowerCase(),
+    pull.repository.toLowerCase(),
+    `${pull.number}.json`,
+  );
+
+// What the review agent writes for one pull request. `skills/storyview/SKILL.md` tells the agent how.
 type Severity = "major" | "minor" | "nit" | "question";
 type Risk = "low" | "medium" | "high";
 type Verdict = "approve" | "request_changes" | "comment";
@@ -161,5 +175,5 @@ function markSent(pull: Target, url: string, out: { body: string; comments: Plac
   return sent;
 }
 
-export { markSent, saveDraft, saveReview, savedDraft, savedReview, savedSent };
+export { markSent, reviewFile, saveDraft, saveReview, savedDraft, savedReview, savedSent };
 export type { Block, Chapter, Draft, Flow, Review, Risk, Sent, Severity, Suggestion, Verdict };
