@@ -111,7 +111,21 @@ function Requests() {
           )}
         </PopoverTrigger>
         <PopoverContent data-variant="requests" className="flex flex-col gap-4">
-          <PopoverTitle>Review requests</PopoverTitle>
+          <span className="flex items-center justify-between gap-4">
+            <PopoverTitle>Review requests</PopoverTitle>
+            {requests.length + notices.length > 1 && (
+              <Button
+                data-variant="quiet"
+                onClick={() => {
+                  requests.forEach(drop);
+                  notices.forEach((notice) => void dismissNotice(notice.id).catch(() => {}));
+                  setNotices([]);
+                }}
+              >
+                Dismiss all
+              </Button>
+            )}
+          </span>
           {requests.length === 0 && notices.length === 0 && (
             <PopoverDescription>Nobody is waiting for your review. New requests show up here.</PopoverDescription>
           )}

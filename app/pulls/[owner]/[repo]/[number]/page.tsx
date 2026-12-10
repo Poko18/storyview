@@ -30,7 +30,7 @@ const slash = (
   </li>
 );
 
-function Person({ person }: { person: Owner }) {
+function Person({ person, you }: { person: Owner; you?: boolean }) {
   return (
     <span className="flex items-center gap-2 text-foreground">
       <Avatar className="size-6">
@@ -38,6 +38,7 @@ function Person({ person }: { person: Owner }) {
         <AvatarFallback>{person.login[0].toUpperCase()}</AvatarFallback>
       </Avatar>
       {person.login}
+      {you && <span className="text-muted-foreground">(you)</span>}
     </span>
   );
 }
@@ -109,7 +110,7 @@ async function Detail({ params }: { params: Params }) {
       <div className="flex flex-col gap-4">
         <h1 className="text-4xl font-medium tracking-tight">{data.title}</h1>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-muted-foreground">
-          <Person person={data.author} />
+          <Person person={data.author} you={me !== "" && me === data.author.login} />
           <span>opened {data.opened}</span>
           <span className="font-mono text-sm">
             {data.head} → {data.base}

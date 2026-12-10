@@ -30,7 +30,7 @@ import {
   startRepairs,
   stopRepair,
 } from "@/lib/repair";
-import { TAG, amend, explain, fileLines, pull, pullTag, setState, since, submit, token } from "@/lib/github";
+import { TAG, amend, explain, fileLines, pull, pullTag, setState, since, submit, token, viewer } from "@/lib/github";
 
 // Actions can be called with any arguments, so the pull request is checked again here.
 function named({ owner, repository, number }: Target) {
@@ -76,7 +76,15 @@ async function startReview(
     if (!data) throw new Error("Pull request not found.");
     await start(
       { ...target, ...data },
-      { ...choice, extra: String(choice.extra ?? "").slice(0, 4000), auto: choice.auto === true },
+      {
+        ...choice,
+        extra: String(choice.extra ?? "").slice(0, 4000),
+        auto: choice.auto === true,
+        mine: await viewer(personal).then(
+          (self) => self.login === data.author.login,
+          () => false,
+        ),
+      },
     );
   } catch (error) {
     return failed(error);
