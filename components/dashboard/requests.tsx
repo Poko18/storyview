@@ -7,22 +7,24 @@ import { BellIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { approveRequest, dismissRequest, reviewRequests } from "@/app/actions";
+import { approveRequest, dismissNotice, dismissRequest, reviewRequests } from "@/app/actions";
 import { Start } from "@/components/review/start";
 
-type Request = Awaited<ReturnType<typeof reviewRequests>>[number];
+type Request = Awaited<ReturnType<typeof reviewRequests>>["requests"][number];
+type Notice = Awaited<ReturnType<typeof reviewRequests>>["notices"][number];
 
 const target = (request: Request) => {
   const [, owner, repository, number] = request.pull.match(/^(.+)\/(.+)#(\d+)$/)!;
   return { owner, repository, number: Number(number) };
 };
-const page = (request: Request) => `/pulls/${request.pull.replace("#", "/")}`;
+const page = (request: { pull: string }) => `/pulls/${request.pull.replace("#", "/")}`;
 
-// Which requests this browser has already shown a notification for.
+// Which requests and notices this browser has already shown a notification for.
 const SHOWN = "storyview-notified";
 const shown = () => {
   try {
-    return JSON.parse(localStorage.getItem(SHOWN) ?? "[]") as string[];
+    const kept = localStorage.getItem(SHOWN);
+    return kept === null ? null : (JSON.parse(kept) as string[]);
   } catch {
     return [];
   }
@@ -32,6 +34,7 @@ const shown = () => {
 function Requests() {
   const router = useRouter();
   const [requests, setRequests] = useState<Request[]>([]);
+  const [notices, setNotices] = useState<Notice[]>([]);
   const [asked, setAsked] = useState<Request | null>(null);
   // The request whose Approve was pressed once. A second press sends it.
   const [sure, setSure] = useState("");
@@ -47,22 +50,37 @@ function Requests() {
     const read = async () => {
       const next = await reviewRequests().catch(() => null);
       if (!live || !next) return;
-      setRequests(next);
-      if (!("Notification" in window) || Notification.permission !== "granted") return;
+      setRequests(next.requests);
+      setNotices(next.notices);
       const before = shown();
-      for (const request of next.filter((item) => !before.includes(item.pull))) {
-        const note = new Notification(`${request.author} asks for your review`, {
-          body: request.title,
-          tag: request.pull,
-        });
+      const all = [
+        ...next.requests.map((item) => ({
+          key: item.pull,
+          pull: item.pull,
+          title: `${item.author} asks for your review`,
+          body: item.title,
+          pop: item.pop,
+        })),
+        ...next.notices.map((item) => ({
+          key: `notice-${item.id}-${item.at}`,
+          pull: item.pull,
+          title: item.text,
+          body: item.title,
+          pop: true,
+        })),
+      ];
+      try {
+        localStorage.setItem(SHOWN, JSON.stringify(all.map((item) => item.key)));
+      } catch {}
+      // The first look in a browser, or one that may not notify, only learns what is there: old news stays quiet.
+      if (before === null || !("Notification" in window) || Notification.permission !== "granted") return;
+      for (const item of all.filter((item) => item.pop && !before.includes(item.key))) {
+        const note = new Notification(item.title, { body: item.body, tag: item.key });
         note.onclick = () => {
           window.focus();
-          router.push(page(request));
+          router.push(page(item));
         };
       }
-      try {
-        localStorage.setItem(SHOWN, JSON.stringify(next.map((item) => item.pull)));
-      } catch {}
     };
     void read();
     const timer = setInterval(read, 30_000);
@@ -80,17 +98,21 @@ function Requests() {
   return (
     <>
       <Popover>
-        <PopoverTrigger aria-label={`Review requests, ${requests.length} new`} data-variant="bell" className="relative">
+        <PopoverTrigger
+          aria-label={`Review requests and notices, ${requests.length + notices.length} new`}
+          data-variant="bell"
+          className="relative"
+        >
           <BellIcon aria-hidden="true" className="size-4" />
-          {requests.length > 0 && (
+          {requests.length + notices.length > 0 && (
             <span className="absolute -top-1 -right-1 rounded-full bg-lilac px-1.5 text-xs text-ink-950 tabular-nums">
-              {requests.length}
+              {requests.length + notices.length}
             </span>
           )}
         </PopoverTrigger>
         <PopoverContent data-variant="requests" className="flex flex-col gap-4">
           <PopoverTitle>Review requests</PopoverTitle>
-          {requests.length === 0 && (
+          {requests.length === 0 && notices.length === 0 && (
             <PopoverDescription>Nobody is waiting for your review. New requests show up here.</PopoverDescription>
           )}
           {requests.map((request) => (
@@ -125,6 +147,25 @@ function Requests() {
                   Dismiss
                 </Button>
               </p>
+            </article>
+          ))}
+          {notices.map((notice) => (
+            <article key={notice.id} className="flex items-start gap-3 border-t border-border pt-4">
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-sm text-muted-foreground">{notice.text}</span>
+                <Link href={page(notice)} className="truncate font-medium hover:underline">
+                  {notice.title}
+                </Link>
+              </span>
+              <Button
+                data-variant="quiet"
+                onClick={() => {
+                  setNotices((now) => now.filter((item) => item.id !== notice.id));
+                  void dismissNotice(notice.id).catch(() => {});
+                }}
+              >
+                Dismiss
+              </Button>
             </article>
           ))}
           {problem && (

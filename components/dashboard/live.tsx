@@ -120,7 +120,7 @@ function LiveList({ kind }: { kind: Kind }) {
             key: row.pull,
             to: page(row.pull),
             title: `Reviewing ${short(row.pull)}`,
-            note: row.busy ? "Agent is working" : "Waits for you",
+            note: row.busy ? "Agent is working" : row.asks ? "Asks you a question" : "Waits for you",
             busy: row.busy,
           }))
         : data.scans.map((row) => ({

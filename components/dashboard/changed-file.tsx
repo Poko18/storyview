@@ -22,6 +22,12 @@ function ChangedFile({
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(!viewed);
+  // Viewed can also arrive later, from the ticks this browser kept: the file folds then too.
+  const [was, setWas] = useState(viewed);
+  if (was !== viewed) {
+    setWas(viewed);
+    setOpen(!viewed);
+  }
   const header = useRef<HTMLDivElement>(null);
   return (
     <Collapsible open={open} onOpenChange={setOpen} id={anchor ? file.path : undefined} className="scroll-mt-24">

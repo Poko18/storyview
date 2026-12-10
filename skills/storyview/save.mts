@@ -5,12 +5,8 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-// The skill folder is often a link to the Storyview repository; its database is in there.
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-process.env.STORYVIEW_DB ||= path.join(root, "data", "storyview.db");
 const { answer, fitted } = await import("../../lib/agent-output.ts");
 const { agents } = await import("../../lib/agents.ts");
 const { appendLog } = await import("../../lib/db.ts");

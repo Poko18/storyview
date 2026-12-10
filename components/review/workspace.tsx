@@ -40,6 +40,20 @@ const folder = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"), 0
 const typed = new Map<string, Map<string, string>>();
 const spots = new Map<string, Spot | null>();
 const shown = new Map<string, string | undefined>();
+const TICKS = "storyview-ticks";
+// A short fingerprint of a file's diff: any change to it gives another.
+const digest = (text: string) => {
+  let hash = 5381;
+  for (let index = 0; index < text.length; index++) hash = Math.imul(hash, 33) ^ text.charCodeAt(index);
+  return `${text.length}.${(hash >>> 0).toString(36)}`;
+};
+const ticks = (): Record<string, string> => {
+  try {
+    return JSON.parse(localStorage.getItem(TICKS) ?? "{}");
+  } catch {
+    return {};
+  }
+};
 const mine = new Map<string, Note[]>();
 
 function Workspace({
@@ -86,6 +100,43 @@ function Workspace({
   // Chapters folded to their header. Marking one read folds it, so the next one comes up.
   const [shut, setShut] = useState<string[]>([]);
   const [viewed, setViewed] = useState<string[]>([]);
+  // Your Read and Viewed ticks, kept in this browser. A chapter's tick holds for its review and a file's for
+  // its diff, so a new review or a file that changed comes back unticked, as on GitHub.
+  const tickOf = {
+    chapter: (chapter: { id: string; title: string; story: string }) => [
+      `${pull.owner}/${pull.repository}#${pull.number} ${chapter.id}`,
+      digest(chapter.title + chapter.story),
+    ],
+    file: (file: { path: string; additions: number; deletions: number; patch?: string }) => [
+      `${pull.owner}/${pull.repository}#${pull.number} ${file.path}`,
+      digest(file.patch ?? `${file.additions}/${file.deletions}`),
+    ],
+  };
+  const tick = ([key, version]: string[], on: boolean) => {
+    const all = ticks();
+    if (on) all[key] = version;
+    else delete all[key];
+    try {
+      localStorage.setItem(TICKS, JSON.stringify(all));
+    } catch {}
+  };
+  const ticked = ([key, version]: string[], all: Record<string, string>) => all[key] === version;
+  const shape = files.map((file) => tickOf.file(file).join()).join();
+  useEffect(() => {
+    const all = ticks();
+    const done = (review?.chapters ?? [])
+      .filter((chapter) => ticked(tickOf.chapter(chapter), all))
+      .map((chapter) => chapter.id);
+    // After the first paint, so the server and the browser draw the same page first.
+    queueMicrotask(() => {
+      setRead(done);
+      // Read chapters fold; one you folded by hand stays folded.
+      setShut((now) => [...new Set([...now, ...done])]);
+      setViewed(files.filter((file) => ticked(tickOf.file(file), all)).map((file) => file.path));
+    });
+    // `shape` stands for the files: a new array of the same files must not undo what you ticked since.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [review?.createdAt, shape]);
   // After a review is sent: whether you chose to keep the session and worktree, and whether they are going.
   const [keep, setKeep] = useState(false);
   const [finishing, setFinishing] = useState(false);
@@ -523,6 +574,7 @@ function Workspace({
                           checked={read.includes(chapter.id)}
                           onCheckedChange={(next) => {
                             setRead(next === true ? [...read, chapter.id] : read.filter((id) => id !== chapter.id));
+                            tick(tickOf.chapter(chapter), next === true);
                             const others = shut.filter((id) => id !== chapter.id);
                             setShut(next === true ? [...others, chapter.id] : others);
                             // Folded, its header goes to the top and the next chapter follows right under it.
@@ -608,9 +660,10 @@ function Workspace({
                   key={file.path}
                   file={file}
                   viewed={viewed.includes(file.path)}
-                  onViewed={(next) =>
-                    setViewed(next ? [...viewed, file.path] : viewed.filter((path) => path !== file.path))
-                  }
+                  onViewed={(next) => {
+                    setViewed(next ? [...viewed, file.path] : viewed.filter((path) => path !== file.path));
+                    tick(tickOf.file(file), next);
+                  }}
                 >
                   {file.patch ? (
                     <Lines

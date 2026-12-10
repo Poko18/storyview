@@ -86,11 +86,13 @@ function Run({ pull, state, onChange }: { pull: Target; state: Status | null; on
         <SparklesIcon aria-hidden="true" className="size-4 text-lilac" />
         {state?.running
           ? "Agent at work"
-          : state?.live
-            ? "Agent waits for you"
-            : state?.steps.length
-              ? "Session ended"
-              : "No session yet"}
+          : state?.asks
+            ? "Agent asks you a question"
+            : state?.live
+              ? "Agent waits for you"
+              : state?.steps.length
+                ? "Session ended"
+                : "No session yet"}
       </p>
       {state?.running && (
         <Progress aria-label="Agent at work">
