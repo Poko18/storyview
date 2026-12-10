@@ -5,11 +5,11 @@ import { expire, freshness } from "@/lib/kept";
 import { outgoing } from "@/lib/review-check";
 import { markSent, saveDraft, savedSent, type Draft } from "@/lib/review";
 import type { Target } from "@/lib/agents";
-import { cleanup, resize, resume, start, status, stop, type } from "@/lib/agent";
-import { dismiss, waiting } from "@/lib/requests";
+import { active, cleanup, resize, resume, start, status, stop, type } from "@/lib/agent";
+import { dismiss, requested, waiting } from "@/lib/requests";
 import { moveFinding, removeScan } from "@/lib/findings";
 import { removeRule, saveRule, type Rule } from "@/lib/rules";
-import { checkLimits, startScan, stopScan } from "@/lib/scan";
+import { checkLimits, listScans, startScan, stopScan } from "@/lib/scan";
 import { TAG, amend, explain, pull, pullTag, setState, since, submit, token } from "@/lib/github";
 
 // Actions can be called with any arguments, so the pull request is checked again here.
@@ -190,6 +190,22 @@ async function reviewRequests() {
   return waiting();
 }
 
+// What the sidebar lists under its pages: the reviews you owe and the agent runs in progress. All of it
+// is on this machine, so asking often costs GitHub nothing.
+async function live() {
+  const local = !process.env.AUTH_GITHUB_ID;
+  return {
+    now: Date.now(),
+    reviews: local ? requested() : [],
+    sessions: local ? active() : [],
+    scans: local
+      ? listScans()
+          .filter((scan) => scan.state === "running")
+          .map(({ id, repository, note }) => ({ id, repository, note }))
+      : [],
+  };
+}
+
 async function dismissRequest(pull: string) {
   if (process.env.AUTH_GITHUB_ID) return;
   dismiss(String(pull));
@@ -308,6 +324,7 @@ async function deleteWorktree(pr: Target) {
 
 export {
   askLimits,
+  live,
   fresh,
   setPullState,
   changesSince,
