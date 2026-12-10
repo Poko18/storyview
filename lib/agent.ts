@@ -1,8 +1,8 @@
 import "server-only";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
-import { appendFile, lstat, mkdir, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmodSync, closeSync, constants, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { cp, lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -254,8 +254,7 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
         [...quiet, "-C", repository, "worktree", "add", "--force", "--detach", place, pull.sha],
         limits,
       );
-    if (pull.files.some((file) => manifests.test(file.path))) await unlinked(place);
-    else await installed(repository, place);
+    await installed(repository, place);
     await writeFile(fresh, await state());
   } catch (error) {
     // A checkout cut short, by Stop or a timeout, leaves a tree that matches nothing. It was the app's
@@ -266,47 +265,42 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
   return place;
 }
 
-// The clone's installed packages, which git does not hold, linked into a worktree so the agent can run the
-// tests. Only folders the repository ignores. A link is a file to git, which a `node_modules/` pattern does
-// not match, so the clone's own exclude file gets the name too: no commit and no change check counts it.
+// The clone's installed packages, which git does not hold, copied into a worktree so the agent can run the
+// tests: only folders the repository ignores, so no commit and no change check counts them. Copy-on-write:
+// instant on APFS (one clonefile call for the whole folder) and on Btrfs or XFS (reflinks), and taking no
+// space until something changes it, while nothing done to the copy reaches the clone. Where the disk cannot
+// do that, there are no packages: a plain copy of node_modules for each review is too slow and too big.
 async function installed(repository: string, place: string) {
-  await link(repository, place).catch(() => {});
-}
-
-// Takes away the links of an earlier checkout of the same worktree, for a commit that changes its packages.
-async function unlinked(place: string) {
-  for (const name of ["node_modules", ".venv", "venv"])
-    if ((await lstat(path.join(place, name)).catch(() => null))?.isSymbolicLink())
-      await rm(path.join(place, name)).catch(() => {});
-}
-
-async function link(repository: string, place: string) {
-  const ignored = (name: string) =>
-    exec("git", ["-C", place, "check-ignore", "-q", name], { timeout: 60_000 }).then(
+  for (const name of ["node_modules", ".venv", "venv"]) {
+    const from = path.join(repository, name);
+    const to = path.join(place, name);
+    if (!(await stat(from).catch(() => null))?.isDirectory()) continue;
+    const there = await lstat(to).catch(() => null);
+    // A link left by an earlier version of the app shared the clone's packages. The copy replaces it.
+    if (there?.isSymbolicLink()) await rm(to).catch(() => {});
+    else if (there) continue;
+    const ignored = await exec("git", ["-C", place, "check-ignore", "-q", `${name}/`], { timeout: 60_000 }).then(
       () => true,
       () => false,
     );
-  for (const name of ["node_modules", ".venv", "venv"]) {
-    const link = path.join(place, name);
-    if (!(await stat(path.join(repository, name)).catch(() => null))?.isDirectory()) continue;
-    if ((await lstat(link).catch(() => null)) || !(await ignored(`${name}/`))) continue;
-    if (!(await ignored(name))) {
-      const common = (
-        await exec("git", ["-C", place, "rev-parse", "--path-format=absolute", "--git-common-dir"])
-      ).stdout.trim();
-      await mkdir(path.join(common, "info"), { recursive: true });
-      await appendFile(path.join(common, "info", "exclude"), `\n/${name}\n`);
-    }
-    await symlink(path.join(repository, name), link);
+    if (ignored) await cloned(from, to).catch(() => rm(to, { recursive: true, force: true }));
   }
 }
 
-// The packages are the clone's own, shared through the link: a change to them would change yours.
+const CLONE =
+  "import ctypes, sys; sys.exit(ctypes.CDLL(None, use_errno=True).clonefile(sys.argv[1].encode(), sys.argv[2].encode(), 0) != 0)";
+// macOS: one clonefile call for the whole folder, by its Python, which without the developer tools is a stub
+// that opens an install dialog (and then git is missing too). Elsewhere file by file, by reflink or not at all,
+// with the links inside left as they are, so a workspace link still points into this checkout.
+async function cloned(from: string, to: string) {
+  if (process.platform !== "darwin")
+    return cp(from, to, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE_FORCE });
+  await exec("xcode-select", ["-p"], { timeout: 10_000 });
+  await exec("/usr/bin/python3", ["-c", CLONE, from, to], { timeout: 60_000 });
+}
+
 const SHARED =
-  "Installed packages (node_modules, .venv or venv) are linked from the reviewer's own clone. Use them to run the tests, but never install, update or remove packages. The project's own packages in there (workspace links, editable installs) load the clone's code, not this checkout's: make the tests import from here (for example with PYTHONPATH), or say that they did not.";
-// A pull request that changes its packages would test against the wrong ones, or install into the clone.
-const manifests =
-  /(^|\/)(package(-lock)?\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|requirements[^/]*\.txt|pyproject\.toml|poetry\.lock|uv\.lock|Pipfile(\.lock)?)$/;
+  "Installed packages (node_modules, .venv or venv) are a copy of the reviewer's clone, made for this checkout. Use them to run the tests, and install or update them here when the change needs it: the clone is not touched. Run Python tools as `.venv/bin/python -m ...`, since the scripts in .venv/bin start the clone's Python. An editable install of the project still loads the clone's code: make the tests import from here (for example with PYTHONPATH), or say that they did not.";
 
 // The diff as the agent reads it: every line with its number in the old and the new file.
 const numbered = (files: ChangedFile[]) =>
@@ -619,6 +613,8 @@ async function work(pull: Pull, choice: Choice, session: Session, note: (step: S
       ? [
           "You may run programs to check the change, such as the tests of the code it touches. Say in the review what you ran and what it showed.",
           SHARED,
+          // As Paradev prepares a workspace: the repository's own install and setup steps.
+          "If the repository has .paradev/config.toml, .superset/config.toml or .superset/config.json, its install and setup steps say how to prepare a fresh checkout: use them when the tests need it, except steps that copy secrets or .env files.",
         ]
       : []),
     `Write the review, the JSON object only, to the file ${reviewFile(pull)} with the Write tool. The app reads it from there at the end of each of your turns. Talk to the reviewer in plain words, never in JSON: when you are done, say in a few sentences what you found and your verdict. Later in the session the reviewer may ask questions, ask you to check more, or ask you to change the review. Whenever what you say changes the review (a comment, a chapter, the verdict, what you checked), write the whole object to that file again, so the review in the app stays what you would send. Read the file first: the Write tool needs that. When you need the reviewer's answer before you can go on, end your message with that one question: the app then tells them you are asking.`,
