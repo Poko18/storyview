@@ -1,8 +1,8 @@
 import "server-only";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
-import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { chmodSync, closeSync, constants, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { cp, lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -289,12 +289,15 @@ async function installed(repository: string, place: string) {
 
 const CLONE =
   "import ctypes, sys; sys.exit(ctypes.CDLL(None, use_errno=True).clonefile(sys.argv[1].encode(), sys.argv[2].encode(), 0) != 0)";
-const cloned = (from: string, to: string) =>
-  process.platform === "darwin"
-    ? exec("/usr/bin/python3", ["-c", CLONE, from, to], { timeout: 60_000 }).catch(() =>
-        exec("cp", ["-cR", from, to], { timeout: 300_000 }),
-      )
-    : exec("cp", ["-R", "--reflink=always", from, to], { timeout: 300_000 });
+// macOS: one clonefile call for the whole folder, by its Python, which without the developer tools is a stub
+// that opens an install dialog (and then git is missing too). Elsewhere file by file, by reflink or not at all,
+// with the links inside left as they are, so a workspace link still points into this checkout.
+async function cloned(from: string, to: string) {
+  if (process.platform !== "darwin")
+    return cp(from, to, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE_FORCE });
+  await exec("xcode-select", ["-p"], { timeout: 10_000 });
+  await exec("/usr/bin/python3", ["-c", CLONE, from, to], { timeout: 60_000 });
+}
 
 const SHARED =
   "Installed packages (node_modules, .venv or venv) are a copy of the reviewer's clone, made for this checkout. Use them to run the tests, and install or update them here when the change needs it: the clone is not touched. Run Python tools as `.venv/bin/python -m ...`, since the scripts in .venv/bin start the clone's Python. An editable install of the project still loads the clone's code: make the tests import from here (for example with PYTHONPATH), or say that they did not.";
