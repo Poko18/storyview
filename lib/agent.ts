@@ -816,7 +816,8 @@ async function onward(pull: Pull, from: string) {
   if (!live) return resume(pull, say);
   session.moved?.(pull);
   session.busy = true;
-  type(pull, say);
+  // Ctrl-U first: what you had half typed in the terminal goes, rather than run on into the message.
+  type(pull, `\x15${say}`);
   // Apart, so the terminal takes the text as typed and the return as sending it.
   setTimeout(() => type(pull, "\r"), 300);
 }
