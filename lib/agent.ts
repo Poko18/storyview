@@ -160,6 +160,8 @@ type Session = {
   asks?: boolean;
   // You were told its review is ready. Later turns are a conversation with you, and tell nothing.
   told?: boolean;
+  // Takes the pull request at a newer commit: the review saved next is read against its diff.
+  moved?: (pull: Pull) => void;
 };
 const store = globalThis as { reviewSessions?: Map<string, Session> };
 const jobs = (store.reviewSessions ??= new Map());
@@ -358,7 +360,14 @@ function named(block: Block) {
 function follow(pull: Pull, session: Session, id: string, choice: Choice, place: string, resumed: boolean) {
   // A session you resume is one you are in: what it says next is said to you.
   session.told ||= resumed;
-  const lines = Object.fromEntries(pull.files.map((file) => [file.path, file.patch ? parse(file.patch) : []]));
+  const diff = (at: Pull) =>
+    Object.fromEntries(at.files.map((file) => [file.path, file.patch ? parse(file.patch) : []]));
+  let lines = diff(pull);
+  let head = pull.commit;
+  session.moved = (next) => {
+    lines = diff(next);
+    head = next.commit;
+  };
   const written = reviewFile(pull);
   const stamp = () => {
     try {
@@ -439,7 +448,7 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
           model: choice.model,
           effort: choice.effort.toLowerCase(),
           createdAt: new Date().toISOString(),
-          head: pull.commit,
+          head,
         });
         appendLog(pull, JSON.stringify({ kind: "done", text: "Review saved." }));
         saved = true;
@@ -546,7 +555,15 @@ const sessionState = (target: Target) => {
 };
 
 // Claude Code in a terminal, in the worktree. With `resume` it goes on from an earlier session.
-async function open(pull: Pull, session: Session, choice: Choice, place: string, checkedOut: boolean, resume?: string) {
+async function open(
+  pull: Pull,
+  session: Session,
+  choice: Choice,
+  place: string,
+  checkedOut: boolean,
+  resume?: string,
+  first?: string,
+) {
   const id = resume ?? randomUUID();
   const file = await settings();
   const [command, ...flags] = commands[choice.agent](
@@ -564,7 +581,7 @@ async function open(pull: Pull, session: Session, choice: Choice, place: string,
     [
       ...flags,
       ...(resume
-        ? ["--resume", id]
+        ? ["--resume", id, ...(first ? [first] : [])]
         : ["--session-id", id, "Read the file .storyview/prompt.md in this folder and do what it says."]),
     ],
     {
@@ -758,19 +775,51 @@ async function ranIn(pull: Target) {
   return { run, place: there ? place : undefined };
 }
 
-async function resume(pull: Pull) {
+async function resume(pull: Pull, say?: string) {
   const { run, place } = await ranIn(pull);
   if (!run || !place) throw new Error("This session is gone. Review again to start a new one.");
   // `folder` stays in: the run logged when it opens again needs it for the next time.
   const { id, ...choice } = run;
   if (!chosen(choice)) throw new Error("Unknown agent, model or effort.");
   const { session, fail } = begin(pull);
-  session.busy = false;
+  session.busy = Boolean(say);
   const tree = await exec("git", ["-C", place, "rev-parse", "--git-dir"], { timeout: 60_000 }).then(
     () => true,
     () => false,
   );
-  await open(pull, session, choice, place, tree, id).catch(fail);
+  await open(pull, session, choice, place, tree, id, say).catch(fail);
+}
+
+// New commits of a pull request, taken into the session that reviewed it, instead of a new one: the app's
+// worktree moves to them, the review saved next is read against the new diff, and the agent is asked to look
+// again. A session that ended is opened again for it. A folder a skill session ran in is yours, so there
+// the agent fetches the commits itself.
+async function onward(pull: Pull, from: string) {
+  const session = jobs.get(key(pull));
+  const live = session && !session.ended;
+  if (live && session.busy) throw new Error("The agent is working. Ask again when its turn has ended.");
+  const { run, place } = await ranIn(pull);
+  if (!run || !place) throw new Error("This session is gone. Review again to start a new one.");
+  const ours = !run.folder;
+  if (ours) {
+    const note = async (step: Step) => appendLog(pull, JSON.stringify(step));
+    if (!(await checkout(pull, note, new AbortController().signal)))
+      throw new Error("The new commits could not be fetched into the worktree.");
+  }
+  const say = [
+    `New commits were pushed since your review at ${from}.`,
+    ours
+      ? `This checkout is at ${pull.commit} now: look closely at what changed (git diff ${from}..${pull.commit}).`
+      : `Fetch them without changing this folder's checkout (git fetch the pull request's head, then read ${pull.commit} with git show or a worktree of your own), and look closely at what changed since ${from}.`,
+    "Check which of your comments were addressed, keep the ones that still apply at their line in the new code, and write the whole review again for the pull request as it is now. Say in the reply which comments were addressed.",
+  ].join(" ");
+  if (!live) return resume(pull, say);
+  session.moved?.(pull);
+  session.busy = true;
+  // Ctrl-U first: what you had half typed in the terminal goes, rather than run on into the message.
+  type(pull, `\x15${say}`);
+  // Apart, so the terminal takes the text as typed and the return as sending it.
+  setTimeout(() => type(pull, "\r"), 300);
 }
 
 const logged = (pull: Target) =>
@@ -989,6 +1038,7 @@ export {
   named,
   listen,
   resize,
+  onward,
   resume,
   running,
   sessions,
