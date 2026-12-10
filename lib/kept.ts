@@ -79,18 +79,19 @@ const due = (key: string, ttl: number) =>
 // `ttl` is how many seconds an answer counts as fresh. Only the first ask for a key waits for GitHub,
 // unless `wait` says an old answer will not do: then it is given only when the fetch fails. `changed` asks
 // GitHub cheaply whether anything the answer holds changed since a moment: when nothing did, the answer
-// is kept and counts as fresh again, for up to five minutes, after which it is fetched in full anyway.
+// is kept and counts as fresh again, until it is `every` seconds old, for what the check cannot see.
 async function kept<T>(
   key: string,
   ttl: number,
   fetch: () => Promise<T>,
   wait = false,
   changed?: (since: number) => Promise<boolean>,
+  every = 300,
 ): Promise<T> {
   const load = async () => {
     const row = saved(key);
     const full = state.full.get(key) ?? 0;
-    if (changed && row && row.at > 0 && Date.now() - full < 300_000 && !(await changed(row.at)))
+    if (changed && row && row.at > 0 && Date.now() - full < every * 1000 && !(await changed(row.at)))
       return JSON.parse(row.value) as T;
     const value = await fetch();
     state.full.set(key, Date.now());

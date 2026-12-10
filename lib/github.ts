@@ -868,6 +868,7 @@ function stored<A extends unknown[], T>(
   cached: (token: string, ...args: A) => Promise<T>,
   wait = false,
   changed?: (token: string, since: number, ...args: A) => Promise<boolean>,
+  every?: number,
 ) {
   return (personal: string, ...args: A) =>
     process.env.AUTH_GITHUB_ID
@@ -879,6 +880,7 @@ function stored<A extends unknown[], T>(
           () => raw(personal, ...args),
           wait,
           changed && ((since) => changed(personal, since, ...args)),
+          every,
         );
 }
 
@@ -965,13 +967,14 @@ async function updatedSince(token: string, since: number, owners: string[], ever
   return Object.values(data as Record<string, { issueCount: number }>).some((found) => found.issueCount > 0);
 }
 
-// How long each counts as fresh is also how often an open page asks GitHub whether anything changed, and
-// fetches it in full only when something did.
-const pullViews = stored("views", 15, pullViewsRaw, pullViewsCached, false, updatedSince);
+// The lists and the feed ask every 15 and 30 seconds whether anything changed, and are fetched in full when
+// something did, and anyway every one and three minutes: a finished check or a new conflict does not update
+// a pull request. The counts, at some 30 searches, keep to every five minutes.
+const pullViews = stored("views", 15, pullViewsRaw, pullViewsCached, false, updatedSince, 60);
 const openedOn = stored("opened", 120, openedOnRaw, openedOnCached);
 const choices = stored("choices", HOUR, choicesRaw, choicesCached);
-const feed = stored("feed", 30, feedRaw, feedCached, false, updatedSince);
-const numbers = stored("numbers", 60, numbersRaw, numbersCached, false, updatedSince);
+const feed = stored("feed", 30, feedRaw, feedCached, false, updatedSince, 180);
+const numbers = stored("numbers", 300, numbersRaw, numbersCached);
 
 export {
   fileLines,
