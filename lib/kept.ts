@@ -11,6 +11,8 @@ type Kept = {
   failed: Map<string, { message: string; at: number }>;
   // When each answer last came back different from the one before: what makes a page redraw.
   changed: Map<string, number>;
+  // When each answer was last fetched in full, and not only checked for changes.
+  full: Map<string, number>;
   // Counts the changes after which every answer is old. See `refresh`.
   changes: number;
   // No fetch behind a page before this moment: GitHub said the rate limit is used up.
@@ -24,6 +26,7 @@ state.loaders ??= new Map();
 state.busy ??= new Map();
 state.failed ??= new Map();
 state.changed ??= new Map();
+state.full ??= new Map();
 state.changes ??= 0;
 state.quiet ??= 0;
 
@@ -86,9 +89,12 @@ async function kept<T>(
 ): Promise<T> {
   const load = async () => {
     const row = saved(key);
-    if (changed && row && row.at > 0 && Date.now() - row.at < 300_000 && !(await changed(row.at)))
+    const full = state.full.get(key) ?? 0;
+    if (changed && row && row.at > 0 && Date.now() - full < 300_000 && !(await changed(row.at)))
       return JSON.parse(row.value) as T;
-    return fetch();
+    const value = await fetch();
+    state.full.set(key, Date.now());
+    return value;
   };
   state.loaders.set(key, { load, ttl, read: Date.now() });
   const row = saved(key);
