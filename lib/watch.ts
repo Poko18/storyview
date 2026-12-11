@@ -1,5 +1,6 @@
 import "server-only";
-import { due, enqueue, start } from "@/lib/agent";
+import { due, enqueue, prune, start } from "@/lib/agent";
+import { pullName } from "@/lib/agents";
 import { pullOf, type Target } from "@/lib/agents";
 import { appendLog } from "@/lib/db";
 import { adopt, warm } from "@/lib/kept";
@@ -21,23 +22,30 @@ async function check() {
     items: { number: number; title: string; html_url: string; repository_url: string; user: { login: string } }[];
   };
   const at = new Date().toISOString();
-  const arrived = record(
-    items.map((item) => ({
-      pull: `${item.repository_url.split("/").slice(-2).join("/")}#${item.number}`,
-      title: item.title,
-      author: item.user.login,
-      url: item.html_url,
-      at,
-    })),
-  );
+  const asked = items.map((item) => ({
+    pull: `${item.repository_url.split("/").slice(-2).join("/")}#${item.number}`,
+    title: item.title,
+    author: item.user.login,
+    url: item.html_url,
+    at,
+  }));
+  const arrived = record(asked);
   for (const request of arrived) {
     const { target } = planned(request);
     if (target) tell(target, request.author, request.title, `${request.author} asks for your review`, false);
   }
   // At most five agents at work at once: the other automatic reviews wait their turn, checked every round.
   for (const plan of arrived.map(planned)) if (plan.choice) enqueue(plan.target!, plan.choice);
-  for (const { pull, choice } of due(5)) void begin(personal, pull, choice);
+  const open = new Map(asked.map((request) => [request.pull.toLowerCase(), request]));
+  prune((pull) => {
+    const request = open.get(pullName(pull).toLowerCase());
+    return Boolean(request && planned(request).choice);
+  });
+  for (const { pull, choice } of due(5 - starting)) void begin(personal, pull, choice);
 }
+
+// Starts handed out and not yet an agent at work: GitHub is being asked, or a failed start waits to be tried again.
+let starting = 0;
 
 // Whether a rule starts the review of a request by itself, and with what.
 function planned(request: Request) {
@@ -48,16 +56,19 @@ function planned(request: Request) {
 // A start that fails is tried twice more, a minute apart: GitHub may just have been down. The last
 // failure is written to the session log of the pull request, where its page shows it.
 async function begin(personal: string, target: Target, choice: NonNullable<ReturnType<typeof starter>>, tries = 0) {
+  if (!tries) starting++;
   try {
     const data = await freshPull(personal, target.owner, target.repository, target.number);
     if (data) await start({ ...target, ...data }, { ...choice, unattended: true });
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
     // A session you already have open is no failure, and its log must not end on one.
-    if (why.includes("already open")) return;
-    if (tries < 2) setTimeout(() => void begin(token() ?? personal, target, choice, tries + 1), 60_000).unref();
-    else appendLog(target, JSON.stringify({ kind: "error", text: `The automatic review did not start: ${why}` }));
+    if (!why.includes("already open") && tries < 2)
+      return void setTimeout(() => void begin(token() ?? personal, target, choice, tries + 1), 60_000).unref();
+    if (!why.includes("already open"))
+      appendLog(target, JSON.stringify({ kind: "error", text: `The automatic review did not start: ${why}` }));
   }
+  starting--;
 }
 
 // Checks once a minute for as long as the server runs. Started once, also across reloads in development.

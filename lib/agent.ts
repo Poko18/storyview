@@ -190,6 +190,9 @@ const key = (pull: Target) => pullName(pull).toLowerCase();
 const queue = (store.reviewQueue ??= new Map());
 const enqueue = (pull: Target, choice: Choice) => void queue.set(key(pull), [pull, choice]);
 const queued = (pull: Target) => queue.has(key(pull));
+// Drops the queued reviews `keep` says no: a request withdrawn, a pull request closed, a rule gone.
+const prune = (keep: (pull: Target) => boolean) =>
+  queue.forEach(([pull]) => keep(pull) || queue.delete(key(pull)));
 // The queued reviews there is room for now, next to the agents at work, taken off the queue.
 function due(limit: number) {
   const room = limit - [...jobs.values()].filter((session) => session.busy).length;
@@ -483,6 +486,8 @@ async function transcript(id: string) {
   }
 }
 
+const TURN_ENDED = "The agent ended its turn without a review.";
+
 type Block = { type: string; text?: string; name?: string; input?: Record<string, unknown> };
 type Said = { type: string; message?: { id?: string; stop_reason?: string; content?: string | Block[] } };
 
@@ -595,7 +600,7 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
           saved = true;
         } catch {
           if (choice.unattended && !again && !session.told)
-            appendLog(pull, JSON.stringify({ kind: "error", text: "The agent ended its turn without a review." }));
+            appendLog(pull, JSON.stringify({ kind: "error", text: TURN_ENDED }));
         }
       // A question before the review is the agent stuck on you. An automatic review ends after this turn,
       // so you hear that it ended instead, and can resume it to answer.
@@ -1096,9 +1101,10 @@ async function status(pull: Target) {
   const started = steps.some((step) => step.kind === "run");
   // A resumed session logs another start after the review was saved. The outcome is the last step that is not a start.
   const last = steps.findLast((step) => step.kind !== "run");
-  // A run that saved its review did not fail, whatever was logged after it.
-  const lastRun = steps.findLastIndex((step) => step.kind === "run");
-  const saved = last?.kind === "done" || steps.slice(lastRun).some((step) => step.kind === "done");
+  // After a review this run saved, that the turn ended without one is the same turn read twice.
+  const thisRun = steps.slice(steps.findLastIndex((step) => step.kind === "run"));
+  const twice = last?.text === TURN_ENDED && thisRun.some((step) => step.kind === "done");
+  const saved = last?.kind === "done" || twice;
   const error = last?.kind === "error" && !saved ? last.text : undefined;
   // Said by `checkout` when the agent got no checkout to read.
   const blind = steps.find((step) => step.text.includes("reads the diff only"))?.text;
@@ -1271,6 +1277,7 @@ async function heads(): ReturnType<typeof pullHeads> {
 export {
   due,
   enqueue,
+  prune,
   queued,
   ranIn,
   heads,
