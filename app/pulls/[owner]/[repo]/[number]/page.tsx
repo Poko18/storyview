@@ -229,6 +229,8 @@ async function Detail({ params }: { params: Params }) {
           reviews: data.reviews,
           threads: data.threads,
           comments: data.comments,
+          commits: data.commits,
+          events: data.events,
           done: data.verdict === "merged" || data.verdict === "closed",
         }}
       />

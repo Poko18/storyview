@@ -585,14 +585,22 @@ async function feedRaw(token: string, owners: string[], everywhere: boolean): Pr
 
 type ChangedFile = { path: string; status: string; additions: number; deletions: number; patch?: string };
 // `time` is when, to put them in order; `at` says it in words.
-type Review = { id: string; author: Owner; state: string; body: string; at: string; time: string };
+type Review = { id: string; author: Owner; state: string; body: string; at: string; time: string; url: string };
 // A comment on a pull request: in its conversation, or in a thread on a line.
 type Remark = { author: Owner; body: string; at: string; time: string; url: string };
+// Something else that happened on the pull request: a force-push, a label, a review asked for.
+type TimelineEvent = { text: string; actor: Owner; at: string; time: string };
+// A commit of the pull request, as its conversation lists it.
+type Commit = { sha: string; headline: string; at: string; time: string; url: string; author: Owner };
 // `review`: the review its first comment was left with, which GitHub shows it under.
+// `start`: the first line of a comment on several lines. `hunk`: the diff GitHub shows above the thread.
 type Thread = {
   path: string;
   line: number | null;
+  start: number | null;
+  hunk?: string;
   resolved: boolean;
+  resolvedBy?: string;
   outdated: boolean;
   review?: string;
   comments: Remark[];
@@ -611,6 +619,38 @@ const remark = (comment: Written): Remark => ({
   time: comment.createdAt,
   url: comment.url,
 });
+type Timeline = {
+  __typename: string;
+  createdAt: string;
+  actor: { login: string; avatarUrl: string } | null;
+  beforeCommit?: { abbreviatedOid: string } | null;
+  afterCommit?: { abbreviatedOid: string } | null;
+  mergeRefName?: string;
+  commit?: { abbreviatedOid: string } | null;
+  requestedReviewer?: { login?: string; name?: string } | null;
+  label?: { name: string };
+  previousTitle?: string;
+  currentTitle?: string;
+  previousRefName?: string;
+  currentRefName?: string;
+};
+// An event in words, after the name of who did it.
+const said = (item: Timeline) =>
+  ({
+    HeadRefForcePushedEvent: `force-pushed ${item.beforeCommit?.abbreviatedOid ?? "?"} → ${item.afterCommit?.abbreviatedOid ?? "?"}`,
+    MergedEvent: `merged ${item.commit?.abbreviatedOid ?? ""} into ${item.mergeRefName ?? ""}`,
+    ClosedEvent: "closed the pull request",
+    ReopenedEvent: "reopened the pull request",
+    ReadyForReviewEvent: "marked it ready for review",
+    ConvertToDraftEvent: "made it a draft",
+    ReviewRequestedEvent: `asked ${item.requestedReviewer?.login ?? item.requestedReviewer?.name ?? "someone"} for a review`,
+    ReviewDismissedEvent: "dismissed a review",
+    LabeledEvent: `added the label ${item.label?.name}`,
+    UnlabeledEvent: `removed the label ${item.label?.name}`,
+    RenamedTitleEvent: `renamed it from “${item.previousTitle}” to “${item.currentTitle}”`,
+    BaseRefChangedEvent: `changed the base from ${item.previousRefName} to ${item.currentRefName}`,
+  })[item.__typename];
+
 async function pull(token: string, owner: string, repository: string, number: number) {
   "use cache";
   // Never older than five minutes: a review is written against the head commit and the diff shown here.
@@ -636,10 +676,31 @@ async function freshPull(token: string, owner: string, repository: string, numbe
         labels(first: 20) { nodes { name } }
         author { login avatarUrl }
         commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
-        reviews(last: 30) { nodes { id state body submittedAt author { login avatarUrl } } }
-        reviewThreads(first: 100) { nodes { isResolved isOutdated path line originalLine
-          comments(first: 30) { nodes { body createdAt url author { login avatarUrl } pullRequestReview { id } } } } }
+        reviews(last: 30) { nodes { id state body submittedAt url author { login avatarUrl } } }
+        timelineItems(last: 60, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT, MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT,
+          READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT, REVIEW_REQUESTED_EVENT, REVIEW_DISMISSED_EVENT,
+          LABELED_EVENT, UNLABELED_EVENT, RENAMED_TITLE_EVENT, BASE_REF_CHANGED_EVENT]) { nodes {
+          __typename
+          ... on HeadRefForcePushedEvent { createdAt actor { login avatarUrl } beforeCommit { abbreviatedOid } afterCommit { abbreviatedOid } }
+          ... on MergedEvent { createdAt actor { login avatarUrl } mergeRefName commit { abbreviatedOid } }
+          ... on ClosedEvent { createdAt actor { login avatarUrl } }
+          ... on ReopenedEvent { createdAt actor { login avatarUrl } }
+          ... on ReadyForReviewEvent { createdAt actor { login avatarUrl } }
+          ... on ConvertToDraftEvent { createdAt actor { login avatarUrl } }
+          ... on ReviewRequestedEvent { createdAt actor { login avatarUrl }
+            requestedReviewer { ... on User { login } ... on Bot { login } ... on Team { name } } }
+          ... on ReviewDismissedEvent { createdAt actor { login avatarUrl } }
+          ... on LabeledEvent { createdAt actor { login avatarUrl } label { name } }
+          ... on UnlabeledEvent { createdAt actor { login avatarUrl } label { name } }
+          ... on RenamedTitleEvent { createdAt actor { login avatarUrl } previousTitle currentTitle }
+          ... on BaseRefChangedEvent { createdAt actor { login avatarUrl } previousRefName currentRefName }
+        } }
+        reviewThreads(first: 100) { nodes { isResolved isOutdated path line originalLine startLine originalStartLine
+          resolvedBy { login }
+          comments(first: 30) { nodes { body createdAt url diffHunk author { login avatarUrl } pullRequestReview { id } } } } }
         comments(last: 30) { nodes { body createdAt url author { login avatarUrl } } }
+        history: commits(last: 50) { nodes { commit { oid message committedDate url
+          authors(first: 1) { nodes { name avatarUrl user { login avatarUrl } } } } } }
       }
       labels(first: 100) { nodes { name } }
       assignableUsers(first: 100) { nodes { login avatarUrl } }
@@ -681,7 +742,9 @@ async function freshPull(token: string, owner: string, repository: string, numbe
     deletions: node.deletions as number,
     changedFiles: node.changedFiles as number,
     opened: ago(node.createdAt),
-    reviews: (node.reviews.nodes as { id: string; state: string; body: string; submittedAt: string; author: null }[])
+    reviews: (
+      node.reviews.nodes as { id: string; state: string; body: string; submittedAt: string; url: string; author: null }[]
+    )
       .filter((review) => review.state !== "PENDING")
       .map<Review>((review) => ({
         id: review.id,
@@ -690,6 +753,7 @@ async function freshPull(token: string, owner: string, repository: string, numbe
         body: review.body,
         at: ago(review.submittedAt),
         time: review.submittedAt,
+        url: review.url,
       })),
     threads: (
       node.reviewThreads.nodes as {
@@ -698,17 +762,49 @@ async function freshPull(token: string, owner: string, repository: string, numbe
         path: string;
         line: number | null;
         originalLine: number | null;
-        comments: { nodes: Written[] };
+        startLine: number | null;
+        originalStartLine: number | null;
+        resolvedBy: { login: string } | null;
+        comments: { nodes: (Written & { diffHunk: string })[] };
       }[]
     ).map<Thread>((thread) => ({
       path: thread.path,
       line: thread.line ?? thread.originalLine,
+      start: thread.startLine ?? thread.originalStartLine,
+      hunk: thread.comments.nodes[0]?.diffHunk,
+      resolvedBy: thread.resolvedBy?.login,
       resolved: thread.isResolved,
       outdated: thread.isOutdated,
       review: thread.comments.nodes[0]?.pullRequestReview?.id,
       comments: thread.comments.nodes.map(remark),
     })),
     comments: (node.comments.nodes as Written[]).map(remark),
+    events: (node.timelineItems.nodes as Timeline[]).flatMap<TimelineEvent>((item) => {
+      const text = said(item);
+      return text ? [{ text, actor: person(item.actor), at: ago(item.createdAt), time: item.createdAt }] : [];
+    }),
+    commits: (
+      node.history.nodes as {
+        commit: {
+          oid: string;
+          message: string;
+          committedDate: string;
+          url: string;
+          authors: { nodes: { name: string; avatarUrl: string; user: { login: string; avatarUrl: string } | null }[] };
+        };
+      }[]
+    ).map<Commit>(({ commit }) => {
+      const author = commit.authors.nodes[0];
+      return {
+        sha: commit.oid,
+        headline: commit.message.split("\n")[0],
+        at: ago(commit.committedDate),
+        time: commit.committedDate,
+        url: commit.url,
+        // An author without a GitHub account is shown by the name in the commit.
+        author: author?.user ? person(author.user) : { login: author?.name ?? "unknown", avatar: author?.avatarUrl ?? "" },
+      };
+    }),
     files: (
       changed as { filename: string; status: string; additions: number; deletions: number; patch?: string }[]
     ).map<ChangedFile>((file) => ({
@@ -979,6 +1075,8 @@ export type {
   Verdict,
   View,
   ChangedFile,
+  Commit,
+  TimelineEvent,
   Review,
   Reviewer,
   Remark,

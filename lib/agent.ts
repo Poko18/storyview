@@ -196,10 +196,12 @@ const worktree = (pull: Target) =>
   );
 
 // Where to look for a local clone: folders in REVIEW_REPOS (split by ":"), each holding clones one level down.
-const roots = () =>
-  (process.env.REVIEW_REPOS || "~/Repositories:~/Developer:~/code:~/src:~/.paradev/projects")
-    .split(":")
-    .map((root) => root.replace(/^~/, homedir()));
+// Your home folder, or the folders in REVIEW_REPOS, then the app's own clones, made when it finds none of yours.
+const CLONES = path.join(homedir(), ".storyview", "clones");
+const roots = () => [
+  ...(process.env.REVIEW_REPOS || "~").split(":").map((root) => root.replace(/^~/, homedir())),
+  CLONES,
+];
 
 const folders = (place: string) =>
   readdir(place, { withFileTypes: true }).then(
@@ -207,12 +209,52 @@ const folders = (place: string) =>
     () => [] as string[],
   );
 
-// ponytail: scans on every run, two levels deep. Keep a table of clones if this gets slow.
+// Folders never holding a clone worth reviewing in, and slow to walk.
+const SKIP = new Set(["Library", "node_modules", "Applications", "Movies", "Music", "Pictures"]);
+
+// The clones under a folder, three levels down at most. A clone's own folders are not walked, nor hidden ones.
+async function clones(place: string, depth = 3): Promise<string[]> {
+  const entries = await readdir(place, { withFileTypes: true }).catch(() => []);
+  if (entries.some((entry) => entry.name === ".git")) return [place];
+  if (!depth) return [];
+  const inner = entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith(".") && !SKIP.has(entry.name));
+  return (await Promise.all(inner.map((entry) => clones(path.join(place, entry.name), depth - 1)))).flat();
+}
+
+// The GitHub token for git over https, sent to github.com only. In the environment, where no process list shows it.
+const auth = (): Record<string, string> => {
+  const key = token();
+  if (!key) return {};
+  return {
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
+    GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from(`x-access-token:${key}`).toString("base64")}`,
+  };
+};
+
+// A clone of the app's own, for a repository you have not cloned. Made once, then fetched into like yours.
+async function ownClone(pull: Target, limits: { signal: AbortSignal; timeout: number; env: NodeJS.ProcessEnv }) {
+  const place = path.join(CLONES, pull.owner.toLowerCase(), pull.repository.toLowerCase());
+  const work = `${place}.${randomUUID()}`;
+  await mkdir(CLONES, { recursive: true });
+  try {
+    await exec("git", ["clone", "--no-checkout", `https://github.com/${pull.owner}/${pull.repository}.git`, work], {
+      ...limits,
+      timeout: 1_800_000,
+    });
+    // Another run may have cloned it first: then that clone is kept.
+    await rename(work, place).catch(() => {});
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+  return { repository: place, remote: "origin" };
+}
+
+// ponytail: scans on every run, about 150 ms for a home folder with 80 clones. Keep a table of clones if it gets slow.
 async function clone(pull: Target) {
   const wanted = `${pull.owner}/${pull.repository}`.toLowerCase();
   for (const root of roots()) {
-    const first = await folders(root);
-    for (const place of [...first, ...(await Promise.all(first.map(folders))).flat()]) {
+    for (const place of await clones(root)) {
       const config = await readFile(path.join(place, ".git", "config"), "utf8").catch(() => "");
       // Any remote: in a clone of your fork the repository of the pull request is often `upstream`.
       for (const [, remote, url] of config.matchAll(/\[remote "([^"]+)"\][^[]*?^\s*url\s*=\s*(\S+)/gm)) {
@@ -232,16 +274,20 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
   // Every git call ends on Stop, and by itself when it hangs: a run that never ends locks the pull request.
   // And none may ask for a password on the server's terminal, where nobody answers. Your ssh command
   // stays as it is, so a key that asks for its passphrase there still waits for the timeout.
-  const limits = { signal, timeout: 300_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } };
+  const limits = { signal, timeout: 300_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...auth() } };
   await note({ kind: "note", text: `Looking for a local clone of ${pull.owner}/${pull.repository}` });
-  const { repository, remote } = (await clone(pull)) ?? {};
-  if (!repository || !remote) {
-    await note({
-      kind: "note",
-      text: `No local clone of ${pull.owner}/${pull.repository} found, so the agent reads the diff only. Set REVIEW_REPOS to the folder that holds your clones.`,
+  let found = await clone(pull);
+  if (!found) {
+    await note({ kind: "note", text: `No clone of ${pull.owner}/${pull.repository} here, so the app clones it once` });
+    found = await ownClone(pull, limits).catch(async (error) => {
+      signal.throwIfAborted();
+      const why = error instanceof Error ? error.message.trim().split("\n").at(-1) : String(error);
+      await note({ kind: "note", text: `Could not clone it (${why}), so the agent reads the diff only.` });
+      return null;
     });
-    return null;
+    if (!found) return null;
   }
+  const { repository, remote } = found;
   const place = worktree(pull);
   await note({ kind: "note", text: `Fetching the pull request into a worktree of ${repository}` });
   try {

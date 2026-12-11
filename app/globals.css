@@ -227,6 +227,11 @@
     gap: calc(var(--ui-spacing) * 3);
     overflow-wrap: anywhere;
 
+    /* The box's padding is the space above the first heading. */
+    & > :first-child {
+      margin-top: 0;
+    }
+
     & img {
       display: block;
       max-width: 100%;
