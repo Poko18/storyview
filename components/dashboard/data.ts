@@ -1,10 +1,10 @@
 import {
   BarChart3Icon,
-  BookOpenCheckIcon,
   BugIcon,
   GitPullRequestIcon,
   LayoutGridIcon,
   SquareTerminalIcon,
+  createLucideIcon,
   type LucideIcon,
 } from "lucide-react";
 import type { Checks, Verdict } from "@/lib/github";
@@ -40,6 +40,14 @@ const agentStates: Record<string, Badge> = {
   sent: { label: "Review sent", swatch: "bg-mint" },
 };
 
+// Lucide has no sideways flowchart: one box that branches into two.
+const FlowchartIcon = createLucideIcon("flowchart", [
+  ["rect", { x: "2", y: "9", width: "6", height: "6", rx: "1", key: "start" }],
+  ["rect", { x: "16", y: "3", width: "6", height: "6", rx: "1", key: "top" }],
+  ["rect", { x: "16", y: "15", width: "6", height: "6", rx: "1", key: "bottom" }],
+  ["path", { d: "M8 12h3m0 0V8a2 2 0 0 1 2-2h3m-5 6v4a2 2 0 0 0 2 2h3", key: "lines" }],
+]);
+
 // An item with no `href` has no page yet.
 type NavItem = { label: string; icon: LucideIcon; href?: string };
 
@@ -56,7 +64,7 @@ const sections: { title: string; items: NavItem[] }[] = [
     title: "Workflows",
     items: [
       { label: "Sessions", icon: SquareTerminalIcon, href: "/sessions" },
-      { label: "Rules", icon: BookOpenCheckIcon, href: "/rules" },
+      { label: "Automations", icon: FlowchartIcon, href: "/rules" },
       { label: "Usage", icon: BarChart3Icon, href: "/usage" },
     ],
   },

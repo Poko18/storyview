@@ -32,10 +32,10 @@ async function List() {
 export default function RulesPage() {
   return (
     <Shell sidebar={<Sidebar />}>
-      <TopBar page="Rules" />
+      <TopBar page="Automations" />
       <div className="flex items-end justify-between">
         <div className="flex flex-col gap-2">
-          <h1 className="text-4xl font-medium tracking-tight">Rules</h1>
+          <h1 className="text-4xl font-medium tracking-tight">Automations</h1>
           <p className="text-lg text-muted-foreground">
             What the agent always does in a repository, and which review requests it picks up by itself.
           </p>
