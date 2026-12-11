@@ -109,10 +109,10 @@ function Rules({ rules, repositories, people }: { rules: Rule[]; repositories: O
 
   return (
     <>
-      <section aria-label="Rules" className="shrink-0 overflow-hidden rounded-3xl border border-border bg-surface">
+      <section aria-label="Automations" className="shrink-0 overflow-hidden rounded-3xl border border-border bg-surface">
         <div className="flex items-center justify-between gap-4 px-8 py-6">
           <div className="flex flex-col gap-1">
-            <h2 className="font-medium">Your rules</h2>
+            <h2 className="font-medium">Your automations</h2>
             <p className="text-muted-foreground">
               Each tells the agent what to always do, starts reviews for you, or tells you when something happens.
               {rules.length > 0 && ` ${rules.filter((rule) => rule.on).length} of ${rules.length} on.`}
@@ -126,7 +126,7 @@ function Rules({ rules, repositories, people }: { rules: Rule[]; repositories: O
             }}
           >
             <PlusIcon aria-hidden="true" className="size-4" />
-            New rule
+            New automation
           </Button>
         </div>
         <ul className="divide-y divide-border border-t border-border empty:hidden">{rules.map(row)}</ul>
@@ -139,7 +139,7 @@ function Rules({ rules, repositories, people }: { rules: Rule[]; repositories: O
       <Dialog open={form !== null} onOpenChange={(open) => !open && setForm(null)}>
         <DialogBackdrop />
         <DialogContent data-variant="form">
-          <DialogTitle>{form?.id === undefined ? "New rule" : "Edit rule"}</DialogTitle>
+          <DialogTitle>{form?.id === undefined ? "New automation" : "Edit automation"}</DialogTitle>
           {form && (
             <form
               className="flex flex-col gap-5"
