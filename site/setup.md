@@ -34,18 +34,7 @@ cd ~/storyview
 npm install
 ```
 
-## 3. Point it at the clones
-
-The review agent works in a worktree of the person's own clone of a repository. Ask which folders hold their clones
-(for example `~/code` or `~/Developer`). Storyview looks in `~/Repositories`, `~/Developer`, `~/code` and `~/src` on
-its own, so this step is only needed for other folders. Setting it replaces that list, so name every folder, split
-by `:`, in `.env.local`:
-
-```bash
-echo 'REVIEW_REPOS=~/code:~/work' >> .env.local
-```
-
-## 4. Install the skill
+## 3. Install the skill
 
 This links the `storyview` skill into Claude Code (`~/.claude/skills`) and Codex (`~/.agents/skills`), so any session
 can review a pull request into the app with "review owner/repo#123 with storyview".
@@ -54,7 +43,7 @@ can review a pull request into the app with "review owner/repo#123 with storyvie
 npm run skill
 ```
 
-## 5. Start the app
+## 4. Start the app
 
 ```bash
 npm run dev
@@ -64,7 +53,7 @@ Run it in the background or in a terminal the person keeps open, and wait for th
 Open that address for them. It listens on `127.0.0.1` only and uses the GitHub CLI's sign-in, so there is nothing
 else to sign in to.
 
-## 6. Tell them what is next
+## 5. Tell them what is next
 
 In two or three lines:
 

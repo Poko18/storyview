@@ -36,7 +36,14 @@ const Markdown = memo(function Markdown({ text, original }: { text: string; orig
             return (
               <figure data-slot="suggestion">
                 <figcaption>Suggested change</figcaption>
-                {original !== undefined && <pre className="bg-coral/10">- {original}</pre>}
+                {original !== undefined && (
+                  <pre className="bg-coral/10">
+                    {original
+                      .split("\n")
+                      .map((line) => `- ${line}`)
+                      .join("\n")}
+                  </pre>
+                )}
                 <pre className="bg-mint/10">
                   {code
                     .replace(/\n$/, "")

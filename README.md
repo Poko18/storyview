@@ -53,7 +53,7 @@ the checkout and write its review, and cannot run programs or reach the network.
 ## Settings
 
 The app listens on `127.0.0.1` and uses the GitHub CLI's sign-in. `.env.example` lists the rest, all optional:
-`GITHUB_TOKEN` instead of the GitHub CLI, `REVIEW_REPOS` for where your clones live, and `AUTH_GITHUB_ID` to host it
+`GITHUB_TOKEN` instead of the GitHub CLI, `REVIEW_REPOS` for clones it does not find in your home folder, three levels down (a repository it does not find is cloned once into `~/.storyview/clones`, without the old versions of its files), and `AUTH_GITHUB_ID` to host it
 for a team with GitHub sign-in. Everything is kept in `~/.storyview/storyview.db`.
 
 From your own agent: `npm run skill` links the `storyview` skill into Claude Code and Codex. Then ask it to "review
