@@ -3,10 +3,11 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cacheLife, cacheTag } from "next/cache";
 import { pullOf } from "@/lib/agents";
-import { count, elapsed, sum } from "@/lib/format";
+import { elapsed } from "@/lib/format";
 import { kept } from "@/lib/kept";
 
 type Owner = { login: string; avatar: string };
+type Reviewer = Owner & { state: string };
 type Verdict = "merged" | "closed" | "draft" | "approved" | "changes" | "required" | "none";
 type Checks = "passing" | "failing" | "pending" | "none";
 
@@ -17,8 +18,8 @@ type PullRequest = {
   url: string;
   repository: string;
   author: Owner;
-  // The people still asked for a review. GitHub drops one from here once they have reviewed.
-  reviewers: Owner[];
+  // The people still asked (PENDING), then the latest answer of each who has reviewed.
+  reviewers: Reviewer[];
   // Somebody has reviewed it.
   reviewed: boolean;
   verdict: Verdict;
@@ -42,6 +43,9 @@ type Category = { label: string; count: number; swatch: string };
 // Pull requests opened on one day, counted per outcome in the order of the categories.
 type Day = { date: string; counts: number[] };
 
+type Requests = { nodes: { requestedReviewer: { login?: string; name?: string; avatarUrl?: string } | null }[] };
+type Opinions = { nodes: { state: string; author?: { login: string; avatarUrl: string } | null }[] };
+
 type PullNode = {
   id: string;
   number: number;
@@ -55,14 +59,13 @@ type PullNode = {
   mergeable: string;
   repository: { nameWithOwner: string };
   author: { login: string; avatarUrl: string } | null;
-  reviewRequests: { nodes: { requestedReviewer: { login?: string; name?: string; avatarUrl?: string } | null }[] };
+  reviewRequests: Requests;
+  latestOpinionatedReviews: Opinions;
   reviews: { totalCount: number };
   reviewThreads: { totalCount: number; nodes: { isResolved: boolean }[] };
   commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
 };
 
-const WEEKS = 12;
-const BATCH = 5;
 const DAY = 86_400_000;
 // Everything read from GitHub carries this tag, so the refresh button can drop it all at once.
 const TAG = "github";
@@ -169,13 +172,6 @@ const pullTag = (owner: string, repository: string, number: number) =>
 const day = (time: number) => new Date(time).toISOString().slice(0, 10);
 const ago = (iso: string) => elapsed((Date.now() - Date.parse(iso)) / 1000);
 
-function change(trend: number[]) {
-  const [before, now] = [sum(trend.slice(-8, -4)), sum(trend.slice(-4))];
-  if (!before) return undefined;
-  const percent = Math.round(((now - before) / before) * 100);
-  return `${percent < 0 ? "−" : "+"}${Math.abs(percent)}%`;
-}
-
 async function viewerRaw(token: string) {
   const data = await graphql(
     token,
@@ -216,14 +212,45 @@ const views = [
   { id: "recent", label: "All recent", filter: "", first: 30 },
 ];
 
-const verdictOf = (node: { state: string; isDraft: boolean; reviewDecision: string | null }): Verdict =>
+// GitHub sets reviewDecision only where branch protection requires reviews. Elsewhere the latest reviews decide.
+const decided = ({ nodes }: Opinions): Verdict =>
+  nodes.some((review) => review.state === "CHANGES_REQUESTED")
+    ? "changes"
+    : nodes.some((review) => review.state === "APPROVED")
+      ? "approved"
+      : "none";
+
+const verdictOf = (node: {
+  state: string;
+  isDraft: boolean;
+  reviewDecision: string | null;
+  latestOpinionatedReviews: Opinions;
+}): Verdict =>
   node.state === "MERGED"
     ? "merged"
     : node.state === "CLOSED"
       ? "closed"
       : node.isDraft
         ? "draft"
-        : (reviewStates[node.reviewDecision ?? ""] ?? "none");
+        : node.reviewDecision
+          ? (reviewStates[node.reviewDecision] ?? "none")
+          : decided(node.latestOpinionatedReviews);
+
+// Who was asked and has not answered, then the latest answer of each who has. A team GitHub hides from this token
+// comes back as null.
+const reviewersOf = (node: { reviewRequests: Requests; latestOpinionatedReviews: Opinions }): Reviewer[] =>
+  [
+    ...node.reviewRequests.nodes.flatMap(({ requestedReviewer: reviewer }) =>
+      reviewer
+        ? [{ login: reviewer.login ?? reviewer.name ?? "team", avatar: reviewer.avatarUrl ?? "", state: "PENDING" }]
+        : [],
+    ),
+    ...node.latestOpinionatedReviews.nodes.map((review) => ({
+      login: review.author?.login ?? "ghost",
+      avatar: review.author?.avatarUrl ?? "",
+      state: review.state,
+    })),
+  ].filter((reviewer, index, all) => all.findIndex((other) => other.login === reviewer.login) === index);
 
 async function list(token: string, filter: string, first: number) {
   const data = await graphql(
@@ -246,6 +273,7 @@ async function list(token: string, filter: string, first: number) {
                 }
               }
             }
+            latestOpinionatedReviews(first: 20, writersOnly: true) { nodes { state author { login avatarUrl } } }
             reviews(first: 1) { totalCount }
             reviewThreads(first: 100) { totalCount nodes { isResolved } }
             commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
@@ -266,10 +294,7 @@ async function list(token: string, filter: string, first: number) {
       author: { login: node.author?.login ?? "ghost", avatar: node.author?.avatarUrl ?? "" },
       verdict: verdictOf(node),
       checks: checkStates[node.commits.nodes[0]?.commit.statusCheckRollup?.state ?? ""] ?? "none",
-      // A team GitHub hides from this token comes back as null.
-      reviewers: node.reviewRequests.nodes.flatMap(({ requestedReviewer: reviewer }) =>
-        reviewer ? [{ login: reviewer.login ?? reviewer.name ?? "team", avatar: reviewer.avatarUrl ?? "" }] : [],
-      ),
+      reviewers: reviewersOf(node),
       threads: node.reviewThreads.totalCount,
       // ponytail: counted in the first 100 threads. Page through them when a pull request has more.
       unresolved: node.reviewThreads.nodes.filter((thread) => !thread.isResolved).length,
@@ -584,8 +609,6 @@ const remark = (comment: Written): Remark => ({
   time: comment.createdAt,
   url: comment.url,
 });
-type Reviewer = Owner & { state: string };
-
 async function pull(token: string, owner: string, repository: string, number: number) {
   "use cache";
   // Never older than five minutes: a review is written against the head commit and the diff shown here.
@@ -605,7 +628,7 @@ async function freshPull(token: string, owner: string, repository: string, numbe
         reviewRequests(first: 20) { nodes { requestedReviewer {
           ... on User { login avatarUrl } ... on Bot { login avatarUrl } ... on Team { name avatarUrl }
         } } }
-        latestOpinionatedReviews(first: 20) { nodes { state author { login avatarUrl } } }
+        latestOpinionatedReviews(first: 20, writersOnly: true) { nodes { state author { login avatarUrl } } }
         assignees(first: 10) { nodes { login avatarUrl } }
         labels(first: 20) { nodes { name } }
         author { login avatarUrl }
@@ -646,23 +669,7 @@ async function freshPull(token: string, owner: string, repository: string, numbe
     head: node.headRefName as string,
     commit: (node.headRefOid as string).slice(0, 7),
     sha: node.headRefOid as string,
-    // Who was asked and has not answered, then the latest answer of each who has.
-    reviewers: [
-      ...(
-        node.reviewRequests.nodes as {
-          requestedReviewer: { login?: string; name?: string; avatarUrl?: string } | null;
-        }[]
-      ).flatMap(({ requestedReviewer: reviewer }) =>
-        reviewer
-          ? [{ login: reviewer.login ?? reviewer.name ?? "team", avatar: reviewer.avatarUrl ?? "", state: "PENDING" }]
-          : [],
-      ),
-      ...(
-        node.latestOpinionatedReviews.nodes as { state: string; author: { login: string; avatarUrl: string } | null }[]
-      ).map((review) => ({ ...person(review.author), state: review.state })),
-    ].filter(
-      (reviewer, index, all) => all.findIndex((other) => other.login === reviewer.login) === index,
-    ) as Reviewer[],
+    reviewers: reviewersOf(node),
     assignees: (node.assignees.nodes as { login: string; avatarUrl: string }[]).map(person),
     labels: (node.labels.nodes as { name: string }[]).map((label) => label.name),
     allLabels: (data.repository.labels.nodes as { name: string }[]).map((label) => label.name),
@@ -826,7 +833,7 @@ async function headsRaw(token: string, pulls: string[]): Promise<Record<string, 
     `{ ${pulls
       .map((pull, index) => {
         const { owner, repository, number } = pullOf(pull)!;
-        return `p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repository)}) { pullRequest(number: ${number}) { title state isDraft reviewDecision } }`;
+        return `p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repository)}) { pullRequest(number: ${number}) { title state isDraft reviewDecision latestOpinionatedReviews(first: 20, writersOnly: true) { nodes { state } } } }`;
       })
       .join("\n")} }`,
   );
@@ -838,77 +845,18 @@ async function headsRaw(token: string, pulls: string[]): Promise<Record<string, 
   );
 }
 
-async function numbersRaw(token: string, owners: string[], everywhere: boolean) {
+async function numbersRaw(token: string, owners: string[]) {
   const scope = owners.map((owner) => `user:${owner}`).join(" ");
-  const today = Date.now();
-  const weeks = Array.from({ length: WEEKS }, (_, index) => {
-    const end = today - (WEEKS - 1 - index) * 7 * DAY;
-    return `${day(end - 6 * DAY)}..${day(end)}`;
-  });
-  const since = `created:>=${day(today - DAYS * DAY)}`;
-
-  const filters = [
-    ...weeks.map((week) => `created:${week}`),
-    ...weeks.map((week) => `merged:${week}`),
-    ...categories.map((category) => `${category.filter} ${since}`),
-    "is:open review:required",
-    "is:open review:changes_requested",
-  ]
-    .map((filter) => `${filter} ${scope}`)
-    // Like the table's own views, yours also reach outside your organizations when none is picked.
-    .concat(
-      ["is:open review-requested:@me", "is:open author:@me"].map((filter) => `${filter} ${everywhere ? "" : scope}`),
-    );
-  // GitHub runs the searches in one request one after another, so they go out in parallel batches instead.
-  const batches = Array.from({ length: Math.ceil(filters.length / BATCH) }, (_, index) =>
-    filters.slice(index * BATCH, (index + 1) * BATCH),
+  const since = `created:>=${day(Date.now() - DAYS * DAY)}`;
+  const data = await graphql(
+    token,
+    `{ ${categories.map((category, index) => `c${index}: search(type: ISSUE, first: 1, query: "is:pr ${category.filter} ${since} ${scope}") { issueCount }`).join("\n")} }`,
   );
-
-  const counted = await Promise.all([
-    ...batches.map(async (batch) => {
-      const result = await graphql(
-        token,
-        `{ ${batch.map((filter, index) => `c${index}: search(type: ISSUE, first: 1, query: "is:pr ${filter}") { issueCount }`).join("\n")} }`,
-      );
-      return batch.map((_, index) => result[`c${index}`].issueCount as number);
-    }),
-  ]);
-
-  const counts = counted.flat();
-  const opened = counts.slice(0, WEEKS);
-  const merged = counts.slice(WEEKS, WEEKS * 2);
-  const outcomes = counts.slice(WEEKS * 2, WEEKS * 2 + categories.length);
-  const [awaiting, changes, review, mine] = counts.slice(-4);
-
-  const stats: Stat[] = [
-    { label: "Needs your review", value: count(review), note: `${count(mine)} of yours open` },
-    {
-      label: "Opened",
-      value: count(sum(opened.slice(-4))),
-      delta: change(opened),
-      note: "pull requests, last 4 weeks",
-      trend: opened,
-    },
-    {
-      label: "Merged",
-      value: count(sum(merged.slice(-4))),
-      delta: change(merged),
-      note: "pull requests, last 4 weeks",
-      trend: merged,
-    },
-    {
-      label: "Awaiting review",
-      value: count(awaiting),
-      note: `${count(changes)} with changes requested`,
-    },
-  ];
-
   return {
-    stats,
     categories: categories.map<Category>((category, index) => ({
       label: category.label,
       swatch: category.swatch,
-      count: outcomes[index],
+      count: data[`c${index}`].issueCount as number,
     })),
   };
 }

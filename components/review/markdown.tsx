@@ -1,3 +1,4 @@
+import { memo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { shown } from "@/lib/images";
@@ -5,7 +6,8 @@ import { shown } from "@/lib/images";
 // GitHub-flavored markdown, as text only: HTML inside it is not run. An image GitHub keeps is shown through
 // this app; any other is a link, because loading it tells its host whatever the writer put in its address.
 // `original` is the line a comment sits on, which a ```suggestion block proposes to replace.
-function Markdown({ text, original }: { text: string; original?: string }) {
+// Memoized: a page that redraws as the agent works parses each text once, not on every redraw.
+const Markdown = memo(function Markdown({ text, original }: { text: string; original?: string }) {
   return (
     <div data-slot="markdown">
       <ReactMarkdown
@@ -51,6 +53,6 @@ function Markdown({ text, original }: { text: string; original?: string }) {
       </ReactMarkdown>
     </div>
   );
-}
+});
 
 export { Markdown };

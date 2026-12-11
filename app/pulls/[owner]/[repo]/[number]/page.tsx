@@ -144,6 +144,7 @@ async function Detail({ params }: { params: Params }) {
           GitHub
           <ExternalLinkIcon aria-hidden="true" className="size-4" />
         </Button>
+        <Requests />
       </PinnedBar>
 
       <div className="@container">

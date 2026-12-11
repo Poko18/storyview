@@ -18,6 +18,12 @@ import { Swatch } from "./swatch";
 import { Toolbar } from "./toolbar";
 import { Listing } from "./use-param";
 
+// A reviewer who has answered: what they said, and the ring around their avatar.
+const answers: Record<string, { label: string; border: string }> = {
+  APPROVED: { label: "approved", border: "border-mint" },
+  CHANGES_REQUESTED: { label: "requested changes", border: "border-coral" },
+};
+
 type Group = {
   field: string;
   label: string;
@@ -194,19 +200,34 @@ function ReviewRows({ rows, me, sort, onSort, picked, onToggle }: { rows: PullRe
               </td>
               <td className="px-4">
                 <span className="flex items-center whitespace-nowrap text-subtle-foreground">
-                  {row.reviewers.map((reviewer) => (
-                    <TooltipTrigger
-                      key={reviewer.login}
-                      {...filter("reviewer", reviewer.login, `reviewer ${reviewer.login}`)}
-                      aria-label={`Filter by reviewer ${reviewer.login}`}
-                      render={<Button className="-mr-1.5" />}
-                    >
-                      <Avatar className="size-7 border-2 border-surface">
-                        {reviewer.avatar && <AvatarImage src={reviewer.avatar} alt="" />}
-                        <AvatarFallback>{reviewer.login[0].toUpperCase()}</AvatarFallback>
-                      </Avatar>
-                    </TooltipTrigger>
-                  ))}
+                  {row.reviewers.map((reviewer) =>
+                    reviewer.state === "PENDING" ? (
+                      <TooltipTrigger
+                        key={reviewer.login}
+                        {...filter("reviewer", reviewer.login, `reviewer ${reviewer.login}`)}
+                        aria-label={`Filter by reviewer ${reviewer.login}`}
+                        render={<Button className="-mr-1.5" />}
+                      >
+                        <Avatar className="size-7 border-2 border-surface">
+                          {reviewer.avatar && <AvatarImage src={reviewer.avatar} alt="" />}
+                          <AvatarFallback>{reviewer.login[0].toUpperCase()}</AvatarFallback>
+                        </Avatar>
+                      </TooltipTrigger>
+                    ) : (
+                      <span
+                        key={reviewer.login}
+                        role="img"
+                        aria-label={`${reviewer.login} ${answers[reviewer.state]?.label ?? "reviewed"}`}
+                        title={`${reviewer.login} ${answers[reviewer.state]?.label ?? "reviewed"}`}
+                        className="-mr-1.5"
+                      >
+                        <Avatar className={`size-7 border-2 ${answers[reviewer.state]?.border ?? "border-surface"}`}>
+                          {reviewer.avatar && <AvatarImage src={reviewer.avatar} alt="" />}
+                          <AvatarFallback>{reviewer.login[0].toUpperCase()}</AvatarFallback>
+                        </Avatar>
+                      </span>
+                    ),
+                  )}
                   {row.reviewers.length === 0 && "—"}
                 </span>
               </td>
@@ -351,7 +372,7 @@ function ReviewsTable({ views, me, opened }: { views: View[]; me: string; opened
   const every: Group[] = [
     // A request to one of your teams counts as a request to you.
     people("reviewer", "Requested reviewer", (row) => [
-      ...row.reviewers.map((reviewer) => reviewer.login),
+      ...row.reviewers.filter((reviewer) => reviewer.state === "PENDING").map((reviewer) => reviewer.login),
       ...(awaitingMe.has(row.id) ? [me] : []),
     ]),
     people("author", "Author", (row) => [row.author.login]),

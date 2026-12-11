@@ -9,7 +9,6 @@ import { Shell } from "@/components/dashboard/shell";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { RefreshButton } from "@/components/dashboard/refresh-button";
 import { Bone, NumbersSkeleton, TableSkeleton } from "@/components/dashboard/skeletons";
-import { StatCards } from "@/components/dashboard/stat-cards";
 import { withAgent } from "@/lib/agent";
 import { explain, calendar, numbers, openedOn, pullViews, token, viewer } from "@/lib/github";
 
@@ -53,30 +52,27 @@ function Failed({ error }: { error: Error }) {
 
 async function Numbers({ searchParams }: { searchParams: Params }) {
   const data = await scope(searchParams)
-    .then(async ({ personal, owners, everywhere, where }) => ({
+    .then(async ({ personal, owners, where }) => ({
       where,
-      ...(await numbers(personal, owners, everywhere)),
+      ...(await numbers(personal, owners)),
     }))
     .catch(failure);
 
   if (data instanceof Error) return <Failed error={data} />;
   return (
-    <>
-      <StatCards stats={data.stats} />
-      <FindingsCard
-        title="Pull requests by outcome"
-        note={
-          <>
-            Opened by anyone in <span className="text-foreground">{data.where}</span> in the last 12 months
-          </>
-        }
-        categories={data.categories}
-      >
-        <Suspense fallback={<Bone className="h-48 w-full" />}>
-          <Calendar searchParams={searchParams} />
-        </Suspense>
-      </FindingsCard>
-    </>
+    <FindingsCard
+      title="Pull requests by outcome"
+      note={
+        <>
+          Opened by anyone in <span className="text-foreground">{data.where}</span> in the last 12 months
+        </>
+      }
+      categories={data.categories}
+    >
+      <Suspense fallback={<Bone className="h-48 w-full" />}>
+        <Calendar searchParams={searchParams} />
+      </Suspense>
+    </FindingsCard>
   );
 }
 

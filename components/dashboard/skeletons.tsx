@@ -7,15 +7,6 @@ const card = "rounded-3xl border border-border bg-surface";
 function NumbersSkeleton() {
   return (
     <div role="status" aria-label="Loading numbers" className="flex flex-col gap-6">
-      <div className={`grid grid-cols-4 divide-x divide-border ${card}`}>
-        {["Needs your review", "Opened", "Merged", "Awaiting review"].map((label) => (
-          <div key={label} className="flex flex-col gap-3 p-6">
-            <span className="text-muted-foreground">{label}</span>
-            <Bone className="h-9 w-24" />
-            <Bone className="h-5 w-44" />
-          </div>
-        ))}
-      </div>
       <div className={`flex flex-col gap-3 p-8 ${card}`}>
         <h2 className="text-xs font-medium tracking-widest text-subtle-foreground uppercase">
           Pull requests by outcome

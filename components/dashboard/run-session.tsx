@@ -39,7 +39,7 @@ function RunSession({ kind, id }: { kind: "scan" | "repair"; id: number }) {
     if (!next) return;
     if (working.current && !next.working) router.refresh();
     working.current = next.working;
-    setState(next);
+    setState((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
   };
   const changed = useEffectEvent(take);
   useEffect(() => {

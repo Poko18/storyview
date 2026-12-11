@@ -6,10 +6,12 @@ import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigg
 import { BellIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { approveRequest, dismissAll, dismissNotice, dismissRequest, reviewRequests } from "@/app/actions";
 import { Start } from "@/components/review/start";
 import { pullOf, pullPage } from "@/lib/agents";
+import { agentStates } from "./data";
+import { Swatch } from "./swatch";
 
 type Request = Awaited<ReturnType<typeof reviewRequests>>["requests"][number];
 type Notice = Awaited<ReturnType<typeof reviewRequests>>["notices"][number];
@@ -27,11 +29,117 @@ const shown = () => {
   }
 };
 
+// Two soft notes. Browsers let a page play sound only after someone has used it, so a fresh tab stays quiet.
+function chime() {
+  try {
+    const audio = new AudioContext();
+    [880, 1320].forEach((pitch, index) => {
+      const tone = audio.createOscillator();
+      const level = audio.createGain();
+      const start = audio.currentTime + index * 0.14;
+      tone.frequency.value = pitch;
+      level.gain.setValueAtTime(0.0001, start);
+      level.gain.exponentialRampToValueAtTime(0.12, start + 0.02);
+      level.gain.exponentialRampToValueAtTime(0.0001, start + 0.5);
+      tone.connect(level).connect(audio.destination);
+      tone.start(start);
+      tone.stop(start + 0.5);
+    });
+    setTimeout(() => void audio.close(), 1200);
+  } catch {}
+}
+
+// What the bells show. A page can have two (the header and the pinned bar), so one poll feeds both: a new
+// request chimes and notifies once. `fresh` counts the polls that brought something new.
+type Feed = { requests: Request[]; notices: Notice[]; fresh: number };
+const empty: Feed = { requests: [], notices: [], fresh: 0 };
+let feed = empty;
+const listeners = new Set<() => void>();
+// The last bell's router, for a click on a browser notification.
+let go = (href: string) => window.location.assign(href);
+
+// The count in the tab's title, so it shows among the other tabs.
+const retitle = () => {
+  const count = feed.requests.length + feed.notices.length;
+  const title = `${count ? `(${count}) ` : ""}${document.title.replace(/^\(\d+\) /, "")}`;
+  if (document.title !== title) document.title = title;
+};
+let watching = false;
+
+const update = (next: Partial<Feed>) => {
+  feed = { ...feed, ...next };
+  retitle();
+  listeners.forEach((listener) => listener());
+};
+
+async function read() {
+  const next = await reviewRequests().catch(() => null);
+  if (!next || !listeners.size) return;
+  const before = shown();
+  const all = [
+    ...next.requests.map((item) => ({
+      key: item.pull,
+      pull: item.pull,
+      title: `${item.author} asks for your review`,
+      body: item.title,
+      pop: item.pop,
+    })),
+    ...next.notices.map((item) => ({
+      key: `notice-${item.id}-${item.at}`,
+      pull: item.pull,
+      title: item.text,
+      body: item.title,
+      pop: true,
+    })),
+  ];
+  try {
+    localStorage.setItem(SHOWN, JSON.stringify(all.map((item) => item.key)));
+  } catch {}
+  // The first look in a browser only learns what is there: old news stays quiet.
+  const fresh = before === null ? [] : all.filter((item) => item.pop && !before.includes(item.key));
+  update({ requests: next.requests, notices: next.notices, fresh: feed.fresh + (fresh.length ? 1 : 0) });
+  if (!fresh.length) return;
+  chime();
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  for (const item of fresh) {
+    const note = new Notification(item.title, { body: item.body, tag: item.key });
+    note.onclick = () => {
+      window.focus();
+      go(pullPage(item.pull));
+    };
+  }
+}
+
+let timer: ReturnType<typeof setInterval> | undefined;
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  if (!watching) {
+    watching = true;
+    // Next writes the title again as a page streams in, so the count goes back on after it.
+    new MutationObserver(retitle).observe(document.head, { subtree: true, childList: true, characterData: true });
+  }
+  if (!timer) {
+    void read();
+    timer = setInterval(read, 30_000);
+  }
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size) return;
+    clearInterval(timer);
+    timer = undefined;
+  };
+};
+
 // The bell in the header of a page: new requests for your review, each one press away from a review.
 function Requests() {
   const router = useRouter();
-  const [requests, setRequests] = useState<Request[]>([]);
-  const [notices, setNotices] = useState<Notice[]>([]);
+  const { requests, notices, fresh } = useSyncExternalStore(subscribe, () => feed, () => empty);
+  const [open, setOpen] = useState(false);
+  // Opened by news, not by you: focus stays where you type.
+  const [byNews, setByNews] = useState(false);
+  const bell = useRef<HTMLButtonElement>(null);
+  // News from before this bell was drawn, as on the page you came from, does not open it.
+  const seen = useRef(feed.fresh);
   const [asked, setAsked] = useState<Request | null>(null);
   // The request whose Approve was pressed once. A second press sends it.
   const [sure, setSure] = useState("");
@@ -43,59 +151,37 @@ function Requests() {
   useEffect(() => {
     // After the first paint, so the server and the browser draw the same page first.
     queueMicrotask(() => setPermission("Notification" in window ? Notification.permission : "unsupported"));
-    let live = true;
-    const read = async () => {
-      const next = await reviewRequests().catch(() => null);
-      if (!live || !next) return;
-      setRequests(next.requests);
-      setNotices(next.notices);
-      const before = shown();
-      const all = [
-        ...next.requests.map((item) => ({
-          key: item.pull,
-          pull: item.pull,
-          title: `${item.author} asks for your review`,
-          body: item.title,
-          pop: item.pop,
-        })),
-        ...next.notices.map((item) => ({
-          key: `notice-${item.id}-${item.at}`,
-          pull: item.pull,
-          title: item.text,
-          body: item.title,
-          pop: true,
-        })),
-      ];
-      try {
-        localStorage.setItem(SHOWN, JSON.stringify(all.map((item) => item.key)));
-      } catch {}
-      // The first look in a browser, or one that may not notify, only learns what is there: old news stays quiet.
-      if (before === null || !("Notification" in window) || Notification.permission !== "granted") return;
-      for (const item of all.filter((item) => item.pop && !before.includes(item.key))) {
-        const note = new Notification(item.title, { body: item.body, tag: item.key });
-        note.onclick = () => {
-          window.focus();
-          router.push(pullPage(item.pull));
-        };
-      }
-    };
-    void read();
-    const timer = setInterval(read, 30_000);
-    return () => {
-      live = false;
-      clearInterval(timer);
-    };
+    go = (href) => router.push(href);
   }, [router]);
 
+  // Something new opens the bell on screen, with its actions ready. The other one is scrolled away.
+  useEffect(() => {
+    if (fresh <= seen.current) return;
+    seen.current = fresh;
+    const box = bell.current?.getBoundingClientRect();
+    if (box && box.bottom > 0 && box.top < innerHeight)
+      queueMicrotask(() => {
+        setByNews(true);
+        setOpen(true);
+      });
+  }, [fresh]);
+
   const drop = (request: Request) => {
-    setRequests((now) => now.filter((item) => item.pull !== request.pull));
+    update({ requests: feed.requests.filter((item) => item.pull !== request.pull) });
     void dismissRequest(request.pull).catch(() => {});
   };
 
   return (
     <>
-      <Popover>
+      <Popover
+        open={open}
+        onOpenChange={(next) => {
+          setByNews(false);
+          setOpen(next);
+        }}
+      >
         <PopoverTrigger
+          ref={bell}
           aria-label={`Review requests and notices, ${requests.length + notices.length} new`}
           data-variant="bell"
           className="relative"
@@ -107,7 +193,12 @@ function Requests() {
             </span>
           )}
         </PopoverTrigger>
-        <PopoverContent data-variant="requests" className="flex flex-col gap-4">
+        <PopoverContent
+          data-variant="requests"
+          initialFocus={byNews ? "none" : undefined}
+          finalFocus={byNews ? "none" : undefined}
+          className="flex flex-col gap-4"
+        >
           <span className="flex items-center justify-between gap-4">
             <PopoverTitle>Review requests</PopoverTitle>
             {requests.length + notices.length > 1 && (
@@ -123,8 +214,7 @@ function Requests() {
                   );
                   setProblem(failed ? "The app did not answer. Nothing was dismissed." : "");
                   if (failed) return;
-                  setRequests([]);
-                  setNotices([]);
+                  update({ requests: [], notices: [] });
                 }}
               >
                 Dismiss all
@@ -143,9 +233,16 @@ function Requests() {
                 {request.author} · {request.pull}
               </span>
               <p className="flex flex-wrap items-center gap-2">
-                <Button data-variant="primary" onClick={() => setAsked(request)}>
-                  Review with agent
-                </Button>
+                {request.session ? (
+                  <Link href={pullPage(request.pull)} className="flex items-center gap-2 px-2 text-sm">
+                    <Swatch className={agentStates[request.session.busy ? "working" : "reviewed"].swatch} />
+                    {request.session.busy ? "Agent at work" : "Agent waits for you"}
+                  </Link>
+                ) : (
+                  <Button data-variant="primary" onClick={() => setAsked(request)}>
+                    Review with agent
+                  </Button>
+                )}
                 <Button
                   disabled={busy}
                   onClick={async () => {
@@ -157,7 +254,7 @@ function Requests() {
                     setBusy(false);
                     setSure("");
                     setProblem(failed?.error ?? "");
-                    if (!failed?.error) setRequests((now) => now.filter((item) => item.pull !== request.pull));
+                    if (!failed?.error) update({ requests: feed.requests.filter((item) => item.pull !== request.pull) });
                   }}
                 >
                   {sure === request.pull ? "Approve without reading?" : "Approve"}
@@ -179,7 +276,7 @@ function Requests() {
               <Button
                 data-variant="quiet"
                 onClick={() => {
-                  setNotices((now) => now.filter((item) => item.id !== notice.id));
+                  update({ notices: feed.notices.filter((item) => item.id !== notice.id) });
                   void dismissNotice(notice.id).catch(() => {});
                 }}
               >

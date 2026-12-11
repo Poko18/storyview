@@ -236,11 +236,17 @@ async function resizeTerminal(pr: Target, columns: number, rows: number) {
 // What waits for your review and you have not dealt with. Asked for by every open page.
 async function reviewRequests() {
   if (process.env.AUTH_GITHUB_ID) return { requests: [], notices: [] };
+  const sessions = new Map(active().map((session) => [session.pull.toLowerCase(), session]));
   return {
     // A request pops up in the browser only where a rule asks for it; all of them are in the bell.
     requests: waiting().map((request) => {
       const target = pullOf(request.pull);
-      return { ...request, pop: Boolean(target) && notifying(target!, request.author).includes("app") };
+      return {
+        ...request,
+        pop: Boolean(target) && notifying(target!, request.author).includes("app"),
+        // An agent already on it: an automation started it, or you did elsewhere.
+        session: sessions.get(request.pull.toLowerCase()),
+      };
     }),
     notices: notices(),
   };
