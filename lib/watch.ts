@@ -41,10 +41,10 @@ async function check() {
     const request = open.get(pullName(pull).toLowerCase());
     return Boolean(request && planned(request).choice);
   });
-  for (const { pull, choice } of due(5 - starting)) void begin(personal, pull, choice);
+  for (const { pull, choice } of due(5 - starting)) void begin(personal, pull, choice).catch(() => {});
 }
 
-// Starts handed out and not yet an agent at work: GitHub is being asked, or a failed start waits to be tried again.
+// Starts handed out and not yet an agent at work: GitHub is being asked for the pull request.
 let starting = 0;
 
 // Whether a rule starts the review of a request by itself, and with what.
@@ -53,22 +53,28 @@ function planned(request: Request) {
   return { target, choice: target && starter(target, request.author) };
 }
 
-// A start that fails is tried twice more, a minute apart: GitHub may just have been down. The last
-// failure is written to the session log of the pull request, where its page shows it.
-async function begin(personal: string, target: Target, choice: NonNullable<ReturnType<typeof starter>>, tries = 0) {
-  if (!tries) starting++;
+// A start that fails goes back in the queue, to be tried in a later round, twice more: GitHub may just have
+// been down. In the queue it is still dropped when you deal with the request. The last failure is written to
+// the session log of the pull request, where its page shows it.
+const failed = new Map<string, number>();
+async function begin(personal: string, target: Target, choice: NonNullable<ReturnType<typeof starter>>) {
+  starting++;
   try {
     const data = await freshPull(personal, target.owner, target.repository, target.number);
     if (data) await start({ ...target, ...data }, { ...choice, unattended: true });
+    failed.delete(pullName(target));
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
     // A session you already have open is no failure, and its log must not end on one.
-    if (!why.includes("already open") && tries < 2)
-      return void setTimeout(() => void begin(token() ?? personal, target, choice, tries + 1), 60_000).unref();
-    if (!why.includes("already open"))
-      appendLog(target, JSON.stringify({ kind: "error", text: `The automatic review did not start: ${why}` }));
+    if (why.includes("already open")) return;
+    const tries = (failed.get(pullName(target)) ?? 0) + 1;
+    failed.set(pullName(target), tries);
+    if (tries < 3) return enqueue(target, choice);
+    failed.delete(pullName(target));
+    appendLog(target, JSON.stringify({ kind: "error", text: `The automatic review did not start: ${why}` }));
+  } finally {
+    starting--;
   }
-  starting--;
 }
 
 // Checks once a minute for as long as the server runs. Started once, also across reloads in development.
