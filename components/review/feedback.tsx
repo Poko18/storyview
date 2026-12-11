@@ -2,7 +2,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@ui-sdk/react/avatar";
 import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { ChevronRightIcon } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type { Owner, Remark, Review, Thread } from "@/lib/github";
 import { Markdown } from "./markdown";
 
@@ -142,7 +142,7 @@ function Entry({
   );
 }
 
-// What people said on the pull request, in order, the way GitHub's conversation shows it.
+// What people said on the pull request, the way GitHub's conversation shows it, newest first.
 function Feedback({ feedback, onFix }: { feedback: Feedback; onFix?: () => void }) {
   const ids = new Set(feedback.reviews.map((review) => review.id));
   const under = (id: string) => feedback.threads.filter((thread) => thread.review === id);
@@ -154,7 +154,17 @@ function Feedback({ feedback, onFix }: { feedback: Feedback; onFix?: () => void 
     ...feedback.comments
       .filter((said) => visible(said.body))
       .map((said) => ({ time: said.time, review: undefined, said })),
-  ].sort((a, b) => a.time.localeCompare(b.time));
+  ].sort((a, b) => b.time.localeCompare(a.time));
+  // Folded to the height of the description, the latest on top.
+  const [all, setAll] = useState(false);
+  const [tall, setTall] = useState(false);
+  // The panel draws its content after this component, so a ref callback, not an effect, finds the list.
+  const list = useCallback((element: HTMLDivElement | null) => {
+    if (!element) return;
+    const watcher = new ResizeObserver(() => setTall(element.scrollHeight > element.clientHeight + 1));
+    watcher.observe(element);
+    return () => watcher.disconnect();
+  }, []);
   if (!entries.length && !loose.length) return null;
   const open = feedback.threads.filter((thread) => !thread.resolved).length;
   const approved = feedback.reviews.filter((review) => review.state === "APPROVED").length;
@@ -180,8 +190,11 @@ function Feedback({ feedback, onFix }: { feedback: Feedback; onFix?: () => void 
           </Button>
         )}
       </div>
-      <CollapsiblePanel>
-        <div className="flex flex-col gap-4 border-t border-border p-5">
+      <CollapsiblePanel className="relative">
+        <div
+          ref={list}
+          className={`flex flex-col gap-4 border-t border-border p-5 *:shrink-0 ${all ? "pb-16" : `max-h-64 overflow-hidden ${tall ? "mask-b-from-60%" : ""}`}`}
+        >
           {entries.map(({ review, said }) =>
             review ? (
               <Entry
@@ -210,6 +223,13 @@ function Feedback({ feedback, onFix }: { feedback: Feedback; onFix?: () => void 
             <ThreadCard key={index} thread={thread} />
           ))}
         </div>
+        {(tall || all) && (
+          <div className="absolute inset-x-0 bottom-3 flex justify-center">
+            <Button aria-expanded={all} onClick={() => setAll(!all)}>
+              {all ? "Show less" : "Show all feedback"}
+            </Button>
+          </div>
+        )}
       </CollapsiblePanel>
     </Collapsible>
   );

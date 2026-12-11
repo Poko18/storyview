@@ -1158,6 +1158,7 @@ async function heads(): ReturnType<typeof pullHeads> {
 }
 
 export {
+  ranIn,
   heads,
   active,
   clone,
