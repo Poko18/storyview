@@ -91,11 +91,11 @@ async function Detail({ params }: { params: Params }) {
   const review = savedReview(target);
   // A run that failed while you were away must still say so.
   const last = (await status(target)).steps.at(-1);
-  // Everyone asked or with a verdict, then those who only left comments.
+  // Everyone asked or with a verdict, then the others who reviewed, each with their latest review.
   const known = new Set([data.author.login, ...data.reviewers.map((reviewer) => reviewer.login)]);
   const reviewers = [
     ...data.reviewers,
-    ...data.reviews.flatMap((entry) =>
+    ...data.reviews.toReversed().flatMap((entry) =>
       known.has(entry.author.login) ? [] : (known.add(entry.author.login), [{ ...entry.author, state: entry.state }]),
     ),
   ];
