@@ -588,9 +588,7 @@ type ChangedFile = { path: string; status: string; additions: number; deletions:
 type Review = { id: string; author: Owner; state: string; body: string; at: string; time: string; url: string };
 // A comment on a pull request: in its conversation, or in a thread on a line.
 type Remark = { author: Owner; body: string; at: string; time: string; url: string };
-// Something else that happened on the pull request: a force-push, a label, a review asked for.
 type TimelineEvent = { text: string; actor: Owner; at: string; time: string };
-// A commit of the pull request, as its conversation lists it.
 type Commit = { sha: string; headline: string; at: string; time: string; url: string; author: Owner };
 // `review`: the review its first comment was left with, which GitHub shows it under.
 // `start`: the first line of a comment on several lines. `hunk`: the diff GitHub shows above the thread.
@@ -634,7 +632,6 @@ type Timeline = {
   previousRefName?: string;
   currentRefName?: string;
 };
-// An event in words, after the name of who did it.
 const said = (item: Timeline) =>
   ({
     HeadRefForcePushedEvent: `force-pushed ${item.beforeCommit?.abbreviatedOid ?? "?"} → ${item.afterCommit?.abbreviatedOid ?? "?"}`,
@@ -779,9 +776,11 @@ async function freshPull(token: string, owner: string, repository: string, numbe
       comments: thread.comments.nodes.map(remark),
     })),
     comments: (node.comments.nodes as Written[]).map(remark),
-    events: (node.timelineItems.nodes as Timeline[]).flatMap<TimelineEvent>((item) => {
+    events: (node.timelineItems.nodes as Timeline[]).flatMap<TimelineEvent>((item, index, all) => {
       const text = said(item);
-      return text ? [{ text, actor: person(item.actor), at: ago(item.createdAt), time: item.createdAt }] : [];
+      // A merge closes the pull request too, and GitHub shows it once.
+      const merge = item.__typename === "ClosedEvent" && all[index - 1]?.__typename === "MergedEvent";
+      return text && !merge ? [{ text, actor: person(item.actor), at: ago(item.createdAt), time: item.createdAt }] : [];
     }),
     commits: (
       node.history.nodes as {

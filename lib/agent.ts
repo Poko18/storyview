@@ -1,7 +1,7 @@
 import "server-only";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, closeSync, constants, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { cp, lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -195,13 +195,9 @@ const worktree = (pull: Target) =>
     String(pull.number),
   );
 
-// Where to look for a local clone: folders in REVIEW_REPOS (split by ":"), each holding clones one level down.
-// Your home folder, or the folders in REVIEW_REPOS, then the app's own clones, made when it finds none of yours.
+// Your home folder, or the folders in REVIEW_REPOS. The app's own clones are used only for reviews.
 const CLONES = path.join(homedir(), ".storyview", "clones");
-const roots = () => [
-  ...(process.env.REVIEW_REPOS || "~").split(":").map((root) => root.replace(/^~/, homedir())),
-  CLONES,
-];
+const roots = () => (process.env.REVIEW_REPOS || "~").split(":").map((root) => root.replace(/^~/, homedir()));
 
 const folders = (place: string) =>
   readdir(place, { withFileTypes: true }).then(
@@ -215,10 +211,11 @@ const SKIP = new Set(["Library", "node_modules", "Applications", "Movies", "Musi
 // The clones under a folder, three levels down at most. A clone's own folders are not walked, nor hidden ones.
 async function clones(place: string, depth = 3): Promise<string[]> {
   const entries = await readdir(place, { withFileTypes: true }).catch(() => []);
-  if (entries.some((entry) => entry.name === ".git")) return [place];
-  if (!depth) return [];
+  const git = entries.some((entry) => entry.name === ".git") ? [place] : [];
+  // The folder you start from is walked even when it is a clone itself, like a home folder kept in git.
+  if ((git.length && depth < 3) || !depth) return git;
   const inner = entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith(".") && !SKIP.has(entry.name));
-  return (await Promise.all(inner.map((entry) => clones(path.join(place, entry.name), depth - 1)))).flat();
+  return [...git, ...(await Promise.all(inner.map((entry) => clones(path.join(place, entry.name), depth - 1)))).flat()];
 }
 
 // The GitHub token for git over https, sent to github.com only. In the environment, where no process list shows it.
@@ -235,11 +232,14 @@ const auth = (): Record<string, string> => {
 // A clone of the app's own, for a repository you have not cloned. Made once, then fetched into like yours.
 async function ownClone(pull: Target, limits: { signal: AbortSignal; timeout: number; env: NodeJS.ProcessEnv }) {
   const place = path.join(CLONES, pull.owner.toLowerCase(), pull.repository.toLowerCase());
-  const work = `${place}.${randomUUID()}`;
-  await mkdir(CLONES, { recursive: true });
+  if (existsSync(path.join(place, ".git"))) return { repository: place, remote: "origin" };
+  // Hidden, so no other run finds it while it is half made.
+  const work = path.join(CLONES, `.${randomUUID()}`);
+  await mkdir(path.dirname(place), { recursive: true });
   try {
     await exec("git", ["clone", "--no-checkout", `https://github.com/${pull.owner}/${pull.repository}.git`, work], {
       ...limits,
+      env: { ...limits.env, ...auth() },
       timeout: 1_800_000,
     });
     // Another run may have cloned it first: then that clone is kept.
@@ -274,11 +274,11 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
   // Every git call ends on Stop, and by itself when it hangs: a run that never ends locks the pull request.
   // And none may ask for a password on the server's terminal, where nobody answers. Your ssh command
   // stays as it is, so a key that asks for its passphrase there still waits for the timeout.
-  const limits = { signal, timeout: 300_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...auth() } };
+  const limits = { signal, timeout: 300_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } };
   await note({ kind: "note", text: `Looking for a local clone of ${pull.owner}/${pull.repository}` });
   let found = await clone(pull);
   if (!found) {
-    await note({ kind: "note", text: `No clone of ${pull.owner}/${pull.repository} here, so the app clones it once` });
+    await note({ kind: "note", text: `No clone of ${pull.owner}/${pull.repository} here, so the app uses one of its own` });
     found = await ownClone(pull, limits).catch(async (error) => {
       signal.throwIfAborted();
       const why = error instanceof Error ? error.message.trim().split("\n").at(-1) : String(error);
@@ -291,7 +291,9 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
   const place = worktree(pull);
   await note({ kind: "note", text: `Fetching the pull request into a worktree of ${repository}` });
   try {
-    await exec("git", ["-C", repository, "fetch", remote, `pull/${pull.number}/head`], limits);
+    // The app's token goes only to its own clones: yours keep the credentials they have.
+    const env = repository.startsWith(CLONES) ? { ...limits.env, ...auth() } : limits.env;
+    await exec("git", ["-C", repository, "fetch", remote, `pull/${pull.number}/head`], { ...limits, env });
     // The commit the diff was read at, not whatever the fetch brought: the agent must see the same code.
     await exec("git", ["-C", repository, "cat-file", "-e", `${pull.sha}^{commit}`], limits);
   } catch (error) {

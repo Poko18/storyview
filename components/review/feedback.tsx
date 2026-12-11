@@ -147,7 +147,6 @@ function ThreadCard({ thread }: { thread: Thread }) {
   );
 }
 
-// A commit or another event, one line, as GitHub lists them between the reviews.
 function Line({ icon: Icon, who, at, children }: { icon: LucideIcon; who: Owner; at: string; children: ReactNode }) {
   return (
     <p className="flex min-w-0 items-center gap-3 px-5 text-sm text-muted-foreground">
@@ -226,15 +225,16 @@ function Feedback({ feedback, onFix }: { feedback: Feedback; onFix?: () => void 
   // The panel draws its content after this component, so a ref callback, not an effect, finds the list.
   const list = useCallback((element: HTMLDivElement | null) => {
     if (!element) return;
-    const description = document.querySelector('[aria-label="Description"]');
+    // Earlier pages stay mounted, hidden: the description is the one on screen.
+    const description = [...document.querySelectorAll('[aria-label="Description"]')].find((e) => e.checkVisibility());
     const box = element.closest('[aria-label="Activity"]');
     const watcher = new ResizeObserver(() => {
       setTall(element.scrollHeight > element.clientHeight + 1);
-      if (description && box)
-        setCap(
-          description.getBoundingClientRect().height -
-            (element.getBoundingClientRect().top - box.getBoundingClientRect().top),
-        );
+      if (!description || !box) return;
+      const height =
+        description.getBoundingClientRect().height -
+        (element.getBoundingClientRect().top - box.getBoundingClientRect().top);
+      setCap(height > 0 ? height : undefined);
     });
     watcher.observe(element);
     if (description) watcher.observe(description);
@@ -261,7 +261,7 @@ function Feedback({ feedback, onFix }: { feedback: Feedback; onFix?: () => void 
             {approved ? `, ${count(approved, "approval", "approvals")}` : ""}
           </span>
         </CollapsibleTrigger>
-        {onFix && !feedback.done && (
+        {onFix && !feedback.done && (loose.length || entries.some((entry) => entry.review || entry.said)) && (
           <Button data-size="sm" onClick={onFix}>
             Address the feedback
           </Button>
