@@ -61,6 +61,7 @@ type PullNode = {
   author: { login: string; avatarUrl: string } | null;
   reviewRequests: Requests;
   latestOpinionatedReviews: Opinions;
+  writers: Opinions;
   reviews: { totalCount: number };
   reviewThreads: { totalCount: number; nodes: { isResolved: boolean }[] };
   commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
@@ -224,7 +225,7 @@ const verdictOf = (node: {
   state: string;
   isDraft: boolean;
   reviewDecision: string | null;
-  latestOpinionatedReviews: Opinions;
+  writers: Opinions;
 }): Verdict =>
   node.state === "MERGED"
     ? "merged"
@@ -234,7 +235,7 @@ const verdictOf = (node: {
         ? "draft"
         : node.reviewDecision
           ? (reviewStates[node.reviewDecision] ?? "none")
-          : decided(node.latestOpinionatedReviews);
+          : decided(node.writers);
 
 // Who was asked and has not answered, then the latest answer of each who has. A team GitHub hides from this token
 // comes back as null.
@@ -273,7 +274,8 @@ async function list(token: string, filter: string, first: number) {
                 }
               }
             }
-            latestOpinionatedReviews(first: 20, writersOnly: true) { nodes { state author { login avatarUrl } } }
+            latestOpinionatedReviews(first: 20) { nodes { state author { login avatarUrl } } }
+            writers: latestOpinionatedReviews(first: 20, writersOnly: true) { nodes { state } }
             reviews(first: 1) { totalCount }
             reviewThreads(first: 100) { totalCount nodes { isResolved } }
             commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
@@ -628,7 +630,8 @@ async function freshPull(token: string, owner: string, repository: string, numbe
         reviewRequests(first: 20) { nodes { requestedReviewer {
           ... on User { login avatarUrl } ... on Bot { login avatarUrl } ... on Team { name avatarUrl }
         } } }
-        latestOpinionatedReviews(first: 20, writersOnly: true) { nodes { state author { login avatarUrl } } }
+        latestOpinionatedReviews(first: 20) { nodes { state author { login avatarUrl } } }
+        writers: latestOpinionatedReviews(first: 20, writersOnly: true) { nodes { state } }
         assignees(first: 10) { nodes { login avatarUrl } }
         labels(first: 20) { nodes { name } }
         author { login avatarUrl }
@@ -833,7 +836,7 @@ async function headsRaw(token: string, pulls: string[]): Promise<Record<string, 
     `{ ${pulls
       .map((pull, index) => {
         const { owner, repository, number } = pullOf(pull)!;
-        return `p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repository)}) { pullRequest(number: ${number}) { title state isDraft reviewDecision latestOpinionatedReviews(first: 20, writersOnly: true) { nodes { state } } } }`;
+        return `p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repository)}) { pullRequest(number: ${number}) { title state isDraft reviewDecision writers: latestOpinionatedReviews(first: 20, writersOnly: true) { nodes { state } } } }`;
       })
       .join("\n")} }`,
   );

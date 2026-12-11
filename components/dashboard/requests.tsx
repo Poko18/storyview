@@ -72,10 +72,13 @@ const update = (next: Partial<Feed>) => {
   listeners.forEach((listener) => listener());
 };
 
+// What this page has seen, so a browser that keeps nothing still announces each request once.
+let seenKeys: string[] | null = null;
+
 async function read() {
   const next = await reviewRequests().catch(() => null);
   if (!next || !listeners.size) return;
-  const before = shown();
+  const before = seenKeys ?? shown();
   const all = [
     ...next.requests.map((item) => ({
       key: item.pull,
@@ -92,8 +95,9 @@ async function read() {
       pop: true,
     })),
   ];
+  seenKeys = all.map((item) => item.key);
   try {
-    localStorage.setItem(SHOWN, JSON.stringify(all.map((item) => item.key)));
+    localStorage.setItem(SHOWN, JSON.stringify(seenKeys));
   } catch {}
   // The first look in a browser only learns what is there: old news stays quiet.
   const fresh = before === null ? [] : all.filter((item) => item.pop && !before.includes(item.key));

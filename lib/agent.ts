@@ -835,12 +835,12 @@ function begin(pull: Target) {
 // Starts the review and returns at once. The page follows it through `status` and the terminal.
 async function start(pull: Pull, choice: Choice) {
   if (!chosen(choice)) throw new Error("Unknown agent, model or effort.");
+  // A second press while the agent works changes nothing: the page already shows it.
+  if (running(pull)) return;
   if (choice.fix) {
     const { run, place } = await ranIn(pull);
     if (run && place && !run.folder && run.agent === choice.agent) return address(pull, choice, place);
   }
-  // A second press while the agent works changes nothing: the page already shows it.
-  if (running(pull)) return;
   const { session, note, fail } = begin(pull);
   write(pull, "log", "");
   void work(pull, choice, session, note).catch(fail);
