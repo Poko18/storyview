@@ -5,7 +5,7 @@ import { expire, freshness } from "@/lib/kept";
 import { outgoing } from "@/lib/review-check";
 import { markSent, saveDraft, savedSent, type Draft } from "@/lib/review";
 import { pullName, pullOf, type Target } from "@/lib/agents";
-import { active, cleanup, heads, onward, resize, resume, start, status, stop, type } from "@/lib/agent";
+import { active, cleanup, heads, onward, queued, resize, resume, start, status, stop, type } from "@/lib/agent";
 import { dismiss, requested, waiting } from "@/lib/requests";
 import { findings, moveFinding } from "@/lib/findings";
 import { notifying, removeRule, saveRule, type Rule } from "@/lib/rules";
@@ -246,6 +246,7 @@ async function reviewRequests() {
         pop: Boolean(target) && notifying(target!, request.author).includes("app"),
         // An agent already on it: an automation started it, or you did elsewhere.
         session: sessions.get(request.pull.toLowerCase()),
+        queued: Boolean(target) && queued(target!),
       };
     }),
     notices: notices(),

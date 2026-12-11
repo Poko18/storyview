@@ -1,5 +1,5 @@
 import "server-only";
-import { start } from "@/lib/agent";
+import { due, enqueue, start } from "@/lib/agent";
 import { pullOf, type Target } from "@/lib/agents";
 import { appendLog } from "@/lib/db";
 import { adopt, warm } from "@/lib/kept";
@@ -34,13 +34,9 @@ async function check() {
     const { target } = planned(request);
     if (target) tell(target, request.author, request.title, `${request.author} asks for your review`, false);
   }
-  // ponytail: at most three automatic reviews per round, so a week of requests found at startup does not
-  // start as many agents at once. The rest are announced only. Queue them if that is ever missed.
-  arrived
-    .map(planned)
-    .filter((plan) => plan.choice)
-    .slice(0, 3)
-    .forEach((plan) => void begin(personal, plan.target!, plan.choice!));
+  // At most five agents at work at once: the other automatic reviews wait their turn, checked every round.
+  for (const plan of arrived.map(planned)) if (plan.choice) enqueue(plan.target!, plan.choice);
+  for (const { pull, choice } of due(5)) void begin(personal, pull, choice);
 }
 
 // Whether a rule starts the review of a request by itself, and with what.

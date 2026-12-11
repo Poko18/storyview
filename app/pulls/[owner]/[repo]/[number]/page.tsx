@@ -102,7 +102,7 @@ async function Detail({ params }: { params: Params }) {
   const target = { owner, repository: repo, number: Number(number) };
   const review = savedReview(target);
   // A run that failed while you were away must still say so.
-  const last = (await status(target)).steps.at(-1);
+  const { error, queued } = await status(target);
   // The folder the agent checked out, to open in VS Code on this machine.
   const { place } = await ranIn(target);
   // Everyone asked or with a verdict, then the others who reviewed, each with their latest review.
@@ -223,7 +223,8 @@ async function Detail({ params }: { params: Params }) {
         sent={savedSent(target)}
         draft={savedDraft(target)}
         running={running({ owner, repository: repo, number: Number(number) })}
-        trouble={last?.kind === "error" ? last.text : null}
+        trouble={error ?? null}
+        queued={queued}
         own={me !== "" && me === data.author.login}
         feedback={{
           reviews: data.reviews,
