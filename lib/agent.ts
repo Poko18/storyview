@@ -190,6 +190,7 @@ const key = (pull: Target) => pullName(pull).toLowerCase();
 const queue = (store.reviewQueue ??= new Map());
 const enqueue = (pull: Target, choice: Choice) => void queue.set(key(pull), [pull, choice]);
 const queued = (pull: Target) => queue.has(key(pull));
+const unqueue = (pull: Target) => void queue.delete(key(pull));
 // Drops the queued reviews `keep` says no: a request withdrawn, a pull request closed, a rule gone.
 const prune = (keep: (pull: Target) => boolean) =>
   queue.forEach(([pull]) => keep(pull) || queue.delete(key(pull)));
@@ -918,6 +919,8 @@ const chosen = (choice: Choice) =>
 function begin(pull: Target) {
   if (jobs.get(key(pull)) && !jobs.get(key(pull))!.ended)
     throw new Error("A session of this pull request is already open. End it first.");
+  // Any session of it, yours or an automation's, takes it off the queue.
+  unqueue(pull);
   const session: Session = { stopped: new AbortController(), out: "", heard: new Set(), busy: true, tools: 0 };
   jobs.set(key(pull), session);
   const note = async (step: Step) => {
@@ -938,7 +941,6 @@ function begin(pull: Target) {
 // Starts the review and returns at once. The page follows it through `status` and the terminal.
 async function start(pull: Pull, choice: Choice) {
   if (!chosen(choice)) throw new Error("Unknown agent, model or effort.");
-  queue.delete(key(pull));
   // A second press while the agent works changes nothing: the page already shows it.
   if (running(pull)) return;
   if (choice.fix) {
@@ -1304,5 +1306,6 @@ export {
   stop,
   transcript,
   type,
+  unqueue,
   withAgent,
 };
