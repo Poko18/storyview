@@ -39,6 +39,7 @@ type Pull = Target & {
   files: ChangedFile[];
   // The branch, and what people said about the change: for a session that addresses it.
   head?: string;
+  base?: string;
   reviews?: Review[];
   threads?: Thread[];
   comments?: Remark[];
@@ -255,6 +256,7 @@ async function ownClone(pull: Target, limits: { signal: AbortSignal; timeout: nu
     });
     // Another run may have cloned it first: then that clone is kept.
     await rename(work, place).catch(() => {});
+    if (!existsSync(path.join(place, ".git"))) throw new Error(`${place} is in the way of the app's clone`);
   } finally {
     await rm(work, { recursive: true, force: true });
   }
@@ -279,6 +281,15 @@ async function clone(pull: Target) {
   }
   return null;
 }
+
+// A worktree of one of the app's clones: a fix there makes commits nobody pushes.
+const appMade = (place: string) =>
+  readFile(path.join(place, ".git"), "utf8").then(
+    (text) => text.includes(CLONES),
+    () => false,
+  );
+const noFix = (pull: Target) =>
+  `There is no clone of ${pull.owner}/${pull.repository} on this computer to commit the fixes in. Clone it, then try again.`;
 
 // A worktree of the local clone at the head of the pull request. Your own branches and folders stay as they are.
 // `own`: with no clone of yours, a review reads in a clone of the app's. A fix does not: its commits would stay there.
@@ -346,6 +357,11 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
         fetching,
       );
     await installed(repository, place);
+    // The agent may diff against the base branch: in the app's clone its files are fetched now, with the token.
+    if (fetching !== limits && pull.base)
+      await exec("git", ["-C", place, "fetch", remote, pull.base], fetching)
+        .then(() => exec("git", ["-C", place, "diff", "--stat", "FETCH_HEAD...HEAD"], fetching))
+        .catch(() => {});
     await writeFile(fresh, await state());
   } catch (error) {
     // A checkout cut short, by Stop or a timeout, leaves a tree that matches nothing. It was the app's
@@ -769,6 +785,7 @@ async function work(pull: Pull, choice: Choice, session: Session, note: (step: S
   signal.throwIfAborted();
   // With no clone the agent sits in an empty folder, without tools.
   const place = found ?? worktree(pull);
+  if (choice.fix && (await appMade(place))) throw new Error(noFix(pull));
 
   const rules = standing(pull, pull.author.login, asked(pullName(pull)));
   const self = key(pull);
@@ -948,6 +965,9 @@ async function onward(pull: Pull, from: string) {
   const { run, place } = await ranIn(pull);
   if (!run || !place) throw new Error("This session is gone. Review again to start a new one.");
   const ours = !run.folder;
+  // A session that read the diff only sits in the folder the checkout makes: it ends first.
+  const blind = ours && !existsSync(`${place}.status`);
+  if (blind && live) await close(session);
   if (ours) {
     const note = async (step: Step) => appendLog(pull, JSON.stringify(step));
     if (!(await checkout(pull, note, new AbortController().signal)))
@@ -961,7 +981,7 @@ async function onward(pull: Pull, from: string) {
     "Check which of your comments were addressed, keep the ones that still apply at their line in the new code, and write the whole review again for the pull request as it is now. Say in the reply which comments were addressed.",
   ].join(" ");
   // A session that addressed the feedback could edit; it reviews again with a review's permissions.
-  if (!live || run.fix) return restart(pull, say, { fix: false });
+  if (!live || run.fix || blind) return restart(pull, say, { fix: false });
   session.moved?.(pull);
   session.busy = true;
   // Ctrl-U first: what you had half typed in the terminal goes, rather than run on into the message.
@@ -974,17 +994,20 @@ async function onward(pull: Pull, from: string) {
 // set when Claude Code starts.
 async function restart(pull: Pull, say: string, change: Partial<Choice>) {
   const session = jobs.get(key(pull));
-  if (session && !session.ended) {
-    if (session.busy) throw new Error("The agent is working. Ask again when its turn has ended.");
-    session.stopped.abort();
-    for (let wait = 0; wait < 50 && !session.ended; wait++) await new Promise((done) => setTimeout(done, 100));
-    if (!session.ended) throw new Error("The session did not close. End it and try again.");
-  }
+  if (session && !session.ended) await close(session);
   return resume(pull, say, change);
+}
+
+async function close(session: Session) {
+  if (session.busy) throw new Error("The agent is working. Ask again when its turn has ended.");
+  session.stopped.abort();
+  for (let wait = 0; wait < 50 && !session.ended; wait++) await new Promise((done) => setTimeout(done, 100));
+  if (!session.ended) throw new Error("The session did not close. End it and try again.");
 }
 
 // The feedback, taken into the session that reviewed the pull request: it knows the code already.
 async function address(pull: Pull, choice: Choice, place: string) {
+  if (await appMade(place)) throw new Error(noFix(pull));
   // None when the session had no checkout to read.
   const tree = await shape(place).catch(() => undefined);
   await mkdir(path.join(place, ".storyview"), { recursive: true });
