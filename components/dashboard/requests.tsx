@@ -25,7 +25,7 @@ const shown = () => {
     const kept = localStorage.getItem(SHOWN);
     return kept === null ? null : (JSON.parse(kept) as string[]);
   } catch {
-    return [];
+    return undefined;
   }
 };
 
@@ -72,13 +72,13 @@ const update = (next: Partial<Feed>) => {
   listeners.forEach((listener) => listener());
 };
 
-// What this page has seen, so a browser that keeps nothing still announces each request once.
+// What this page has seen, for a browser that keeps nothing: each request is still announced once.
 let seenKeys: string[] | null = null;
 
 async function read() {
   const next = await reviewRequests().catch(() => null);
   if (!next || !listeners.size) return;
-  const before = seenKeys ?? shown();
+  const before = shown() ?? seenKeys;
   const all = [
     ...next.requests.map((item) => ({
       key: item.pull,
