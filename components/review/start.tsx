@@ -56,7 +56,8 @@ function useSession(pull: Target, running: boolean, onChange: (running: boolean)
       // No answer, for example while the server restarts: the next round asks again.
       const next = await reviewStatus(pull).catch(() => null);
       if (!live || !next) return;
-      setState(next);
+      // The same answer keeps the same object: a new one would draw the whole review again every 2 seconds.
+      setState((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
       if (running !== next.running) changed(next.running);
     };
     void read();

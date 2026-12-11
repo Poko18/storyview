@@ -18,12 +18,14 @@ const run = promisify(execFile);
 // that is Script Editor. So a small app of Storyview's own posts them: built once, with the Storyview icon.
 // An applet takes no arguments, so each notification reaches it as a file to open, which it then deletes.
 const NOTIFIER = path.join(homedir(), ".storyview", "Storyview.app");
+// An app built before it carried this icon is built again.
+const ICON = path.join(NOTIFIER, "Contents", "Resources", "storyview.icns");
 const APPLET = [
   "on open theFiles",
   "repeat with theFile in theFiles",
   "set thePath to POSIX path of theFile",
   "set theLines to paragraphs of (read (POSIX file thePath) as «class utf8»)",
-  'display notification (item 1 of theLines) with title "Storyview" subtitle (item 2 of theLines)',
+  'display notification (item 1 of theLines) with title "Storyview" subtitle (item 2 of theLines) sound name "Glass"',
   'do shell script "rm -f " & quoted form of thePath',
   "end repeat",
   "end open",
@@ -32,11 +34,12 @@ const APPLET = [
 let built: Promise<boolean> | undefined;
 const notifier = () =>
   (built ??= (async () => {
-    if (existsSync(NOTIFIER)) return true;
+    if (existsSync(ICON)) return true;
     const work = await mkdtemp(path.join(path.dirname(NOTIFIER), "building-"));
     const env = { ...process.env, TMPDIR: work };
     try {
       const app = path.join(work, "Storyview.app");
+      const info = path.join(app, "Contents", "Info.plist");
       await run("osacompile", ["-o", app, ...APPLET.flatMap((line) => ["-e", line])]);
       // The app's own icon, drawn large enough to look sharp. Without it the applet's stands in.
       await (async () => {
@@ -64,13 +67,19 @@ const notifier = () =>
               ],
               { env },
             );
-        await run("iconutil", ["-c", "icns", set, "-o", path.join(app, "Contents", "Resources", "applet.icns")]);
+        // An applet with `on open` is a droplet: its Info.plist names droplet.icns and the droplet in Assets.car,
+        // which macOS prefers. So the icon gets its own name, and the asset catalog goes.
+        const resources = path.join(app, "Contents", "Resources");
+        await run("iconutil", ["-c", "icns", set, "-o", path.join(resources, "storyview.icns")]);
+        await rm(path.join(resources, "Assets.car"), { force: true });
+        await run("plutil", ["-replace", "CFBundleIconFile", "-string", "storyview", info]);
+        await run("plutil", ["-remove", "CFBundleIconName", info]).catch(() => {});
       })().catch(() => {});
-      const info = path.join(app, "Contents", "Info.plist");
       await run("plutil", ["-replace", "CFBundleIdentifier", "-string", "io.storyview.notifications", info]);
       // No icon in the Dock while it posts.
       await run("plutil", ["-replace", "LSUIElement", "-bool", "true", info]);
       await run("codesign", ["--force", "--sign", "-", app]);
+      await rm(NOTIFIER, { recursive: true, force: true });
       await rename(app, NOTIFIER);
       return true;
     } catch {
@@ -99,7 +108,7 @@ function desktop(title: string, text: string) {
         "-e",
         "on run argv",
         "-e",
-        'display notification (item 1 of argv) with title "Storyview" subtitle (item 2 of argv)',
+        'display notification (item 1 of argv) with title "Storyview" subtitle (item 2 of argv) sound name "Glass"',
         "-e",
         "end run",
         title,
