@@ -1,8 +1,27 @@
 import "server-only";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, closeSync, constants, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
-import { cp, lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import {
+  chmodSync,
+  closeSync,
+  constants,
+  existsSync,
+  openSync,
+  readFileSync,
+  readSync,
+  statSync,
+} from "node:fs";
+import {
+  cp,
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -93,7 +112,9 @@ const commands: Record<
         : ["--tools", `Read${review ? ",Write" : ""}`]),
     // A review writes one file, which the app reads, and nothing else: so the agent can talk to you in
     // plain words and keep the review up to date beside it.
-    ...(review ? ["--allowedTools", `Read(/${review})`, `Edit(/${review})`] : []),
+    ...(review
+      ? ["--allowedTools", `Read(/${review})`, `Edit(/${review})`]
+      : []),
     // Your choice, for a pull request from someone you trust: Claude Code's auto mode, where its own
     // safety check decides on each command. Tests, ssh and the network then work, also for a hidden line.
     // Otherwise what is not a read is refused without a question, so a review nobody watches goes on.
@@ -132,7 +153,10 @@ const bare = (auto: boolean) =>
 // hooks and plugins are not: `--setting-sources ""` leaves them out, and with them what restyles an
 // answer. (`disableAllHooks` would do that too, but it also turns the status line off.)
 async function settings() {
-  const file = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), ".claude"), "settings.json");
+  const file = path.join(
+    process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), ".claude"),
+    "settings.json",
+  );
   const { env, apiKeyHelper, statusLine, theme } = await readFile(file, "utf8")
     .then((text) => JSON.parse(text) ?? {})
     .catch(() => ({}));
@@ -141,7 +165,11 @@ async function settings() {
   await mkdir(path.dirname(own), { recursive: true });
   // Put in place whole: an agent of another run may be reading the file right now.
   const next = `${own}.${process.pid}.${Date.now()}`;
-  await writeFile(next, JSON.stringify({ env, apiKeyHelper, statusLine, theme }), { mode: 0o600 });
+  await writeFile(
+    next,
+    JSON.stringify({ env, apiKeyHelper, statusLine, theme }),
+    { mode: 0o600 },
+  );
   await rename(next, own);
   return own;
 }
@@ -149,7 +177,8 @@ async function settings() {
 // How to start an agent outside a terminal, with reading tools only: the same limits as a review. With
 // `edits`, for a repair, it also changes files, in auto mode.
 async function launch(model: string, effort: string, edits = false) {
-  if (!chosen({ agent: "Claude Code", model, effort })) throw new Error("Unknown model or effort.");
+  if (!chosen({ agent: "Claude Code", model, effort }))
+    throw new Error("Unknown model or effort.");
   const [command, ...flags] = commands["Claude Code"](
     models["Claude Code"][model],
     effort.toLowerCase(),
@@ -197,16 +226,29 @@ const worktree = (pull: Target) =>
 
 // Your home folder, or the folders in REVIEW_REPOS. The app's own clones are used only for reviews.
 const CLONES = path.join(homedir(), ".storyview", "clones");
-const roots = () => (process.env.REVIEW_REPOS || "~").split(":").map((root) => root.replace(/^~/, homedir()));
+const roots = () =>
+  (process.env.REVIEW_REPOS || "~")
+    .split(":")
+    .map((root) => root.replace(/^~/, homedir()));
 
 const folders = (place: string) =>
   readdir(place, { withFileTypes: true }).then(
-    (entries) => entries.filter((entry) => entry.isDirectory()).map((entry) => path.join(place, entry.name)),
+    (entries) =>
+      entries
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => path.join(place, entry.name)),
     () => [] as string[],
   );
 
 // Folders never holding a clone worth reviewing in, and slow to walk.
-const SKIP = new Set(["Library", "node_modules", "Applications", "Movies", "Music", "Pictures"]);
+const SKIP = new Set([
+  "Library",
+  "node_modules",
+  "Applications",
+  "Movies",
+  "Music",
+  "Pictures",
+]);
 
 // The clones under a folder, three levels down at most. A clone's own folders are not walked, nor hidden ones.
 async function clones(place: string, depth = 3): Promise<string[]> {
@@ -214,8 +256,20 @@ async function clones(place: string, depth = 3): Promise<string[]> {
   const git = entries.some((entry) => entry.name === ".git") ? [place] : [];
   // The folder you start from is walked even when it is a clone itself, like a home folder kept in git.
   if ((git.length && depth < 3) || !depth) return git;
-  const inner = entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith(".") && !SKIP.has(entry.name));
-  return [...git, ...(await Promise.all(inner.map((entry) => clones(path.join(place, entry.name), depth - 1)))).flat()];
+  const inner = entries.filter(
+    (entry) =>
+      (entry.isDirectory() || entry.isSymbolicLink()) &&
+      !entry.name.startsWith(".") &&
+      !SKIP.has(entry.name),
+  );
+  return [
+    ...git,
+    ...(
+      await Promise.all(
+        inner.map((entry) => clones(path.join(place, entry.name), depth - 1)),
+      )
+    ).flat(),
+  ];
 }
 
 // The GitHub token for git over https, sent to github.com only. In the environment, where no process list shows it.
@@ -230,18 +284,34 @@ const auth = (): Record<string, string> => {
 };
 
 // A clone of the app's own, for a repository you have not cloned. Made once, then fetched into like yours.
-async function ownClone(pull: Target, limits: { signal: AbortSignal; timeout: number; env: NodeJS.ProcessEnv }) {
-  const place = path.join(CLONES, pull.owner.toLowerCase(), pull.repository.toLowerCase());
-  if (existsSync(path.join(place, ".git"))) return { repository: place, remote: "origin" };
+async function ownClone(
+  pull: Target,
+  limits: { signal: AbortSignal; timeout: number; env: NodeJS.ProcessEnv },
+) {
+  const place = path.join(
+    CLONES,
+    pull.owner.toLowerCase(),
+    pull.repository.toLowerCase(),
+  );
+  if (existsSync(path.join(place, ".git")))
+    return { repository: place, remote: "origin" };
   // Hidden, so no other run finds it while it is half made.
   const work = path.join(CLONES, `.${randomUUID()}`);
   await mkdir(path.dirname(place), { recursive: true });
   try {
-    await exec("git", ["clone", "--no-checkout", `https://github.com/${pull.owner}/${pull.repository}.git`, work], {
-      ...limits,
-      env: { ...limits.env, ...auth() },
-      timeout: 1_800_000,
-    });
+    await exec(
+      "git",
+      [
+        "clone",
+        "--no-checkout",
+        `https://github.com/${pull.owner}/${pull.repository}.git`,
+        work,
+      ],
+      {
+        ...limits,
+        env: { ...limits.env, ...auth() },
+      },
+    );
     // Another run may have cloned it first: then that clone is kept.
     await rename(work, place).catch(() => {});
   } finally {
@@ -255,14 +325,20 @@ async function clone(pull: Target) {
   const wanted = `${pull.owner}/${pull.repository}`.toLowerCase();
   for (const root of roots()) {
     for (const place of await clones(root)) {
-      const config = await readFile(path.join(place, ".git", "config"), "utf8").catch(() => "");
+      const config = await readFile(
+        path.join(place, ".git", "config"),
+        "utf8",
+      ).catch(() => "");
       // Any remote: in a clone of your fork the repository of the pull request is often `upstream`.
-      for (const [, remote, url] of config.matchAll(/\[remote "([^"]+)"\][^[]*?^\s*url\s*=\s*(\S+)/gm)) {
+      for (const [, remote, url] of config.matchAll(
+        /\[remote "([^"]+)"\][^[]*?^\s*url\s*=\s*(\S+)/gm,
+      )) {
         const tail = url
           .toLowerCase()
           .replace(/\/$/, "")
           .replace(/\.git$/, "");
-        if (tail.endsWith("/" + wanted) || tail.endsWith(":" + wanted)) return { repository: place, remote };
+        if (tail.endsWith("/" + wanted) || tail.endsWith(":" + wanted))
+          return { repository: place, remote };
       }
     }
   }
@@ -270,36 +346,78 @@ async function clone(pull: Target) {
 }
 
 // A worktree of the local clone at the head of the pull request. Your own branches and folders stay as they are.
-async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal: AbortSignal) {
+// `own`: with no clone of yours, a review reads in a clone of the app's. A fix does not: its commits would stay there.
+async function checkout(
+  pull: Pull,
+  note: (step: Step) => Promise<void>,
+  signal: AbortSignal,
+  own = true,
+) {
   // Every git call ends on Stop, and by itself when it hangs: a run that never ends locks the pull request.
   // And none may ask for a password on the server's terminal, where nobody answers. Your ssh command
   // stays as it is, so a key that asks for its passphrase there still waits for the timeout.
-  const limits = { signal, timeout: 300_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } };
-  await note({ kind: "note", text: `Looking for a local clone of ${pull.owner}/${pull.repository}` });
+  const limits = {
+    signal,
+    timeout: 300_000,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+  };
+  await note({
+    kind: "note",
+    text: `Looking for a local clone of ${pull.owner}/${pull.repository}`,
+  });
   let found = await clone(pull);
+  if (!found && !own) return null;
   if (!found) {
-    await note({ kind: "note", text: `No clone of ${pull.owner}/${pull.repository} here, so the app uses one of its own` });
+    await note({
+      kind: "note",
+      text: `No clone of ${pull.owner}/${pull.repository} here, so the app uses one of its own`,
+    });
     found = await ownClone(pull, limits).catch(async (error) => {
       signal.throwIfAborted();
-      const why = error instanceof Error ? error.message.trim().split("\n").at(-1) : String(error);
-      await note({ kind: "note", text: `Could not clone it (${why}), so the agent reads the diff only.` });
+      const why =
+        error instanceof Error
+          ? error.message.trim().split("\n").at(-1)
+          : String(error);
+      await note({
+        kind: "note",
+        text: `Could not clone it (${why}), so the agent reads the diff only.`,
+      });
       return null;
     });
     if (!found) return null;
   }
   const { repository, remote } = found;
   const place = worktree(pull);
-  await note({ kind: "note", text: `Fetching the pull request into a worktree of ${repository}` });
+  await note({
+    kind: "note",
+    text: `Fetching the pull request into a worktree of ${repository}`,
+  });
   try {
     // The app's token goes only to its own clones: yours keep the credentials they have.
-    const env = repository.startsWith(CLONES) ? { ...limits.env, ...auth() } : limits.env;
-    await exec("git", ["-C", repository, "fetch", remote, `pull/${pull.number}/head`], { ...limits, env });
+    const env = repository.startsWith(CLONES)
+      ? { ...limits.env, ...auth() }
+      : limits.env;
+    await exec(
+      "git",
+      ["-C", repository, "fetch", remote, `pull/${pull.number}/head`],
+      { ...limits, env },
+    );
     // The commit the diff was read at, not whatever the fetch brought: the agent must see the same code.
-    await exec("git", ["-C", repository, "cat-file", "-e", `${pull.sha}^{commit}`], limits);
+    await exec(
+      "git",
+      ["-C", repository, "cat-file", "-e", `${pull.sha}^{commit}`],
+      limits,
+    );
   } catch (error) {
     signal.throwIfAborted();
-    const why = error instanceof Error ? error.message.trim().split("\n").at(-1) : String(error);
-    await note({ kind: "note", text: `Could not fetch the pull request (${why}), so the agent reads the diff only.` });
+    const why =
+      error instanceof Error
+        ? error.message.trim().split("\n").at(-1)
+        : String(error);
+    await note({
+      kind: "note",
+      text: `Could not fetch the pull request (${why}), so the agent reads the diff only.`,
+    });
     return null;
   }
   // A worktree you resumed a session in may hold your own changes. The agent must not judge them as part
@@ -318,17 +436,34 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
     () => false,
   );
   if (exists && (await state().catch(() => null)) !== before)
-    throw new Error(`The worktree ${place} has changes of its own. Move them, or delete the worktree.`);
+    throw new Error(
+      `The worktree ${place} has changes of its own. Move them, or delete the worktree.`,
+    );
   await mkdir(path.dirname(place), { recursive: true });
   // No git hooks: a clone can point its hooks at a folder inside the tree, which here is the author's.
   const quiet = ["-c", "core.hooksPath=/dev/null"];
   try {
-    if (exists) await exec("git", [...quiet, "-C", place, "checkout", "--force", "--detach", pull.sha], limits);
+    if (exists)
+      await exec(
+        "git",
+        [...quiet, "-C", place, "checkout", "--force", "--detach", pull.sha],
+        limits,
+      );
     // By force: git may still list this path from a worktree whose folder was deleted by hand.
     else
       await exec(
         "git",
-        [...quiet, "-C", repository, "worktree", "add", "--force", "--detach", place, pull.sha],
+        [
+          ...quiet,
+          "-C",
+          repository,
+          "worktree",
+          "add",
+          "--force",
+          "--detach",
+          place,
+          pull.sha,
+        ],
         limits,
       );
     await installed(repository, place);
@@ -356,11 +491,18 @@ async function installed(repository: string, place: string) {
     // A link left by an earlier version of the app shared the clone's packages. The copy replaces it.
     if (there?.isSymbolicLink()) await rm(to).catch(() => {});
     else if (there) continue;
-    const ignored = await exec("git", ["-C", place, "check-ignore", "-q", `${name}/`], { timeout: 60_000 }).then(
+    const ignored = await exec(
+      "git",
+      ["-C", place, "check-ignore", "-q", `${name}/`],
+      { timeout: 60_000 },
+    ).then(
       () => true,
       () => false,
     );
-    if (ignored) await cloned(from, to).catch(() => rm(to, { recursive: true, force: true }));
+    if (ignored)
+      await cloned(from, to).catch(() =>
+        rm(to, { recursive: true, force: true }),
+      );
   }
 }
 
@@ -371,7 +513,11 @@ const CLONE =
 // with the links inside left as they are, so a workspace link still points into this checkout.
 async function cloned(from: string, to: string) {
   if (process.platform !== "darwin")
-    return cp(from, to, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE_FORCE });
+    return cp(from, to, {
+      recursive: true,
+      verbatimSymlinks: true,
+      mode: constants.COPYFILE_FICLONE_FORCE,
+    });
   await exec("xcode-select", ["-p"], { timeout: 10_000 });
   await exec("/usr/bin/python3", ["-c", CLONE, from, to], { timeout: 60_000 });
 }
@@ -381,7 +527,12 @@ const SHARED =
 
 // What a session that addresses the feedback on a pull request is asked to do, with the feedback that is
 // still open: threads not resolved, and the reviews and comments with words in them.
-const feedbackPrompt = (pull: Pull, place: string | null, remote?: string, extra?: string) => {
+const feedbackPrompt = (
+  pull: Pull,
+  place: string | null,
+  remote?: string,
+  extra?: string,
+) => {
   const by = (said: Remark) => `@${said.author.login}: ${said.body.trim()}`;
   const threads = (pull.threads ?? []).filter((thread) => !thread.resolved);
   return [
@@ -398,12 +549,17 @@ const feedbackPrompt = (pull: Pull, place: string | null, remote?: string, extra
     `${pull.owner}/${pull.repository} #${pull.number}: ${pull.title}`,
     ...(pull.reviews ?? [])
       .filter((review) => review.body.trim())
-      .map((review) => `Review (${review.state.toLowerCase().replace("_", " ")}) by ${by({ ...review, url: "" })}`),
+      .map(
+        (review) =>
+          `Review (${review.state.toLowerCase().replace("_", " ")}) by ${by({ ...review, url: "" })}`,
+      ),
     ...threads.map(
       (thread) =>
         `Thread on ${thread.path}${thread.line ? `:${thread.line}` : ""}${thread.outdated ? " (on an older version of the code)" : ""}:\n${thread.comments.map((said) => `- ${by(said)}`).join("\n")}`,
     ),
-    ...(pull.comments ?? []).filter((said) => said.body.trim()).map((said) => `Comment by ${by(said)}`),
+    ...(pull.comments ?? [])
+      .filter((said) => said.body.trim())
+      .map((said) => `Comment by ${by(said)}`),
   ].join("\n\n");
 };
 
@@ -415,14 +571,18 @@ const numbered = (files: ChangedFile[]) =>
         `### ${file.path} (${file.status})\nold\tnew\n` +
         (file.patch
           ? parse(file.patch)
-              .map((line) => `${line.before ?? ""}\t${line.after ?? ""}\t${line.text}`)
+              .map(
+                (line) =>
+                  `${line.before ?? ""}\t${line.after ?? ""}\t${line.text}`,
+              )
               .join("\n")
           : "(no text diff)"),
     )
     .join("\n\n");
 
 // What the app itself says in the terminal, before Claude Code draws there.
-const say = (session: Session, text: string) => tell(session, `\x1b[2m# ${text}\x1b[0m\r\n`);
+const say = (session: Session, text: string) =>
+  tell(session, `\x1b[2m# ${text}\x1b[0m\r\n`);
 function tell(session: Session, text: string) {
   // ponytail: the last megabyte is kept. A terminal that scrolled further back starts there.
   session.out = (session.out + text).slice(-1_000_000);
@@ -432,30 +592,52 @@ function tell(session: Session, text: string) {
 // Claude Code writes every message of a session to a file of that name, under a folder named after
 // where it runs. The app reads the review from there, so the terminal stays Claude Code's own.
 async function transcript(id: string) {
-  const root = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), ".claude"), "projects");
+  const root = path.join(
+    process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), ".claude"),
+    "projects",
+  );
   for (const folder of await readdir(root).catch(() => [] as string[])) {
     const file = path.join(root, folder, `${id}.jsonl`);
     if (await readFile(file).then(Boolean, () => false)) return file;
   }
 }
 
-type Block = { type: string; text?: string; name?: string; input?: Record<string, unknown> };
-type Said = { type: string; message?: { id?: string; stop_reason?: string; content?: string | Block[] } };
+type Block = {
+  type: string;
+  text?: string;
+  name?: string;
+  input?: Record<string, unknown>;
+};
+type Said = {
+  type: string;
+  message?: { id?: string; stop_reason?: string; content?: string | Block[] };
+};
 
 // A tool call in a few words: "Read agent.ts", "Grep saveReview".
 function named(block: Block) {
   const input = block.input ?? {};
-  const about = input.file_path ? path.basename(String(input.file_path)) : (input.pattern ?? input.command ?? "");
+  const about = input.file_path
+    ? path.basename(String(input.file_path))
+    : (input.pattern ?? input.command ?? "");
   return `${block.name} ${String(about).split("\n")[0]}`.trim().slice(0, 80);
 }
 
 // Follows the session's messages: when the agent's turn ends, the review it wrote in that turn is saved.
 // An agent of an older session answers with the review instead, so its last message is read when it wrote none.
-function follow(pull: Pull, session: Session, id: string, choice: Choice, place: string, resumed: boolean) {
+function follow(
+  pull: Pull,
+  session: Session,
+  id: string,
+  choice: Choice,
+  place: string,
+  resumed: boolean,
+) {
   // A session you resume is one you are in: what it says next is said to you.
   session.told ||= resumed;
   const diff = (at: Pull) =>
-    Object.fromEntries(at.files.map((file) => [file.path, file.patch ? parse(file.patch) : []]));
+    Object.fromEntries(
+      at.files.map((file) => [file.path, file.patch ? parse(file.patch) : []]),
+    );
   let lines = diff(pull);
   let head = pull.commit;
   session.moved = (next) => {
@@ -502,20 +684,27 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
         continue;
       }
       const content = said.message?.content;
-      const texts = typeof content === "string" ? [content] : (content ?? []).map((block) => block.text ?? "");
+      const texts =
+        typeof content === "string"
+          ? [content]
+          : (content ?? []).map((block) => block.text ?? "");
       for (const block of typeof content === "string" ? [] : (content ?? []))
         if (said.type === "assistant" && block.type === "tool_use") {
           session.tools += 1;
           session.last = named(block);
         }
       // Something you typed, not the result of a tool.
-      if (said.type === "user" && texts.some(Boolean)) [session.busy, session.asks] = [true, false];
-      if (said.type !== "assistant" || said.message?.stop_reason !== "end_turn") continue;
+      if (said.type === "user" && texts.some(Boolean))
+        [session.busy, session.asks] = [true, false];
+      if (said.type !== "assistant" || said.message?.stop_reason !== "end_turn")
+        continue;
       const again = Boolean(said.message.id) && said.message.id === ended;
       ended = said.message.id;
       session.busy = false;
       // A question near the end, also in bold or quotes, or followed by the options to pick from.
-      session.asks = /\?[*_"'”)\]]*\s*$/m.test((texts.at(-1) ?? "").slice(-400));
+      session.asks = /\?[*_"'”)\]]*\s*$/m.test(
+        (texts.at(-1) ?? "").slice(-400),
+      );
       // Counted at the end of every turn, so a session that goes on keeps its numbers right.
       void readFile(file, "utf8")
         .then((all) => saveUsage(pullName(pull), id, all))
@@ -536,7 +725,9 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
           // An answer to a question is not a review, and leaves the saved one as it is.
           saveReview(pull, {
             ...fitted(
-              answer(fresh ? readFileSync(written, "utf8") : (texts.at(-1) ?? "")),
+              answer(
+                fresh ? readFileSync(written, "utf8") : (texts.at(-1) ?? ""),
+              ),
               lines,
               keepShots(pull, place),
             ),
@@ -547,16 +738,28 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
             createdAt: new Date().toISOString(),
             head,
           });
-          appendLog(pull, JSON.stringify({ kind: "done", text: "Review saved." }));
+          appendLog(
+            pull,
+            JSON.stringify({ kind: "done", text: "Review saved." }),
+          );
           saved = true;
         } catch {
           if (choice.unattended && !again)
-            appendLog(pull, JSON.stringify({ kind: "error", text: "The agent ended its turn without a review." }));
+            appendLog(
+              pull,
+              JSON.stringify({
+                kind: "error",
+                text: "The agent ended its turn without a review.",
+              }),
+            );
         }
       // A question before the review is the agent stuck on you. An automatic review ends after this turn,
       // so you hear that it ended instead, and can resume it to answer.
       const fixed = Boolean(choice.fix) && !session.asks;
-      if (!session.told && (saved || fixed || session.asks || choice.unattended))
+      if (
+        !session.told &&
+        (saved || fixed || session.asks || choice.unattended)
+      )
         notify(
           pull,
           pull.author.login,
@@ -595,11 +798,20 @@ function helper() {
 
 // A session with no terminal: the app writes what a run outside a terminal does, for the page to show.
 function narrate(target: Target) {
-  const session: Session = { stopped: new AbortController(), out: "", heard: new Set(), busy: true, tools: 0 };
+  const session: Session = {
+    stopped: new AbortController(),
+    out: "",
+    heard: new Set(),
+    busy: true,
+    tools: 0,
+  };
   jobs.set(key(target), session);
   return {
     say: (text: string, dim = false) =>
-      tell(session, `${dim ? "\x1b[2m" : ""}${text.replace(/\r?\n/g, "\r\n")}${dim ? "\x1b[0m" : ""}\r\n`),
+      tell(
+        session,
+        `${dim ? "\x1b[2m" : ""}${text.replace(/\r?\n/g, "\r\n")}${dim ? "\x1b[0m" : ""}\r\n`,
+      ),
     end() {
       session.busy = false;
       session.ended = true;
@@ -628,7 +840,16 @@ async function reopen(
     tools: 0,
   };
   jobs.set(key(target), session);
-  spawnTerm(session, target, id, label, place, [command, ...flags, "--resume", id], env, "Continue it to go on.");
+  spawnTerm(
+    session,
+    target,
+    id,
+    label,
+    place,
+    [command, ...flags, "--resume", id],
+    env,
+    "Continue it to go on.",
+  );
 }
 
 // Claude Code in a terminal of `session`. When it exits, the tokens it used are counted under `label`: a
@@ -667,7 +888,10 @@ function spawnTerm(
 // Whether a session is open, and whether the agent works in it.
 const sessionState = (target: Target) => {
   const session = jobs.get(key(target));
-  return { live: Boolean(session && !session.ended), busy: Boolean(session?.busy) };
+  return {
+    live: Boolean(session && !session.ended),
+    busy: Boolean(session?.busy),
+  };
 };
 
 // Claude Code in a terminal, in the worktree. With `resume` it goes on from an earlier session.
@@ -702,7 +926,11 @@ async function open(
       ...flags,
       ...(resume
         ? ["--resume", id, ...(first ? [first] : [])]
-        : ["--session-id", id, "Read the file .storyview/prompt.md in this folder and do what it says."]),
+        : [
+            "--session-id",
+            id,
+            "Read the file .storyview/prompt.md in this folder and do what it says.",
+          ]),
     ],
     bare(Boolean(choice.auto)),
     "Resume it to go on.",
@@ -712,7 +940,13 @@ async function open(
   if (choice.unattended)
     setTimeout(() => {
       if (session.ended || session.stopped.signal.aborted) return;
-      appendLog(pull, JSON.stringify({ kind: "error", text: "The automatic review did not finish in 45 minutes." }));
+      appendLog(
+        pull,
+        JSON.stringify({
+          kind: "error",
+          text: "The automatic review did not finish in 45 minutes.",
+        }),
+      );
       session.stopped.abort();
     }, 45 * 60_000).unref();
   // How the session was started, to resume it after it ends or the server restarts.
@@ -725,7 +959,11 @@ async function open(
         extra: undefined,
         unattended: undefined,
         test:
-          choice.test || /\b(test\w*|benchmark\w*|run|try|verify|prove|proof)\b/i.test(choice.extra ?? "") || undefined,
+          choice.test ||
+          /\b(test\w*|benchmark\w*|run|try|verify|prove|proof)\b/i.test(
+            choice.extra ?? "",
+          ) ||
+          undefined,
         id,
       }),
     }),
@@ -738,7 +976,9 @@ async function open(
 async function saveImages(body: string, folder: string, signal: AbortSignal) {
   const saved: { file: string; src: string; alt: string }[] = [];
   for (const image of described(body).slice(0, 10)) {
-    const got = await fetchImage(image.src, token(), signal).catch(() => undefined);
+    const got = await fetchImage(image.src, token(), signal).catch(
+      () => undefined,
+    );
     signal.throwIfAborted();
     if (!got) continue;
     const file = `${saved.length + 1}.${got.type.split("/")[1]?.replace(/\W.*$/, "") || "png"}`;
@@ -749,9 +989,14 @@ async function saveImages(body: string, folder: string, signal: AbortSignal) {
   return saved;
 }
 
-async function work(pull: Pull, choice: Choice, session: Session, note: (step: Step) => Promise<void>) {
+async function work(
+  pull: Pull,
+  choice: Choice,
+  session: Session,
+  note: (step: Step) => Promise<void>,
+) {
   const signal = session.stopped.signal;
-  const found = await checkout(pull, note, signal);
+  const found = await checkout(pull, note, signal, !choice.fix);
   signal.throwIfAborted();
   // With no clone the agent sits in an empty folder, without tools.
   const place = found ?? worktree(pull);
@@ -761,9 +1006,18 @@ async function work(pull: Pull, choice: Choice, session: Session, note: (step: S
   const others = [
     ...new Map(
       [
-        ...requested().map((row) => [row.pull.toLowerCase(), `- ${row.pull}: ${row.title} (by ${row.author})`]),
-        ...active().map((row) => [row.pull.toLowerCase(), `- ${row.pull}: reviewed in another session`]),
-      ].filter(([name]) => name !== self && !name.startsWith("-/")) as [string, string][],
+        ...requested().map((row) => [
+          row.pull.toLowerCase(),
+          `- ${row.pull}: ${row.title} (by ${row.author})`,
+        ]),
+        ...active().map((row) => [
+          row.pull.toLowerCase(),
+          `- ${row.pull}: reviewed in another session`,
+        ]),
+      ].filter(([name]) => name !== self && !name.startsWith("-/")) as [
+        string,
+        string,
+      ][],
     ).values(),
   ].slice(0, 20);
   if (choice.fix) {
@@ -779,9 +1033,18 @@ async function work(pull: Pull, choice: Choice, session: Session, note: (step: S
     });
     return open(pull, session, choice, place, Boolean(found));
   }
-  const skill = await readFile(path.join(process.cwd(), "skills", "storyview", "SKILL.md"), "utf8");
+  const skill = await readFile(
+    path.join(process.cwd(), "skills", "storyview", "SKILL.md"),
+    "utf8",
+  );
   // The agent looks at an image as a file, so the description's are saved in the checkout for it.
-  const images = found ? await saveImages(pull.body, path.join(place, ".storyview", "images"), signal) : [];
+  const images = found
+    ? await saveImages(
+        pull.body,
+        path.join(place, ".storyview", "images"),
+        signal,
+      )
+    : [];
   const prompt = [
     "Review the pull request below by the rules of this skill.",
     "The app has collected the facts for you and saves the review itself, so skip steps 1 and 5.",
@@ -819,7 +1082,11 @@ async function work(pull: Pull, choice: Choice, session: Session, note: (step: S
           'This pull request is the reviewer\'s own. GitHub lets its author only comment on it, so the verdict is "comment". Write for an author checking their own change before others review it: what to fix or test, and what a reviewer will ask.',
         ]
       : []),
-    ...(rules ? [`The reviewer's standing rules for this pull request. Follow them:\n${rules}`] : []),
+    ...(rules
+      ? [
+          `The reviewer's standing rules for this pull request. Follow them:\n${rules}`,
+        ]
+      : []),
     ...(choice.extra?.trim()
       ? [
           `The reviewer asks, for this review:\n${choice.extra.trim()}\n\nAnswer it in the "reply" field: what you did about it and what you found, with the numbers.`,
@@ -829,14 +1096,17 @@ async function work(pull: Pull, choice: Choice, session: Session, note: (step: S
     `${pull.owner}/${pull.repository} #${pull.number}`,
     `Title: ${pull.title}`,
     `Description:\n${pull.body}`,
-    ...(pull.changedFiles > pull.files.length || pull.files.some((file) => !file.patch)
+    ...(pull.changedFiles > pull.files.length ||
+    pull.files.some((file) => !file.patch)
       ? [
           `The diff below is not the whole change: ${pull.changedFiles} files changed, ${pull.files.length} are listed, and a file that is large or binary has no lines. Read the rest in the checkout if you can, and say in "reason" what you did not see.`,
         ]
       : []),
     `Diff, with line numbers:\n${numbered(pull.files)}`,
     // Their titles are other people's too, so they sit after the line.
-    ...(others.length ? [`Other pull requests waiting for this reviewer:\n${others.join("\n")}`] : []),
+    ...(others.length
+      ? [`Other pull requests waiting for this reviewer:\n${others.join("\n")}`]
+      : []),
   ].join("\n\n");
 
   // In a file, not on the command line: a diff can be longer than a command line may be.
@@ -862,8 +1132,16 @@ const chosen = (choice: Choice) =>
 
 function begin(pull: Target) {
   if (jobs.get(key(pull)) && !jobs.get(key(pull))!.ended)
-    throw new Error("A session of this pull request is already open. End it first.");
-  const session: Session = { stopped: new AbortController(), out: "", heard: new Set(), busy: true, tools: 0 };
+    throw new Error(
+      "A session of this pull request is already open. End it first.",
+    );
+  const session: Session = {
+    stopped: new AbortController(),
+    out: "",
+    heard: new Set(),
+    busy: true,
+    tools: 0,
+  };
   jobs.set(key(pull), session);
   const note = async (step: Step) => {
     appendLog(pull, JSON.stringify(step));
@@ -874,7 +1152,11 @@ function begin(pull: Target) {
     session.busy = false;
     return note({
       kind: "error",
-      text: session.stopped.signal.aborted ? "Stopped." : error instanceof Error ? error.message : String(error),
+      text: session.stopped.signal.aborted
+        ? "Stopped."
+        : error instanceof Error
+          ? error.message
+          : String(error),
     });
   };
   return { session, note, fail };
@@ -887,7 +1169,8 @@ async function start(pull: Pull, choice: Choice) {
   if (running(pull)) return;
   if (choice.fix) {
     const { run, place } = await ranIn(pull);
-    if (run && place && !run.folder && run.agent === choice.agent) return address(pull, choice, place);
+    if (run && place && !run.folder && run.agent === choice.agent)
+      return address(pull, choice, place);
   }
   const { session, note, fail } = begin(pull);
   write(pull, "log", "");
@@ -898,7 +1181,8 @@ async function start(pull: Pull, choice: Choice) {
 // Where the last session ran: the app's worktree, or the folder of a session that reviewed with the skill.
 async function ranIn(pull: Target) {
   const made = logged(pull).findLast((step) => step.kind === "run");
-  const run = made && (JSON.parse(made.text) as Choice & { id: string; folder?: string });
+  const run =
+    made && (JSON.parse(made.text) as Choice & { id: string; folder?: string });
   const place = run?.folder || worktree(pull);
   const there = await readdir(place).then(
     () => true,
@@ -909,14 +1193,17 @@ async function ranIn(pull: Target) {
 
 async function resume(pull: Pull, say?: string, change?: Partial<Choice>) {
   const { run, place } = await ranIn(pull);
-  if (!run || !place) throw new Error("This session is gone. Review again to start a new one.");
+  if (!run || !place)
+    throw new Error("This session is gone. Review again to start a new one.");
   // `folder` stays in: the run logged when it opens again needs it for the next time.
   const { id, ...was } = run;
   const choice = { ...was, ...change };
   if (!chosen(choice)) throw new Error("Unknown agent, model or effort.");
   const { session, fail } = begin(pull);
   session.busy = Boolean(say);
-  const tree = await exec("git", ["-C", place, "rev-parse", "--git-dir"], { timeout: 60_000 }).then(
+  const tree = await exec("git", ["-C", place, "rev-parse", "--git-dir"], {
+    timeout: 60_000,
+  }).then(
     () => true,
     () => false,
   );
@@ -930,14 +1217,18 @@ async function resume(pull: Pull, say?: string, change?: Partial<Choice>) {
 async function onward(pull: Pull, from: string) {
   const session = jobs.get(key(pull));
   const live = session && !session.ended;
-  if (live && session.busy) throw new Error("The agent is working. Ask again when its turn has ended.");
+  if (live && session.busy)
+    throw new Error("The agent is working. Ask again when its turn has ended.");
   const { run, place } = await ranIn(pull);
-  if (!run || !place) throw new Error("This session is gone. Review again to start a new one.");
+  if (!run || !place)
+    throw new Error("This session is gone. Review again to start a new one.");
   const ours = !run.folder;
   if (ours) {
     const note = async (step: Step) => appendLog(pull, JSON.stringify(step));
     if (!(await checkout(pull, note, new AbortController().signal)))
-      throw new Error("The new commits could not be fetched into the worktree.");
+      throw new Error(
+        "The new commits could not be fetched into the worktree.",
+      );
   }
   const say = [
     `New commits were pushed since your review at ${from}.`,
@@ -961,10 +1252,15 @@ async function onward(pull: Pull, from: string) {
 async function restart(pull: Pull, say: string, change: Partial<Choice>) {
   const session = jobs.get(key(pull));
   if (session && !session.ended) {
-    if (session.busy) throw new Error("The agent is working. Ask again when its turn has ended.");
+    if (session.busy)
+      throw new Error(
+        "The agent is working. Ask again when its turn has ended.",
+      );
     session.stopped.abort();
-    for (let wait = 0; wait < 50 && !session.ended; wait++) await new Promise((done) => setTimeout(done, 100));
-    if (!session.ended) throw new Error("The session did not close. End it and try again.");
+    for (let wait = 0; wait < 50 && !session.ended; wait++)
+      await new Promise((done) => setTimeout(done, 100));
+    if (!session.ended)
+      throw new Error("The session did not close. End it and try again.");
   }
   return resume(pull, say, change);
 }
@@ -976,17 +1272,26 @@ async function address(pull: Pull, choice: Choice, place: string) {
   await mkdir(path.join(place, ".storyview"), { recursive: true });
   await writeFile(
     path.join(place, ".storyview", "feedback.md"),
-    feedbackPrompt(pull, tree === undefined ? null : place, (await clone(pull))?.remote, choice.extra),
+    feedbackPrompt(
+      pull,
+      tree === undefined ? null : place,
+      (await clone(pull))?.remote,
+      choice.extra,
+    ),
   );
   // Its commits are kept from a later checkout, as in a new session that addresses the feedback.
   if (tree !== undefined) await writeFile(`${place}.status`, tree);
   const { model, effort, auto } = choice;
-  return restart(pull, "Read the file .storyview/feedback.md in this folder and do what it says.", {
-    model,
-    effort,
-    auto,
-    fix: true,
-  });
+  return restart(
+    pull,
+    "Read the file .storyview/feedback.md in this folder and do what it says.",
+    {
+      model,
+      effort,
+      auto,
+      fix: true,
+    },
+  );
 }
 
 const logged = (pull: Target) =>
@@ -1001,7 +1306,11 @@ const running = (pull: Target) => Boolean(jobs.get(key(pull))?.busy);
 const active = () =>
   [...jobs]
     .filter(([, session]) => !session.ended)
-    .map(([pull, session]) => ({ pull, busy: session.busy, asks: Boolean(session.asks) }));
+    .map(([pull, session]) => ({
+      pull,
+      busy: session.busy,
+      asks: Boolean(session.asks),
+    }));
 
 // The agent's part of each pull request. It is local and changes without GitHub knowing, so it is read on
 // every request.
@@ -1040,29 +1349,59 @@ async function status(pull: Target) {
   const saved = last?.kind === "done";
   const error = last?.kind === "error" ? last.text : undefined;
   // Said by `checkout` when the agent got no checkout to read.
-  const blind = steps.find((step) => step.text.includes("reads the diff only"))?.text;
+  const blind = steps.find((step) =>
+    step.text.includes("reads the diff only"),
+  )?.text;
   const live = Boolean(session && !session.ended);
-  const at = (done: boolean, active: boolean): "done" | "active" | "todo" | "failed" =>
+  const at = (
+    done: boolean,
+    active: boolean,
+  ): "done" | "active" | "todo" | "failed" =>
     done ? "done" : active ? "active" : error ? "failed" : "todo";
   return {
     // The run as a list of steps, for the page to tick off.
     tasks: [
       {
         label: "Check out the pull request",
-        note: blind ?? (started ? undefined : (error ?? steps.findLast((step) => step.kind === "note")?.text)),
+        note:
+          blind ??
+          (started
+            ? undefined
+            : (error ?? steps.findLast((step) => step.kind === "note")?.text)),
         state: blind ? "failed" : at(started, live),
       },
       {
-        label: run?.fix ? "Address the feedback" : "Read the code and judge the change",
+        label: run?.fix
+          ? "Address the feedback"
+          : "Read the code and judge the change",
         note: started
-          ? (error ?? (session?.tools ? `${session.tools} tool calls, last: ${session.last}` : undefined))
+          ? (error ??
+            (session?.tools
+              ? `${session.tools} tool calls, last: ${session.last}`
+              : undefined))
           : undefined,
         // Fixes are done when the agent's turn ends: there is no review to wait for.
-        state: at(run?.fix ? started && !session?.busy && !error : saved, started && Boolean(session?.busy)),
+        state: at(
+          run?.fix ? started && !session?.busy && !error : saved,
+          started && Boolean(session?.busy),
+        ),
       },
-      ...(run?.test && !run.fix ? [{ label: "Test it, as you asked", state: at(saved, started && live) }] : []),
-      ...(run?.fix ? [] : [{ label: "Save the review", state: at(saved, false) }]),
-    ] satisfies { label: string; note?: string; state: "done" | "active" | "todo" | "failed" }[],
+      ...(run?.test && !run.fix
+        ? [
+            {
+              label: "Test it, as you asked",
+              state: at(saved, started && live),
+            },
+          ]
+        : []),
+      ...(run?.fix
+        ? []
+        : [{ label: "Save the review", state: at(saved, false) }]),
+    ] satisfies {
+      label: string;
+      note?: string;
+      state: "done" | "active" | "todo" | "failed";
+    }[],
     running: Boolean(session?.busy),
     // Claude Code is open in its terminal, working or waiting.
     live,
@@ -1085,7 +1424,11 @@ function stop(pull: Target) {
 }
 
 // What the terminal has shown so far, and every piece after it, until `signal` ends.
-function listen(pull: Target, hear: (text: string) => void, signal: AbortSignal) {
+function listen(
+  pull: Target,
+  hear: (text: string) => void,
+  signal: AbortSignal,
+) {
   // A session that starts later is found too: the page may be open before the review begins.
   let session: Session | undefined;
   const attach = () => {
@@ -1133,7 +1476,11 @@ async function sessions() {
                 ? "ended"
                 : "none",
           model: made ? (JSON.parse(made.text) as Choice).model : undefined,
-          reviewedAt: (JSON.parse(read(pull, "review") ?? "null") as { createdAt?: string } | null)?.createdAt,
+          reviewedAt: (
+            JSON.parse(read(pull, "review") ?? "null") as {
+              createdAt?: string;
+            } | null
+          )?.createdAt,
         });
       }
   return rows;
@@ -1143,7 +1490,9 @@ async function sessions() {
 // still on disk, so they are counted when the usage page is opened.
 async function countMissing() {
   const known = new Set(used().map((row) => row.session));
-  const rows = db().prepare("SELECT owner, repository, number, log FROM reviews").all() as (Target & { log: string })[];
+  const rows = db()
+    .prepare("SELECT owner, repository, number, log FROM reviews")
+    .all() as (Target & { log: string })[];
   for (const row of rows)
     for (const line of row.log.split("\n")) {
       const id = /"kind":"run".*?\\"id\\":\\"([0-9a-f-]{36})/.exec(line)?.[1];
@@ -1152,7 +1501,8 @@ async function countMissing() {
     }
 }
 
-const type = (pull: Target, text: string) => jobs.get(key(pull))?.term?.write(text);
+const type = (pull: Target, text: string) =>
+  jobs.get(key(pull))?.term?.write(text);
 // The size of the terminal on your page, kept so a session that opens later starts at it.
 const sizes = new Map<string, { cols: number; rows: number }>();
 function resize(pull: Target, cols: number, rows: number) {
@@ -1161,16 +1511,20 @@ function resize(pull: Target, cols: number, rows: number) {
 }
 
 async function cleanup(pull: Target) {
-  if (jobs.get(key(pull)) && !jobs.get(key(pull))!.ended) throw new Error("The session is still open. End it first.");
+  if (jobs.get(key(pull)) && !jobs.get(key(pull))!.ended)
+    throw new Error("The session is still open. End it first.");
   jobs.delete(key(pull));
   const place = worktree(pull);
   // Your own edits or commits there are not the app's to delete. A folder that is no git worktree
   // any more is: its clone is gone, and nothing can be compared. One with no record is the app's own
   // unfinished checkout. When git does not answer in time, nothing is deleted.
-  const tree = await exec("git", ["-C", place, "rev-parse", "--git-dir"], { timeout: 60_000 }).then(
+  const tree = await exec("git", ["-C", place, "rev-parse", "--git-dir"], {
+    timeout: 60_000,
+  }).then(
     () => true,
     (error) => {
-      if (error.killed) throw new Error("git did not answer, so the worktree stays.");
+      if (error.killed)
+        throw new Error("git did not answer, so the worktree stays.");
       return false;
     },
   );
@@ -1183,13 +1537,33 @@ async function cleanup(pull: Target) {
 }
 
 // The commit and what git reports as changed. A commit you made there leaves the tree clean, so both.
-const shape = async (place: string, limits: { signal?: AbortSignal; timeout?: number } = { timeout: 60_000 }) =>
+const shape = async (
+  place: string,
+  limits: { signal?: AbortSignal; timeout?: number } = { timeout: 60_000 },
+) =>
   (await exec("git", ["-C", place, "rev-parse", "HEAD"], limits)).stdout +
-  (await exec("git", ["-C", place, "status", "--porcelain"], limits)).stdout.trim();
+  (
+    await exec("git", ["-C", place, "status", "--porcelain"], limits)
+  ).stdout.trim();
 
 async function remove(place: string) {
-  await exec("git", ["-C", place, "rev-parse", "--path-format=absolute", "--git-common-dir"])
-    .then((common) => exec("git", ["-C", path.dirname(common.stdout.trim()), "worktree", "remove", "--force", place]))
+  await exec("git", [
+    "-C",
+    place,
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-common-dir",
+  ])
+    .then((common) =>
+      exec("git", [
+        "-C",
+        path.dirname(common.stdout.trim()),
+        "worktree",
+        "remove",
+        "--force",
+        place,
+      ]),
+    )
     // Its clone is gone or moved, so git cannot remove it. The folder is the app's own, under ~/.storyview.
     .catch(() => rm(place, { recursive: true, force: true }));
   await rm(`${place}.status`, { force: true });
@@ -1200,7 +1574,10 @@ async function remove(place: string) {
 async function heads(): ReturnType<typeof pullHeads> {
   const personal = token();
   const pulls = [
-    ...new Set([...(await sessions()).map(key), ...requested().map((row) => row.pull.toLowerCase())]),
+    ...new Set([
+      ...(await sessions()).map(key),
+      ...requested().map((row) => row.pull.toLowerCase()),
+    ]),
   ].toSorted();
   return personal ? pullHeads(personal, pulls).catch(() => ({})) : {};
 }
