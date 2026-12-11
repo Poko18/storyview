@@ -237,7 +237,12 @@ function Requests() {
                 {request.author} · {request.pull}
               </span>
               <p className="flex flex-wrap items-center gap-2">
-                {request.session ? (
+                {request.queued && !request.session ? (
+                  <Link href={pullPage(request.pull)} className="flex items-center gap-2 px-2 text-sm">
+                    <Swatch className={agentStates.queued.swatch} />
+                    Queued
+                  </Link>
+                ) : request.session ? (
                   <Link href={pullPage(request.pull)} className="flex items-center gap-2 px-2 text-sm">
                     <Swatch className={agentStates[request.session.busy ? "working" : "reviewed"].swatch} />
                     {request.session.busy ? "Agent at work" : "Agent waits for you"}

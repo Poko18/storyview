@@ -32,6 +32,8 @@ const checks: Record<Checks, Badge> = {
 const agentStates: Record<string, Badge> = {
   none: { label: "Not reviewed", swatch: "bg-ink-600" },
   working: { label: "Agent at work", swatch: "bg-amber" },
+  // An automation starts it once fewer than five agents are at work.
+  queued: { label: "Queued", swatch: "bg-ink-400" },
   // On the Sessions page only: Claude Code is open and idle, or has exited.
   waiting: { label: "Agent waits for you", swatch: "bg-iris" },
   asking: { label: "Agent asks you", swatch: "bg-sun" },

@@ -67,6 +67,7 @@ function Workspace({
   sha,
   sent: sent0,
   trouble,
+  queued,
   own,
   draft: kept0,
   feedback,
@@ -80,6 +81,8 @@ function Workspace({
   sha: string;
   sent: Sent | null;
   trouble: string | null;
+  // An automation starts its review once fewer than five agents are at work.
+  queued: boolean;
   // The pull request is yours. GitHub lets you comment on it, not approve it or request changes.
   own: boolean;
   draft: Draft | null;
@@ -429,6 +432,12 @@ function Workspace({
           )}
         </section>
       ) : null}
+      {queued && !review && !running && (
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-ink-400" />
+          Queued. An automation starts this review once fewer than five agents are at work, or start it now.
+        </p>
+      )}
       {(!review || again) && !running && !fixing && (
         <Start
           key={ask}

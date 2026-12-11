@@ -5,7 +5,7 @@ import { expire, freshness } from "@/lib/kept";
 import { outgoing } from "@/lib/review-check";
 import { markSent, saveDraft, savedSent, type Draft } from "@/lib/review";
 import { pullName, pullOf, type Target } from "@/lib/agents";
-import { active, cleanup, heads, onward, resize, resume, start, status, stop, type } from "@/lib/agent";
+import { active, cleanup, heads, onward, queued, resize, resume, start, status, stop, type, unqueue } from "@/lib/agent";
 import { dismiss, requested, waiting } from "@/lib/requests";
 import { findings, moveFinding } from "@/lib/findings";
 import { notifying, removeRule, saveRule, type Rule } from "@/lib/rules";
@@ -31,6 +31,12 @@ import {
   stopRepair,
 } from "@/lib/repair";
 import { TAG, amend, explain, fileLines, pull, pullTag, setState, since, submit, token, viewer } from "@/lib/github";
+
+// You dealt with a request: it leaves the bell, and the queue of automatic reviews.
+const dealt = (target: Target) => {
+  dismiss(pullName(target));
+  unqueue(target);
+};
 
 // Actions can be called with any arguments, so the pull request is checked again here.
 function named({ owner, repository, number }: Target) {
@@ -153,7 +159,7 @@ async function submitReview(
     }
     // You are off the pull request's requested reviewers now, so the lists and the bell change too.
     try {
-      dismiss(pullName(target));
+      dealt(target);
       expire();
     } catch {}
     updateTag(TAG);
@@ -246,6 +252,7 @@ async function reviewRequests() {
         pop: Boolean(target) && notifying(target!, request.author).includes("app"),
         // An agent already on it: an automation started it, or you did elsewhere.
         session: sessions.get(request.pull.toLowerCase()),
+        queued: Boolean(target) && queued(target!),
       };
     }),
     notices: notices(),
@@ -291,13 +298,19 @@ async function live() {
 
 async function dismissRequest(pull: string) {
   if (process.env.AUTH_GITHUB_ID) return;
-  dismiss(String(pull));
+  const target = pullOf(String(pull));
+  if (target) dealt(target);
+  else dismiss(String(pull));
 }
 
 // What the bell showed, not all there is: a request or notice that came in since stays.
 async function dismissAll(pulls: string[], ids: number[]) {
   if (process.env.AUTH_GITHUB_ID) return;
-  pulls.forEach((pull) => dismiss(String(pull)));
+  pulls.forEach((pull) => {
+    const target = pullOf(String(pull));
+    if (target) dealt(target);
+    else dismiss(String(pull));
+  });
   ids.forEach((id) => dropNotice(Number(id)));
 }
 
@@ -313,7 +326,7 @@ async function approveRequest(pr: Target) {
     try {
       markSent(target, url, out);
     } catch {}
-    dismiss(pullName(target));
+    dealt(target);
     updateTag(TAG);
     expire();
   } catch (error) {

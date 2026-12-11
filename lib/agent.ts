@@ -182,9 +182,26 @@ type Session = {
   // Takes the pull request at a newer commit: the review saved next is read against its diff.
   moved?: (pull: Pull) => void;
 };
-const store = globalThis as { reviewSessions?: Map<string, Session> };
+const store = globalThis as { reviewSessions?: Map<string, Session>; reviewQueue?: Map<string, [Target, Choice]> };
 const jobs = (store.reviewSessions ??= new Map());
 const key = (pull: Target) => pullName(pull).toLowerCase();
+// Automatic reviews waiting for an agent to be free, the longest waiting first. In memory: a restart forgets
+// them, and each was announced already.
+const queue = (store.reviewQueue ??= new Map());
+const enqueue = (pull: Target, choice: Choice) => void queue.set(key(pull), [pull, choice]);
+const queued = (pull: Target) => queue.has(key(pull));
+const unqueue = (pull: Target) => void queue.delete(key(pull));
+// Drops the queued reviews `keep` says no: a request withdrawn, a pull request closed, a rule gone.
+const prune = (keep: (pull: Target) => boolean) =>
+  queue.forEach(([pull]) => keep(pull) || queue.delete(key(pull)));
+// The queued reviews there is room for now, next to the agents at work, taken off the queue.
+function due(limit: number) {
+  const room = limit - [...jobs.values()].filter((session) => session.busy).length;
+  return [...queue.values()].slice(0, Math.max(0, room)).map(([pull, choice]) => {
+    queue.delete(key(pull));
+    return { pull, choice };
+  });
+}
 const worktree = (pull: Target) =>
   // Outside this project, so its linter, compiler and file watcher do not walk another repository.
   path.join(
@@ -470,6 +487,8 @@ async function transcript(id: string) {
   }
 }
 
+const TURN_ENDED = "The agent ended its turn without a review.";
+
 type Block = { type: string; text?: string; name?: string; input?: Record<string, unknown> };
 type Said = { type: string; message?: { id?: string; stop_reason?: string; content?: string | Block[] } };
 
@@ -581,8 +600,8 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
           appendLog(pull, JSON.stringify({ kind: "done", text: "Review saved." }));
           saved = true;
         } catch {
-          if (choice.unattended && !again)
-            appendLog(pull, JSON.stringify({ kind: "error", text: "The agent ended its turn without a review." }));
+          if (choice.unattended && !again && !session.told)
+            appendLog(pull, JSON.stringify({ kind: "error", text: TURN_ENDED }));
         }
       // A question before the review is the agent stuck on you. An automatic review ends after this turn,
       // so you hear that it ended instead, and can resume it to answer.
@@ -900,6 +919,8 @@ const chosen = (choice: Choice) =>
 function begin(pull: Target) {
   if (jobs.get(key(pull)) && !jobs.get(key(pull))!.ended)
     throw new Error("A session of this pull request is already open. End it first.");
+  // Any session of it, yours or an automation's, takes it off the queue.
+  unqueue(pull);
   const session: Session = { stopped: new AbortController(), out: "", heard: new Set(), busy: true, tools: 0 };
   jobs.set(key(pull), session);
   const note = async (step: Step) => {
@@ -1059,7 +1080,9 @@ function withAgent(views: View[]): View[] {
         ...row,
         agent: running({ owner, repository, number: row.number })
           ? ("working" as const)
-          : !last
+          : queued({ owner, repository, number: row.number })
+            ? ("queued" as const)
+            : !last
             ? undefined
             : last.sentAt && last.sentAt >= last.reviewedAt
               ? ("sent" as const)
@@ -1080,8 +1103,11 @@ async function status(pull: Target) {
   const started = steps.some((step) => step.kind === "run");
   // A resumed session logs another start after the review was saved. The outcome is the last step that is not a start.
   const last = steps.findLast((step) => step.kind !== "run");
-  const saved = last?.kind === "done";
-  const error = last?.kind === "error" ? last.text : undefined;
+  // After a review this run saved, that the turn ended without one is the same turn read twice.
+  const thisRun = steps.slice(steps.findLastIndex((step) => step.kind === "run"));
+  const twice = last?.text === TURN_ENDED && thisRun.some((step) => step.kind === "done");
+  const saved = last?.kind === "done" || twice;
+  const error = last?.kind === "error" && !saved ? last.text : undefined;
   // Said by `checkout` when the agent got no checkout to read.
   const blind = steps.find((step) => step.text.includes("reads the diff only"))?.text;
   const live = Boolean(session && !session.ended);
@@ -1107,6 +1133,8 @@ async function status(pull: Target) {
       ...(run?.fix ? [] : [{ label: "Save the review", state: at(saved, false) }]),
     ] satisfies { label: string; note?: string; state: "done" | "active" | "todo" | "failed" }[],
     running: Boolean(session?.busy),
+    error,
+    queued: queued(pull),
     // Claude Code is open in its terminal, working or waiting.
     live,
     asks: live && Boolean(session?.asks),
@@ -1249,6 +1277,10 @@ async function heads(): ReturnType<typeof pullHeads> {
 }
 
 export {
+  due,
+  enqueue,
+  prune,
+  queued,
   ranIn,
   heads,
   active,
@@ -1274,5 +1306,6 @@ export {
   stop,
   transcript,
   type,
+  unqueue,
   withAgent,
 };
