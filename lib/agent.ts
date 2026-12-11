@@ -205,17 +205,26 @@ const folders = (place: string) =>
     () => [] as string[],
   );
 
-// Folders never holding a clone worth reviewing in, and slow to walk.
-const SKIP = new Set(["Library", "node_modules", "Applications", "Movies", "Music", "Pictures"]);
+// Folders never holding a clone worth reviewing in, and slow to walk: caches and installed tools, mostly.
+// The app's own clones are left out too, so scans and fixes never land in them.
+const SKIP = new Set(
+  [
+    "Library Applications Movies Music Pictures node_modules",
+    ".storyview .Trash .cache .npm .nvm .oh-my-zsh .cargo .rustup .conda .pixi .local .docker .bun .yarn .gradle .m2",
+    ".vscode .cursor .git",
+  ]
+    .join(" ")
+    .split(" "),
+);
 
-// The clones under a folder, three levels down at most. A clone's own folders are not walked, nor hidden ones.
+// The clones under a folder, three levels down at most. A clone's own folders are not walked.
 async function clones(place: string, depth = 3): Promise<string[]> {
   const entries = await readdir(place, { withFileTypes: true }).catch(() => []);
   const git = entries.some((entry) => entry.name === ".git") ? [place] : [];
   // The folder you start from is walked even when it is a clone itself, like a home folder kept in git.
   if ((git.length && depth < 3) || !depth) return git;
   const inner = entries.filter(
-    (entry) => (entry.isDirectory() || entry.isSymbolicLink()) && !entry.name.startsWith(".") && !SKIP.has(entry.name),
+    (entry) => (entry.isDirectory() || entry.isSymbolicLink()) && !SKIP.has(entry.name),
   );
   return [...git, ...(await Promise.all(inner.map((entry) => clones(path.join(place, entry.name), depth - 1)))).flat()];
 }
@@ -232,6 +241,7 @@ const auth = (): Record<string, string> => {
 };
 
 // A clone of the app's own, for a repository you have not cloned. Made once, then fetched into like yours.
+// Without file contents: git fetches those it needs, the ones at the head of each pull request, at checkout.
 async function ownClone(pull: Target, limits: { signal: AbortSignal; timeout: number; env: NodeJS.ProcessEnv }) {
   const place = path.join(CLONES, pull.owner.toLowerCase(), pull.repository.toLowerCase());
   if (existsSync(path.join(place, ".git"))) return { repository: place, remote: "origin" };
@@ -239,7 +249,7 @@ async function ownClone(pull: Target, limits: { signal: AbortSignal; timeout: nu
   const work = path.join(CLONES, `.${randomUUID()}`);
   await mkdir(path.dirname(place), { recursive: true });
   try {
-    await exec("git", ["clone", "--no-checkout", `https://github.com/${pull.owner}/${pull.repository}.git`, work], {
+    await exec("git", ["clone", "--no-checkout", "--filter=blob:none", `https://github.com/${pull.owner}/${pull.repository}.git`, work], {
       ...limits,
       env: { ...limits.env, ...auth() },
     });
@@ -251,7 +261,7 @@ async function ownClone(pull: Target, limits: { signal: AbortSignal; timeout: nu
   return { repository: place, remote: "origin" };
 }
 
-// ponytail: scans on every run, about 150 ms for a home folder with 80 clones. Keep a table of clones if it gets slow.
+// ponytail: scans on every run, about 350 ms for a home folder with 120 clones. Keep a table of clones if it gets slow.
 async function clone(pull: Target) {
   const wanted = `${pull.owner}/${pull.repository}`.toLowerCase();
   for (const root of roots()) {
@@ -292,11 +302,12 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
   }
   const { repository, remote } = found;
   const place = worktree(pull);
+  // The app's token goes only to its own clones, where a checkout fetches file contents too. Yours keep the
+  // credentials they have.
+  const fetching = repository.startsWith(CLONES) ? { ...limits, env: { ...limits.env, ...auth() } } : limits;
   await note({ kind: "note", text: `Fetching the pull request into a worktree of ${repository}` });
   try {
-    // The app's token goes only to its own clones: yours keep the credentials they have.
-    const env = repository.startsWith(CLONES) ? { ...limits.env, ...auth() } : limits.env;
-    await exec("git", ["-C", repository, "fetch", remote, `pull/${pull.number}/head`], { ...limits, env });
+    await exec("git", ["-C", repository, "fetch", remote, `pull/${pull.number}/head`], fetching);
     // The commit the diff was read at, not whatever the fetch brought: the agent must see the same code.
     await exec("git", ["-C", repository, "cat-file", "-e", `${pull.sha}^{commit}`], limits);
   } catch (error) {
@@ -326,13 +337,13 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
   // No git hooks: a clone can point its hooks at a folder inside the tree, which here is the author's.
   const quiet = ["-c", "core.hooksPath=/dev/null"];
   try {
-    if (exists) await exec("git", [...quiet, "-C", place, "checkout", "--force", "--detach", pull.sha], limits);
+    if (exists) await exec("git", [...quiet, "-C", place, "checkout", "--force", "--detach", pull.sha], fetching);
     // By force: git may still list this path from a worktree whose folder was deleted by hand.
     else
       await exec(
         "git",
         [...quiet, "-C", repository, "worktree", "add", "--force", "--detach", place, pull.sha],
-        limits,
+        fetching,
       );
     await installed(repository, place);
     await writeFile(fresh, await state());
