@@ -324,8 +324,7 @@ function ReviewsTable({ views, me, opened }: { views: View[]; me: string; opened
   const day = views.find((view) => view.id === "day");
   const presets: { id: string; label: string; picked: Record<string, string[]> }[] = [
     { id: "review", label: "Needs review", picked: { reviewer: [me], state: ["open"] } },
-    { id: "agent", label: "Agent reviewed", picked: { agent: ["reviewed"], state: ["open"] } },
-    { id: "approved", label: "Approved", picked: { verdict: ["approved"], state: ["open"] } },
+    { id: "reviewed", label: "Reviewed", picked: { agent: ["sent"], state: ["open"] } },
     { id: "mine", label: "Mine", picked: { author: [me], state: ["open"] } },
     { id: "all", label: "All", picked: {} },
   ];
@@ -370,10 +369,10 @@ function ReviewsTable({ views, me, opened }: { views: View[]; me: string; opened
     of,
   });
   const every: Group[] = [
-    // A request to one of your teams counts as a request to you.
+    // A request to one of your teams counts as a request to you, and so does an agent review you have not sent.
     people("reviewer", "Requested reviewer", (row) => [
       ...row.reviewers.filter((reviewer) => reviewer.state === "PENDING").map((reviewer) => reviewer.login),
-      ...(awaitingMe.has(row.id) ? [me] : []),
+      ...(awaitingMe.has(row.id) || row.agent === "reviewed" ? [me] : []),
     ]),
     people("author", "Author", (row) => [row.author.login]),
     people("repository", "Repository", (row) => [row.repository]),
