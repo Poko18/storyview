@@ -99,9 +99,9 @@ function Toolbar({
           <ComboboxValue>
             {(state) =>
               (state.value as string[]).map((token) => (
-                <ComboboxChip key={token} value={token}>
+                <ComboboxChip key={token} value={token} title={`${part(token).group}: ${part(token).label}`}>
                   <span className="text-muted-foreground">{part(token).group}</span>
-                  {part(token).label}
+                  <span>{part(token).label}</span>
                   <ComboboxChipRemove aria-label={`Remove ${part(token).group} ${part(token).label}`}>
                     <XIcon aria-hidden="true" />
                   </ComboboxChipRemove>

@@ -9,6 +9,7 @@ import { ChevronsUpDownIcon, SparklesIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { deleteWorktree, resumeSession, reviewStatus, startReview, stopReview } from "@/app/actions";
 import { Checklist } from "@/components/dashboard/checklist";
+import { AgentMark } from "@/components/dashboard/swatch";
 import { agents, efforts, type Target } from "@/lib/agents";
 
 // A call to the app itself that got no answer: a restarted server, a new build, a dropped connection.
@@ -84,7 +85,11 @@ function Run({ pull, state, onChange }: { pull: Target; state: Status | null; on
   return (
     <section aria-label="Agent session" aria-busy={state?.running} className="flex flex-col gap-3 px-3 text-sm">
       <p className="flex items-center gap-2 font-medium">
-        <SparklesIcon aria-hidden="true" className="size-4 text-lilac" />
+        <AgentMark
+          state={
+            state?.running ? "working" : state?.asks ? "asking" : state?.live ? "waiting" : state?.steps.length ? "ended" : "none"
+          }
+        />
         {state?.running
           ? "Agent at work"
           : state?.asks

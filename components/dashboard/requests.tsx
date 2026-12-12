@@ -10,8 +10,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { approveRequest, dismissAll, dismissNotice, dismissRequest, reviewRequests } from "@/app/actions";
 import { Start } from "@/components/review/start";
 import { pullOf, pullPage } from "@/lib/agents";
-import { agentStates } from "./data";
-import { Swatch } from "./swatch";
+import { AgentMark } from "./swatch";
 
 type Request = Awaited<ReturnType<typeof reviewRequests>>["requests"][number];
 type Notice = Awaited<ReturnType<typeof reviewRequests>>["notices"][number];
@@ -239,12 +238,12 @@ function Requests() {
               <p className="flex flex-wrap items-center gap-2">
                 {request.queued && !request.session ? (
                   <Link href={pullPage(request.pull)} className="flex items-center gap-2 px-2 text-sm">
-                    <Swatch className={agentStates.queued.swatch} />
+                    <AgentMark state="queued" />
                     Queued
                   </Link>
                 ) : request.session ? (
                   <Link href={pullPage(request.pull)} className="flex items-center gap-2 px-2 text-sm">
-                    <Swatch className={agentStates[request.session.busy ? "working" : "reviewed"].swatch} />
+                    <AgentMark state={request.session.busy ? "working" : "waiting"} />
                     {request.session.busy ? "Agent at work" : "Agent waits for you"}
                   </Link>
                 ) : (

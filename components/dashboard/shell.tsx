@@ -6,7 +6,7 @@ import { PanelLeftIcon } from "lucide-react";
 import { Logo } from "./logo";
 import { useShortcut } from "@ui-sdk/react/shortcuts";
 import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { Listing, Navigation } from "./use-param";
 
 const SIDEBAR = "sidebar";
@@ -17,6 +17,14 @@ function Shell({ sidebar, children }: { sidebar: React.ReactNode; children: Reac
     if (!panels.expand(SIDEBAR)) panels.collapse(SIDEBAR);
   };
   useShortcut("mod+b", toggle, { description: "Toggle sidebar" });
+  // A narrow window keeps the sidebar to its icons, so the page has the room.
+  useEffect(() => {
+    const narrow = matchMedia("(max-width: 767px)");
+    const fit = () => void (narrow.matches && panels.collapse(SIDEBAR));
+    fit();
+    narrow.addEventListener("change", fit);
+    return () => narrow.removeEventListener("change", fit);
+  }, [panels]);
 
   const [loading, navigate] = useTransition();
   const [pending, start] = useTransition();

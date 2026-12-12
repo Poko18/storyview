@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parse, room, widen } from "../lib/diff.ts";
+import { parse, room, span, widen } from "../lib/diff.ts";
 
 const patch = [
   "@@ -10,3 +20,4 @@ def run():",
@@ -64,4 +64,24 @@ test("more lines of the file are shown around a hunk, with the numbers of both f
   const down = widen(lines, file, end, "down", 100);
   assert.deepEqual([down.at(-1)!.before, down.at(-1)!.after, down.length], [29, 40, lines.length + 17]);
   assert.equal(room(down, down.length).from, 41);
+});
+
+test("a span of the file keeps the diff's own lines and numbers the rest from both files", () => {
+  const file = Array.from({ length: 30 }, (_, index) => `line ${index + 1}`);
+  const lines = span(parse(patch), file, 18, 24);
+  assert.deepEqual(
+    lines.map((line) => [line.kind, line.before, line.after]),
+    [
+      ["same", 8, 18],
+      ["same", 9, 19],
+      ["same", 10, 20],
+      ["removed", 11, undefined],
+      ["added", undefined, 21],
+      ["added", undefined, 22],
+      ["same", 12, 23],
+      ["same", 13, 24],
+    ],
+  );
+  assert.equal(lines[0].text, " line 18");
+  assert.equal(lines[3].text, "-old");
 });

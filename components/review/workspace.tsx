@@ -8,7 +8,15 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { BotIcon, ChevronDownIcon, ChevronRightIcon, FileIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { changesSince, fileAt, finishReview, keepDraft, reviewNewCommits, submitReview } from "@/app/actions";
+import {
+  changesSince,
+  fileAt,
+  finishReview,
+  keepDraft,
+  mentionable,
+  reviewNewCommits,
+  submitReview,
+} from "@/app/actions";
 import { ChangedFile } from "@/components/dashboard/changed-file";
 import { Diff } from "@/components/dashboard/diff";
 import type { Target } from "@/lib/agents";
@@ -23,6 +31,7 @@ import { Run, Start, useSession } from "./start";
 import { Terminal } from "./terminal";
 import { SHOT, shown as imageAt } from "@/lib/images";
 import { Lines, Notes, Prose, severities, type Note, type Spot } from "./notes";
+import { StoryBlock } from "./story-block";
 
 const risks: Record<Risk, { label: string; swatch: string }> = {
   low: { label: "Low risk", swatch: "bg-mint" },
@@ -248,6 +257,23 @@ function Workspace({
   }, [verdict, body, notes, behind, sending]);
 
   const parsed = Object.fromEntries(files.map((file) => [file.path, file.patch ? parse(file.patch) : []]));
+  // The files the story's blocks read more lines from, once each.
+  const sources = useRef(new Map<string, Promise<string[]>>());
+  const source = (path: string) => {
+    const key = `${sha}:${path}`;
+    if (!sources.current.has(key))
+      sources.current.set(
+        key,
+        fileAt(pull, path, sha).then((read) => {
+          if ("error" in read) {
+            sources.current.delete(key);
+            throw new Error(read.error);
+          }
+          return read.lines;
+        }),
+      );
+    return sources.current.get(key)!;
+  };
   // What you wrote in the last moment is saved first, so the new page starts with it.
   const load = async () => {
     setWaiting(false);
@@ -301,10 +327,13 @@ function Workspace({
     setTimeout(() => (unfold() ? setTimeout(scroll, 50) : scroll()), 50);
   };
 
+  const mentions = (query: string) => mentionable(pull, query).catch(() => []);
+
   return (
     <Notes
       value={{
         notes,
+        mentions,
         draft,
         setDraft,
         typing,
@@ -694,28 +723,21 @@ function Workspace({
                           </ul>
                         )}
                         {chapter.blocks.map((block) => (
-                          <figure
+                          <StoryBlock
                             key={`${block.path}-${block.start}`}
-                            className="overflow-hidden rounded-2xl border border-border bg-background"
-                          >
-                            <figcaption className="flex items-center gap-3 border-b border-border px-4 py-2 text-sm">
-                              <span className="text-muted-foreground">{block.note}</span>
-                              <Button
-                                data-variant="quiet"
-                                className="ml-auto font-mono"
-                                onClick={() => jump(block.path)}
-                              >
+                            block={block}
+                            diff={parsed[block.path] ?? []}
+                            load={
+                              files.some((file) => file.path === block.path && file.status !== "removed")
+                                ? () => source(block.path)
+                                : undefined
+                            }
+                            place={
+                              <Button data-variant="quiet" className="font-mono" onClick={() => jump(block.path)}>
                                 {name(block.path)}:{block.start}–{block.end}
                               </Button>
-                            </figcaption>
-                            <Lines
-                              path={block.path}
-                              lines={(parsed[block.path] ?? []).filter((line) => {
-                                const at = block.side === "LEFT" ? line.before : line.at;
-                                return at !== undefined && at >= block.start && at <= block.end;
-                              })}
-                            />
-                          </figure>
+                            }
+                          />
                         ))}
                       </>
                     )}
@@ -840,7 +862,7 @@ function Workspace({
               </ul>
             </div>
 
-            <MarkdownEditor label="Review summary" value={body} onChange={setBody} />
+            <MarkdownEditor label="Review summary" value={body} onChange={setBody} mentions={mentions} />
             <RadioGroup aria-label="Verdict" value={verdict} onValueChange={(next) => setVerdict(next as string)}>
               {Object.entries(verdicts).map(([value, item]) => (
                 <label data-slot="label" key={value}>

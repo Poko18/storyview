@@ -74,5 +74,29 @@ function widen(lines: Line[], file: string[], index: number, way: "up" | "down",
   ];
 }
 
-export { parse, room, widen };
+// Lines `from` to `to` of the new file (`file`, line by line), with the diff's own lines where it has them, so a
+// change next to an unchanged line keeps its colour. Deleted lines sit above the line that follows them.
+function span(diff: Line[], file: string[], from: number, to: number) {
+  const lines: Line[] = [];
+  for (let at = Math.max(1, from); at <= Math.min(to, file.length); at++) {
+    const own = diff.filter((line) => line.kind !== "hunk" && line.at === at);
+    lines.push(...own);
+    if (own.every((line) => line.kind === "removed")) {
+      // Above the first hunk the files are as far apart as where it starts.
+      let shift: number | undefined;
+      for (const line of diff) {
+        const hunk = line.text.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);
+        if (line.kind === "hunk" && hunk && (shift === undefined || Number(hunk[2]) <= at))
+          shift = Number(hunk[2]) - Number(hunk[1]);
+        shift ??= 0;
+        if (line.kind === "added" && line.at! < at) shift++;
+        if (line.kind === "removed" && line.at! <= at) shift--;
+      }
+      lines.push({ text: " " + file[at - 1], kind: "same", before: at - (shift ?? 0), after: at, at, more: true });
+    }
+  }
+  return lines;
+}
+
+export { parse, room, span, widen };
 export type { Line };

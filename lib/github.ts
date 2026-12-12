@@ -657,6 +657,17 @@ async function pull(token: string, owner: string, repository: string, number: nu
 }
 
 // Straight from GitHub. The watcher uses it: it runs outside a request, where nothing can be cached.
+// Who can be @mentioned in a repository, narrowed by GitHub to logins and names that match.
+async function peopleRaw(token: string, owner: string, repository: string, query: string) {
+  const data = await graphql(
+    token,
+    `{ repository(owner: "${owner}", name: "${repository}") {
+      mentionableUsers(first: 8, query: ${JSON.stringify(query)}) { nodes { login name avatarUrl(size: 40) } }
+    } }`,
+  );
+  return data.repository.mentionableUsers.nodes as { login: string; name: string | null; avatarUrl: string }[];
+}
+
 async function freshPull(token: string, owner: string, repository: string, number: number) {
   const [data, changed] = await Promise.all([
     graphql(
@@ -1041,6 +1052,7 @@ const choices = stored("choices", HOUR, choicesRaw, "hours");
 const feed = stored("feed", 30, feedRaw, "minutes", false, feedNewest, 180);
 const numbers = stored("numbers", 300, numbersRaw);
 const heads = stored("heads", 120, headsRaw);
+const people = stored("people", HOUR, peopleRaw, "hours");
 
 export {
   fileLines,
@@ -1058,6 +1070,7 @@ export {
   numbers,
   heads,
   openedOn,
+  people,
   pullViews,
   since,
   token,
