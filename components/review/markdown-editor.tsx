@@ -1,7 +1,17 @@
 "use client";
 
+import { Avatar, AvatarFallback, AvatarImage } from "@ui-sdk/react/avatar";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
-import { Textarea } from "@ui-sdk/react/textarea";
+import {
+  type TriggerMenuDataItem,
+  TriggerMenu,
+  TriggerMenuContent,
+  TriggerMenuEmpty,
+  TriggerMenuInput,
+  TriggerMenuItem,
+  TriggerMenuList,
+  TriggerMenuStatus,
+} from "@ui-sdk/react/trigger-menu";
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "@ui-sdk/react/toolbar";
 import { BoldIcon, CodeIcon, FileDiffIcon, ItalicIcon, LinkIcon, ListIcon, TextQuoteIcon } from "lucide-react";
 import { useRef, useState } from "react";
@@ -21,6 +31,8 @@ const tools = [
   { label: "List", icon: ListIcon, change: lines("- ") },
 ];
 
+type Person = { login: string; name: string | null; avatarUrl: string };
+
 function MarkdownEditor({
   label,
   value,
@@ -28,6 +40,7 @@ function MarkdownEditor({
   original,
   rows = 4,
   autoFocus,
+  mentions,
 }: {
   label: string;
   value: string;
@@ -35,6 +48,8 @@ function MarkdownEditor({
   original?: string;
   rows?: number;
   autoFocus?: boolean;
+  // Who @ suggests: the people GitHub lets you mention in the pull request's repository.
+  mentions?: (query: string) => Promise<Person[]>;
 }) {
   const [tab, setTab] = useState("Write");
   const area = useRef<HTMLTextAreaElement>(null);
@@ -82,15 +97,53 @@ function MarkdownEditor({
         )}
       </div>
       {tab === "Write" ? (
-        <Textarea
-          ref={area}
-          autoFocus={autoFocus}
-          rows={rows}
-          aria-label={label}
-          placeholder="Leave a comment. Markdown works."
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-        />
+        <TriggerMenu
+          triggers={
+            mentions
+              ? [
+                  {
+                    char: "@",
+                    pattern: /[\w-]/,
+                    maxLength: 39,
+                    items: (query: string) =>
+                      mentions(query).then((people) =>
+                        people.map((person) => ({ value: person.login, label: person.login, person })),
+                      ),
+                  },
+                ]
+              : []
+          }
+        >
+          <TriggerMenuInput
+            ref={area}
+            autoFocus={autoFocus}
+            rows={rows}
+            aria-label={label}
+            placeholder="Leave a comment. Markdown works. Type @ to mention someone."
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+          />
+          <div data-slot="visually-hidden">
+            <TriggerMenuStatus />
+          </div>
+          <TriggerMenuContent>
+            <TriggerMenuEmpty>{(state) => (state.empty && !state.loading ? "No one found" : null)}</TriggerMenuEmpty>
+            <TriggerMenuList>
+              {(state) =>
+                (state.items as (TriggerMenuDataItem & { person: Person })[]).map(({ value, label, person }) => (
+                  <TriggerMenuItem key={value} value={value} label={label}>
+                    <Avatar className="size-5">
+                      <AvatarImage src={person.avatarUrl} alt="" />
+                      <AvatarFallback>{person.login[0].toUpperCase()}</AvatarFallback>
+                    </Avatar>
+                    <span className="font-medium">{person.login}</span>
+                    {person.name && <span className="truncate text-muted-foreground">{person.name}</span>}
+                  </TriggerMenuItem>
+                ))
+              }
+            </TriggerMenuList>
+          </TriggerMenuContent>
+        </TriggerMenu>
       ) : (
         <div className="min-h-24 p-4">
           {value.trim() ? (
@@ -105,3 +158,4 @@ function MarkdownEditor({
 }
 
 export { MarkdownEditor };
+export type { Person };

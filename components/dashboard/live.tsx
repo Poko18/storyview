@@ -1,13 +1,12 @@
 "use client";
 
-import { LoaderCircleIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from "react";
 import { live } from "@/app/actions";
 import { pullPage, pullShort } from "@/lib/agents";
 import { verdicts } from "./data";
-import { Swatch } from "./swatch";
+import { AgentMark, Swatch } from "./swatch";
 
 type Data = Awaited<ReturnType<typeof live>>;
 type Kind = "reviews" | "sessions" | "scans";
@@ -113,25 +112,25 @@ function LiveList({ kind }: { kind: Kind }) {
           to: pullPage(row.pull),
           title: row.title,
           note: `${pullShort(row.pull)} · ${row.author} · ${age(row.at, data.now)}`,
-          busy: false,
-          swatch: row.verdict && verdicts[row.verdict],
+          state: undefined,
+          verdict: row.verdict && verdicts[row.verdict],
         }))
       : kind === "sessions"
         ? data.sessions.map((row) => ({
             key: row.pull,
             to: pullPage(row.pull),
             title: row.title ?? `Reviewing ${pullShort(row.pull)}`,
-            note: `${row.busy ? "Agent is working" : row.asks ? "Asks you a question" : "Waits for you"}${row.title ? ` · ${pullShort(row.pull)}` : ""}`,
-            busy: row.busy,
-            swatch: row.verdict && verdicts[row.verdict],
+            note: `${row.busy ? "Agent is working" : row.asks ? "Asks you a question" : row.sent ? "Review sent" : "Waits for you"}${row.title ? ` · ${pullShort(row.pull)}` : ""}`,
+            state: row.busy ? "working" : row.asks ? "asking" : row.sent ? "sent" : "waiting",
+            verdict: undefined,
           }))
         : data.scans.map((row) => ({
             key: `${row.kind}-${row.id}`,
             to: `/findings/${row.kind}s/${row.id}`,
             title: `${row.busy ? (row.kind === "scan" ? "Scanning" : "Repairing") : row.kind === "scan" ? "Scan of" : "Repair of"} ${row.repository.slice(row.repository.indexOf("/") + 1)}`,
             note: row.note || (row.kind === "scan" ? "Looking for bugs" : "Fixing findings"),
-            busy: row.busy,
-            swatch: undefined,
+            state: row.busy ? "working" : "waiting",
+            verdict: undefined,
           }));
 
   return (
@@ -144,14 +143,12 @@ function LiveList({ kind }: { kind: Kind }) {
             className="flex flex-col rounded-lg px-2.5 py-1.5 text-sm text-muted-foreground hover:bg-surface hover:text-foreground aria-[current=page]:bg-raised aria-[current=page]:text-foreground"
           >
             <span className="flex items-center gap-1.5">
-              {row.swatch && <Swatch className={row.swatch.swatch} />}
+              {row.verdict && <Swatch className={row.verdict.swatch} />}
+              {row.state && <AgentMark state={row.state} />}
               <span className="truncate">{row.title}</span>
-              {row.swatch && <span className="sr-only">, {row.swatch.label}</span>}
+              {row.verdict && <span className="sr-only">, {row.verdict.label}</span>}
             </span>
-            <span className="flex items-center gap-1.5 truncate text-xs text-subtle-foreground">
-              {row.busy && <LoaderCircleIcon aria-hidden="true" className="size-3 shrink-0 animate-spin text-lilac" />}
-              <span className="truncate">{row.note}</span>
-            </span>
+            <span className="truncate text-xs text-subtle-foreground">{row.note}</span>
           </Link>
         </li>
       ))}

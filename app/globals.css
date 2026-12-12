@@ -327,7 +327,7 @@
       border-color: var(--color-border-strong);
     }
 
-    & [data-slot="textarea"] {
+    & :is([data-slot="textarea"], [data-slot="trigger-menu-input"]) {
       display: block;
       width: 100%;
       border: 0;
@@ -618,9 +618,12 @@
     min-height: calc(var(--ui-spacing) * 10);
   }
 
+  /* One line at any width: a narrow box drops the filters' group names, then shortens their values. */
   [data-slot="combobox-chips"] {
+    container-type: inline-size;
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow: hidden;
     align-items: center;
     gap: calc(var(--ui-spacing) * 2);
     height: auto;
@@ -634,9 +637,29 @@
       border-color: var(--color-border-strong);
     }
 
+    & > * {
+      flex-shrink: 0;
+    }
+
+    @container (width < 20rem) {
+      & > svg:first-child {
+        display: none;
+      }
+    }
+
     & [data-slot="combobox-input"] {
-      flex: 1;
-      min-width: 10rem;
+      flex: 1 1 6rem;
+      min-width: 4rem;
+      text-overflow: ellipsis;
+
+      @container (width < 20rem) {
+        flex-basis: 1.5rem;
+        min-width: 1.5rem;
+
+        &::placeholder {
+          color: transparent;
+        }
+      }
       height: auto;
       border: 0;
       padding: 0;
@@ -685,6 +708,24 @@
     background: color-mix(in oklab, var(--color-iris) 14%, transparent);
     font-size: 0.875rem;
     white-space: nowrap;
+    flex-shrink: 1;
+    min-width: 4rem;
+
+    & > span:last-of-type {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    @container (width < 36rem) {
+      & > span:first-child {
+        display: none;
+      }
+    }
+
+    & [data-slot="combobox-chip-remove"] {
+      flex-shrink: 0;
+    }
   }
 
   [data-slot="combobox-clear"],

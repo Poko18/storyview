@@ -8,7 +8,7 @@ import { room, widen, type Line } from "@/lib/diff";
 import { Swatch } from "@/components/dashboard/swatch";
 import type { Severity } from "@/lib/review";
 import { Markdown } from "./markdown";
-import { MarkdownEditor } from "./markdown-editor";
+import { MarkdownEditor, type Person } from "./markdown-editor";
 
 // A comment on one line: suggested by the agent, or written by you. Only kept ones are sent.
 type Note = {
@@ -41,6 +41,7 @@ const Notes = createContext<{
   // Text in an open comment box, by note id or "new". The diff lines unmount when the view changes
   // or a file is collapsed, and the text must outlive that.
   typing: Map<string, string>;
+  mentions?: (query: string) => Promise<Person[]>;
 }>({
   notes: [],
   draft: null,
@@ -78,7 +79,7 @@ function Editor({
   onSave: (body: string) => void;
   onCancel: () => void;
 }) {
-  const { typing } = use(Notes);
+  const { typing, mentions } = use(Notes);
   const [body, setBody] = useState(typing.get(id) ?? start);
   const done = (then: () => void) => {
     typing.delete(id);
@@ -96,6 +97,7 @@ function Editor({
           setBody(next);
         }}
         original={original}
+        mentions={mentions}
       />
       <div className="flex justify-end gap-2">
         <Button onClick={() => done(onCancel)}>Cancel</Button>

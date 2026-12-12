@@ -31,11 +31,11 @@ const checks: Record<Checks, Badge> = {
 // Where a pull request stands with the local agent, on the way from a review request to your verdict.
 const agentStates: Record<string, Badge> = {
   none: { label: "Not reviewed", swatch: "bg-ink-600" },
-  working: { label: "Agent at work", swatch: "bg-amber" },
+  working: { label: "Agent at work", swatch: "bg-lilac" },
   // An automation starts it once fewer than five agents are at work.
   queued: { label: "Queued", swatch: "bg-ink-400" },
   // On the Sessions page only: Claude Code is open and idle, or has exited.
-  waiting: { label: "Agent waits for you", swatch: "bg-iris" },
+  waiting: { label: "Agent waits for you", swatch: "bg-lilac" },
   asking: { label: "Agent asks you", swatch: "bg-sun" },
   ended: { label: "Session ended", swatch: "bg-ink-500" },
   reviewed: { label: "Agent reviewed", swatch: "bg-lilac" },

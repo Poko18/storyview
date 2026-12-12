@@ -9,7 +9,7 @@ import { deleteWorktree, stopReview } from "@/app/actions";
 import type { Target } from "@/lib/agents";
 import type { Verdict } from "@/lib/github";
 import { agentStates, verdicts } from "./data";
-import { Swatch } from "./swatch";
+import { AgentMark, Swatch } from "./swatch";
 import { Toolbar, type Picked } from "./toolbar";
 
 type Row = Target & {
@@ -196,7 +196,7 @@ function SessionRows({ rows: all }: { rows: Row[] }) {
                 </td>
                 <td className="px-4 whitespace-nowrap">
                   <span className="flex items-center gap-2">
-                    <Swatch className={agentStates[row.state].swatch} />
+                    <AgentMark state={row.state} />
                     {agentStates[row.state].label}
                   </span>
                 </td>

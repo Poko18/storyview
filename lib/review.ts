@@ -201,4 +201,4 @@ function markSent(pull: Target, url: string, out: { body: string; comments: Plac
 }
 
 export { keepShots, markSent, reviewFile, saveDraft, saveReview, savedDraft, savedReview, savedSent, shotsDir };
-export type { Draft, Flow, Review, Risk, Sent, Severity, Verdict };
+export type { Block, Draft, Flow, Review, Risk, Sent, Severity, Verdict };

@@ -30,7 +30,7 @@ import {
   startRepairs,
   stopRepair,
 } from "@/lib/repair";
-import { TAG, amend, explain, fileLines, pull, pullTag, setState, since, submit, token, viewer } from "@/lib/github";
+import { TAG, amend, explain, fileLines, people, pull, pullTag, setState, since, submit, token, viewer } from "@/lib/github";
 
 // You dealt with a request: it leaves the bell, and the queue of automatic reviews.
 const dealt = (target: Target) => {
@@ -346,6 +346,11 @@ async function changesSince(pr: Target, from: string, to: string) {
 }
 
 // A changed file as it is at the head of the pull request, to show the lines around a hunk.
+async function mentionable(pr: Target, query: string) {
+  const { personal, target } = checked(pr);
+  return people(personal, target.owner, target.repository, String(query).slice(0, 40));
+}
+
 async function fileAt(pr: Target, path: string, sha: string) {
   try {
     const { personal, target } = checked(pr);
@@ -518,6 +523,7 @@ export {
   endRepair,
   dropRepair,
   fileAt,
+  mentionable,
   live,
   fresh,
   setPullState,

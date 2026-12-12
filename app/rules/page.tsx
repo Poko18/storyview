@@ -33,7 +33,7 @@ export default function RulesPage() {
   return (
     <Shell sidebar={<Sidebar />}>
       <TopBar page="Automations" />
-      <div className="flex items-end justify-between">
+      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
         <div className="flex flex-col gap-2">
           <h1 className="text-4xl font-medium tracking-tight">Automations</h1>
           <p className="text-lg text-muted-foreground">

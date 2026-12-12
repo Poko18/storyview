@@ -14,7 +14,7 @@ import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/reac
 import { Start } from "@/components/review/start";
 import { agentStates, checks, verdicts } from "./data";
 import { PullState } from "./pull-state";
-import { Swatch } from "./swatch";
+import { AgentMark, Swatch } from "./swatch";
 import { Toolbar } from "./toolbar";
 import { Listing } from "./use-param";
 
@@ -246,7 +246,7 @@ function ReviewRows({ rows, me, sort, onSort, picked, onToggle }: { rows: PullRe
                     {...filter("agent", row.agent ?? "none", agentStates[row.agent ?? "none"].label)}
                     render={<Button className="whitespace-nowrap" />}
                   >
-                    <Swatch className={agentStates[row.agent ?? "none"].swatch} />
+                    <AgentMark state={row.agent ?? "none"} />
                     {agentStates[row.agent ?? "none"].label}
                   </TooltipTrigger>
                 ) : (

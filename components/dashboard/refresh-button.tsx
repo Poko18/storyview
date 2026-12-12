@@ -39,7 +39,7 @@ function RefreshButton() {
   }, [router, asked]);
 
   return (
-    <span className="flex items-center gap-4">
+    <span className="flex flex-wrap items-center gap-x-4 gap-y-2">
       {state?.refreshing ? (
         <span role="status" className="flex items-center gap-2 text-sm text-lilac">
           <LoaderCircleIcon aria-hidden="true" className="size-4 animate-spin" />
@@ -50,7 +50,7 @@ function RefreshButton() {
           Showing saved data. {state.error}
         </span>
       ) : (
-        state?.age != null && <span className="text-sm text-subtle-foreground">Updated {old(state.age)}</span>
+        state?.age != null && <span className="text-sm whitespace-nowrap text-subtle-foreground">Updated {old(state.age)}</span>
       )}
       <Button
         onClick={() => {

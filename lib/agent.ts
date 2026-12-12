@@ -1061,11 +1061,23 @@ const logged = (pull: Target) =>
 
 // The agent is working, not waiting for you.
 const running = (pull: Target) => Boolean(jobs.get(key(pull))?.busy);
-// The sessions that are open now, as "owner/name#1", and whether the agent is working or waits for you.
-const active = () =>
-  [...jobs]
+// The sessions that are open now, as "owner/name#1", whether the agent is working or waits for you, and
+// whether you sent its latest review.
+const active = () => {
+  const sent = new Set(
+    reviewed()
+      .filter((row) => row.sentAt && row.sentAt >= row.reviewedAt)
+      .map((row) => row.pull.toLowerCase()),
+  );
+  return [...jobs]
     .filter(([, session]) => !session.ended)
-    .map(([pull, session]) => ({ pull, busy: session.busy, asks: Boolean(session.asks) }));
+    .map(([pull, session]) => ({
+      pull,
+      busy: session.busy,
+      asks: Boolean(session.asks),
+      sent: sent.has(pull.toLowerCase()),
+    }));
+};
 
 // The agent's part of each pull request. It is local and changes without GitHub knowing, so it is read on
 // every request.
