@@ -1117,6 +1117,20 @@ const active = () => {
     }));
 };
 
+// Where a pull request stands with the agent, by `done`, the reviews the agent saved.
+const agentState = (pull: Target, done: Map<string, ReturnType<typeof reviewed>[number]>) => {
+  const last = done.get(key(pull));
+  return running(pull)
+    ? ("working" as const)
+    : queued(pull)
+      ? ("queued" as const)
+      : !last
+        ? undefined
+        : last.sentAt && last.sentAt >= last.reviewedAt
+          ? ("sent" as const)
+          : ("reviewed" as const);
+};
+
 // The agent's part of each pull request. It is local and changes without GitHub knowing, so it is read on
 // every request.
 function withAgent(views: View[]): View[] {
@@ -1125,19 +1139,7 @@ function withAgent(views: View[]): View[] {
     ...view,
     rows: view.rows.map((row) => {
       const [owner, repository] = row.repository.split("/");
-      const last = done.get(`${row.repository.toLowerCase()}#${row.number}`);
-      return {
-        ...row,
-        agent: running({ owner, repository, number: row.number })
-          ? ("working" as const)
-          : queued({ owner, repository, number: row.number })
-            ? ("queued" as const)
-            : !last
-            ? undefined
-            : last.sentAt && last.sentAt >= last.reviewedAt
-              ? ("sent" as const)
-              : ("reviewed" as const),
-      };
+      return { ...row, agent: agentState({ owner, repository, number: row.number }, done) };
     }),
   }));
 }
@@ -1327,6 +1329,7 @@ async function heads(): ReturnType<typeof pullHeads> {
 }
 
 export {
+  agentState,
   due,
   enqueue,
   prune,

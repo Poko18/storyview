@@ -5,8 +5,7 @@ import { usePathname } from "next/navigation";
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from "react";
 import { live } from "@/app/actions";
 import { pullPage, pullShort } from "@/lib/agents";
-import { verdicts } from "./data";
-import { AgentMark, Swatch } from "./swatch";
+import { AgentMark } from "./swatch";
 
 type Data = Awaited<ReturnType<typeof live>>;
 type Kind = "reviews" | "sessions" | "scans";
@@ -112,8 +111,7 @@ function LiveList({ kind }: { kind: Kind }) {
           to: pullPage(row.pull),
           title: row.title,
           note: `${pullShort(row.pull)} · ${row.author} · ${age(row.at, data.now)}`,
-          state: undefined,
-          verdict: row.verdict && verdicts[row.verdict],
+          state: row.agent,
         }))
       : kind === "sessions"
         ? data.sessions.map((row) => ({
@@ -122,7 +120,6 @@ function LiveList({ kind }: { kind: Kind }) {
             title: row.title ?? `Reviewing ${pullShort(row.pull)}`,
             note: `${row.busy ? "Agent is working" : row.asks ? "Asks you a question" : row.sent ? "Review sent" : "Waits for you"}${row.title ? ` · ${pullShort(row.pull)}` : ""}`,
             state: row.busy ? "working" : row.asks ? "asking" : row.sent ? "sent" : "waiting",
-            verdict: undefined,
           }))
         : data.scans.map((row) => ({
             key: `${row.kind}-${row.id}`,
@@ -130,7 +127,6 @@ function LiveList({ kind }: { kind: Kind }) {
             title: `${row.busy ? (row.kind === "scan" ? "Scanning" : "Repairing") : row.kind === "scan" ? "Scan of" : "Repair of"} ${row.repository.slice(row.repository.indexOf("/") + 1)}`,
             note: row.note || (row.kind === "scan" ? "Looking for bugs" : "Fixing findings"),
             state: row.busy ? "working" : "waiting",
-            verdict: undefined,
           }));
 
   return (
@@ -143,10 +139,8 @@ function LiveList({ kind }: { kind: Kind }) {
             className="flex flex-col rounded-lg px-2.5 py-1.5 text-sm text-muted-foreground hover:bg-surface hover:text-foreground aria-[current=page]:bg-raised aria-[current=page]:text-foreground"
           >
             <span className="flex items-center gap-1.5">
-              {row.verdict && <Swatch className={row.verdict.swatch} />}
-              {row.state && <AgentMark state={row.state} />}
+              <AgentMark state={row.state} />
               <span className="truncate">{row.title}</span>
-              {row.verdict && <span className="sr-only">, {row.verdict.label}</span>}
             </span>
             <span className="truncate text-xs text-subtle-foreground">{row.note}</span>
           </Link>
