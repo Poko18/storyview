@@ -5,8 +5,9 @@ import { expire, freshness } from "@/lib/kept";
 import { outgoing } from "@/lib/review-check";
 import { markSent, saveDraft, savedSent, type Draft } from "@/lib/review";
 import { pullName, pullOf, type Target } from "@/lib/agents";
-import { active, cleanup, heads, onward, queued, resize, resume, start, status, stop, type, unqueue } from "@/lib/agent";
+import { active, agentState, cleanup, heads, onward, queued, resize, resume, start, status, stop, type, unqueue } from "@/lib/agent";
 import { dismiss, requested, waiting } from "@/lib/requests";
+import { reviewed } from "@/lib/db";
 import { findings, moveFinding } from "@/lib/findings";
 import { notifying, removeRule, saveRule, type Rule } from "@/lib/rules";
 import { dropNotice, notices } from "@/lib/notify";
@@ -269,9 +270,10 @@ async function dismissNotice(id: number) {
 async function live() {
   const local = !process.env.AUTH_GITHUB_ID;
   const known = local ? await heads() : {};
+  const done = new Map(local ? reviewed().map((row) => [row.pull, row]) : []);
   return {
     now: Date.now(),
-    reviews: local ? requested().map((row) => ({ ...row, verdict: known[row.pull.toLowerCase()]?.verdict })) : [],
+    reviews: local ? requested().map((row) => ({ ...row, agent: agentState(pullOf(row.pull)!, done) ?? "none" })) : [],
     // A scan's session is listed with its scan.
     sessions: local
       ? active()
