@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { Outfit } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
-const outfit = Outfit({ variable: "--font-outfit", subsets: ["latin"] });
+const outfit = localFont({ src: "./fonts/outfit.woff2", weight: "100 900", variable: "--font-outfit" });
 
 export const metadata: Metadata = {
   title: "Storyview",

@@ -489,8 +489,12 @@ async function transcript(id: string) {
 
 const TURN_ENDED = "The agent ended its turn without a review.";
 
-type Block = { type: string; text?: string; name?: string; input?: Record<string, unknown> };
-type Said = { type: string; message?: { id?: string; stop_reason?: string; content?: string | Block[] } };
+type Block = { type: string; text?: string; name?: string; input?: Record<string, unknown>; tool_use_id?: string };
+type Said = {
+  type: string;
+  message?: { id?: string; stop_reason?: string; content?: string | Block[] };
+  toolUseResult?: { backgroundTaskId?: string; isAsync?: boolean };
+};
 
 // A tool call in a few words: "Read agent.ts", "Grep saveReview".
 function named(block: Block) {
@@ -527,6 +531,8 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
   // Claude Code writes the last message of a turn in one row per block, its thinking and then its text, each
   // marked as the end of the turn. The row after the first is the same turn ending.
   let ended: string | undefined;
+  // Shells and agents it left running. Each wakes it again when it finishes, by the id of the call that started it.
+  const running = new Set<string>();
   const timer = setInterval(async () => {
     if (session.ended) return clearInterval(timer);
     if (!file) {
@@ -553,11 +559,15 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
       }
       const content = said.message?.content;
       const texts = typeof content === "string" ? [content] : (content ?? []).map((block) => block.text ?? "");
-      for (const block of typeof content === "string" ? [] : (content ?? []))
+      for (const block of typeof content === "string" ? [] : (content ?? [])) {
         if (said.type === "assistant" && block.type === "tool_use") {
           session.tools += 1;
           session.last = named(block);
         }
+        if (block.tool_use_id && (said.toolUseResult?.backgroundTaskId || said.toolUseResult?.isAsync))
+          running.add(block.tool_use_id);
+      }
+      for (const [, call] of row.matchAll(/<tool-use-id>([^<]+)<\/tool-use-id>/g)) running.delete(call);
       // Something you typed, not the result of a tool.
       if (said.type === "user" && texts.some(Boolean)) [session.busy, session.asks] = [true, false];
       if (said.type !== "assistant" || said.message?.stop_reason !== "end_turn") continue;
@@ -580,6 +590,8 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
       const fresh = now > seen;
       seen = now;
       let saved = false;
+      // An automatic review waiting on its own background work goes on when that work wakes it.
+      const waits = Boolean(choice.unattended && running.size);
       // A session that addresses the feedback writes no review.
       if (!choice.fix)
         try {
@@ -600,12 +612,13 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
           appendLog(pull, JSON.stringify({ kind: "done", text: "Review saved." }));
           saved = true;
         } catch {
-          if (choice.unattended && !again && !session.told)
+          if (choice.unattended && !again && !session.told && !waits)
             appendLog(pull, JSON.stringify({ kind: "error", text: TURN_ENDED }));
         }
       // A question before the review is the agent stuck on you. An automatic review ends after this turn,
       // so you hear that it ended instead, and can resume it to answer.
       const fixed = Boolean(choice.fix) && !session.asks;
+      if (waits && !saved) continue;
       if (!session.told && (saved || fixed || session.asks || choice.unattended))
         notify(
           pull,
