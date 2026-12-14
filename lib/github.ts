@@ -5,6 +5,8 @@ import { cacheLife, cacheTag } from "next/cache";
 import { pullOf } from "@/lib/agents";
 import { elapsed } from "@/lib/format";
 import { kept } from "@/lib/kept";
+import { mergeEvents } from "@/lib/activity";
+import { retried, scopes, unique } from "@/lib/search";
 
 type Owner = { login: string; avatar: string };
 type Reviewer = Owner & { state: string };
@@ -146,7 +148,9 @@ async function graphql(token: string, query: string) {
   // GitHub answers with partial data plus errors when one organization blocks the token. The rest is still
   // usable, unless a whole field of the query came back empty.
   if (!body.data || (body.errors && Object.values(body.data).includes(null))) {
-    throw new Error(`GitHub: ${body.errors?.[0]?.message ?? body.message ?? response.statusText}`);
+    throw new Error(`GitHub: ${body.errors?.[0]?.message ?? body.message ?? response.statusText}`, {
+      cause: response.status,
+    });
   }
   return body.data;
 }
@@ -446,13 +450,22 @@ async function choicesRaw(token: string) {
   };
 }
 
-// Something that happened on a pull request you are part of.
+// Something that happened on a pull request.
 type Happening = {
   id: string;
-  kind: "commits" | "comment" | "review" | "merged" | "closed" | "reopened" | "requested" | "pushed" | "ready";
+  kind: "opened" | "commits" | "comment" | "review" | "merged" | "closed" | "reopened" | "requested" | "pushed" | "ready";
   actor: Owner & { bot: boolean };
   at: string;
-  pull: { repository: string; number: number; title: string; author: string };
+  // `closedAt` with `state` as GitHub has it now: it may have ended before the range.
+  pull: {
+    repository: string;
+    number: number;
+    title: string;
+    author: string;
+    createdAt: string;
+    state: "OPEN" | "CLOSED" | "MERGED";
+    closedAt: string | null;
+  };
   // The words of a comment or review, the title of the last commit, or who was asked.
   text?: string;
   count?: number;
@@ -484,103 +497,184 @@ const eventKinds: Record<string, Happening["kind"]> = {
   ReadyForReviewEvent: "ready",
 };
 
-// The last two weeks on the pull requests you opened, review, are assigned to or commented on.
-// ponytail: the 30 most recently updated pull requests and the last 50 events of each, so a busy pull
-// request shows fewer of its older days. Page through both
-// when someone is part of more than that.
-async function feedRaw(token: string, owners: string[], everywhere: boolean): Promise<Happening[]> {
-  const scope = everywhere ? "" : owners.map((owner) => `user:${owner}`).join(" ");
-  const data = await graphql(
-    token,
-    `{
-      pulls: search(type: ISSUE, first: 30, query: "is:pr involves:@me sort:updated-desc updated:>=${day(Date.now() - 14 * DAY)} ${scope}") {
-        nodes {
-          ... on PullRequest {
-            number title repository { nameWithOwner } author { login }
-            timelineItems(last: 50, itemTypes: [PULL_REQUEST_COMMIT, ISSUE_COMMENT, PULL_REQUEST_REVIEW, MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT, REVIEW_REQUESTED_EVENT, HEAD_REF_FORCE_PUSHED_EVENT, READY_FOR_REVIEW_EVENT]) {
-              nodes {
-                __typename
-                ... on PullRequestCommit { id commit { messageHeadline committedDate author { name user { __typename login avatarUrl } } } }
-                ... on IssueComment { id createdAt bodyText author { __typename login avatarUrl } }
-                ... on PullRequestReview { id submittedAt state bodyText author { __typename login avatarUrl } }
-                ... on MergedEvent { id createdAt actor { __typename login avatarUrl } }
-                ... on ClosedEvent { id createdAt actor { __typename login avatarUrl } }
-                ... on ReopenedEvent { id createdAt actor { __typename login avatarUrl } }
-                ... on ReviewRequestedEvent { id createdAt actor { __typename login avatarUrl } requestedReviewer { ... on User { login } ... on Team { name } } }
-                ... on HeadRefForcePushedEvent { id createdAt actor { __typename login avatarUrl } }
-                ... on ReadyForReviewEvent { id createdAt actor { __typename login avatarUrl } }
-              }
+type EventsNode = {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  state: Happening["pull"]["state"];
+  closedAt: string | null;
+  number: number;
+  title: string;
+  repository: { nameWithOwner: string };
+  author: Actor;
+  timelineItems: { nodes: Event[] };
+};
+
+const person = (actor: Actor | undefined, name?: string | null) => ({
+  login: actor?.login ?? name ?? "ghost",
+  avatar: actor?.avatarUrl ?? "",
+  // A commit by a bot comes with no account, only its name.
+  bot: actor?.__typename === "Bot" || Boolean((actor?.login ?? name)?.endsWith("[bot]")),
+});
+
+// The events of one pull request, its opening first, as the feed lists them.
+function happeningsOf(node: EventsNode): Happening[] {
+  const pull = {
+    repository: node.repository.nameWithOwner,
+    number: node.number,
+    title: node.title,
+    author: node.author?.login ?? "ghost",
+    createdAt: node.createdAt,
+    state: node.state,
+    closedAt: node.closedAt,
+  };
+  const happenings: Happening[] = [{ id: node.id, kind: "opened", actor: person(node.author), at: node.createdAt, pull }];
+  let pushing: Happening | undefined;
+  for (const event of node.timelineItems.nodes.filter(Boolean)) {
+    if (event.__typename === "PullRequestCommit" && event.commit) {
+      const actor = person(event.commit.author?.user, event.commit.author?.name);
+      // Commits one person pushed in a row are one line of the feed.
+      if (pushing && pushing.actor.login === actor.login) {
+        pushing.count = (pushing.count ?? 1) + 1;
+        pushing.at = event.commit.committedDate;
+        pushing.text = event.commit.messageHeadline;
+      } else {
+        pushing = {
+          id: event.id,
+          kind: "commits",
+          actor,
+          at: event.commit.committedDate,
+          pull,
+          count: 1,
+          text: event.commit.messageHeadline,
+        };
+        happenings.push(pushing);
+      }
+      continue;
+    }
+    pushing = undefined;
+    const kind = eventKinds[event.__typename];
+    const at = event.createdAt ?? event.submittedAt;
+    // A review that was started and not sent has no time yet.
+    if (!kind || !at) continue;
+    happenings.push({
+      id: event.id,
+      kind,
+      actor: person(event.actor ?? event.author),
+      at,
+      pull,
+      state: event.state,
+      text:
+        kind === "requested"
+          ? (event.requestedReviewer?.login ?? event.requestedReviewer?.name)
+          : event.bodyText?.trim().slice(0, 300) || undefined,
+    });
+  }
+  // A merge also closes the pull request, which GitHub lists as a second event.
+  const merged = happenings.some((item) => item.kind === "merged");
+  return merged ? happenings.filter((item) => item.kind !== "closed") : happenings;
+}
+
+// Everything that happened on the pull requests of your organizations in the last 90 days, by anyone. Two more
+// days are read, so the first of 13 whole weeks is whole too.
+// GitHub's search gives at most 1,000 pull requests a query, and a page of 25 with their timelines takes some
+// three seconds (a page of 100 makes it give up with Bad Gateway). So the range is cut into searches of two days
+// of last update each, a pull request in exactly one of them, and a few of them are paged at once.
+// `truncated` says a search held more than GitHub would give.
+// A pull request that changes moves into the newest search and only leaves the older ones. So after a fetch of
+// all of it, a refresh reads only what was updated since the last fetch began, an hour more for GitHub's search
+// index to catch up, and puts it in place of the copies it had. Once a day it reads all again, to drop what you
+// can no longer see. The newest search goes last, and the next refresh reads again what changed during a fetch.
+// ponytail: one updated while its own search is paged shifts that search's later pages and can hide another pull
+// request until the next fetch of all of it; with some 100 updates a day that is rare. Page by update time if it
+// is not. Each pull request brings its newest 100 events of the range: page its timeline when one has more.
+const ACTIVITY_DAYS = 92;
+const WINDOW_DAYS = 2;
+const AT_ONCE = 8;
+const SEARCH_MAX = 1000;
+const HOUR_MS = 3_600_000;
+// Changed with what a pull request brings, so a refresh does not mix copies of two shapes.
+const SHAPE = 1;
+type Searched = { events: Happening[]; truncated: boolean; fetched: number; full: number; shape: number };
+// GitHub's search takes moments to the second.
+const stamp = (time: number) => `${new Date(time).toISOString().slice(0, 19)}Z`;
+async function activityRaw(token: string, owners: string[], previous?: Searched): Promise<Searched> {
+  const now = Date.now();
+  const since = new Date(now - ACTIVITY_DAYS * DAY).toISOString();
+  const whole = !previous || previous.shape !== SHAPE || now - previous.full > DAY;
+  const from = whole ? Date.parse(since) : previous.fetched - HOUR_MS;
+  const queries: string[] = [];
+  for (let start = from; start < now; start += WINDOW_DAYS * DAY) {
+    const end = start + WINDOW_DAYS * DAY;
+    const fixed = `is:pr sort:updated-desc updated:${end < now ? `${stamp(start)}..${stamp(end)}` : `>=${stamp(start)}`}`;
+    // Many organizations are searched in turns, as many at a time as fit in one query.
+    queries.push(...scopes(owners, fixed).map((scope) => `${fixed} ${scope}`));
+  }
+  const found: { nodes: EventsNode[]; truncated: boolean }[] = [];
+  const stop = new AbortController();
+  await Promise.all(
+    Array.from({ length: AT_ONCE }, async () => {
+      for (let query = queries.shift(); query; query = queries.shift()) {
+        try {
+          found.push(await activitySearch(token, query, since, stop.signal));
+        } catch (error) {
+          // One failed search fails the whole range, so the others stop asking.
+          queries.length = 0;
+          stop.abort();
+          throw error;
+        }
+      }
+    }),
+  );
+  // Two searches meet on the second between them, and one updated during the fetch can be in two: the newer copy.
+  const nodes = unique(found.flatMap((search) => search.nodes).toSorted((a, b) => a.updatedAt.localeCompare(b.updatedAt)));
+  return {
+    events: mergeEvents(whole ? [] : previous.events, nodes.flatMap(happeningsOf), since),
+    truncated: found.some((search) => search.truncated) || (!whole && previous.truncated),
+    fetched: now,
+    full: whole ? now : previous.full,
+    shape: SHAPE,
+  };
+}
+
+async function activitySearch(token: string, query: string, since: string, stop: AbortSignal) {
+  const nodes: EventsNode[] = [];
+  let after = "";
+  for (let page = 0; page < SEARCH_MAX / 25 && !stop.aborted; page++) {
+    const data = await retried(() =>
+      graphql(
+        token,
+        `{ pulls: search(type: ISSUE, first: 25, ${after} query: "${query}") {
+      issueCount pageInfo { hasNextPage endCursor }
+      nodes {
+        ... on PullRequest {
+          id createdAt updatedAt state closedAt number title repository { nameWithOwner } author { __typename login avatarUrl }
+          timelineItems(since: "${since}", last: 100, itemTypes: [PULL_REQUEST_COMMIT, ISSUE_COMMENT, PULL_REQUEST_REVIEW, MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT, REVIEW_REQUESTED_EVENT, HEAD_REF_FORCE_PUSHED_EVENT, READY_FOR_REVIEW_EVENT]) {
+            nodes {
+              __typename
+              ... on PullRequestCommit { id commit { messageHeadline committedDate author { name user { __typename login avatarUrl } } } }
+              ... on IssueComment { id createdAt bodyText author { __typename login avatarUrl } }
+              ... on PullRequestReview { id submittedAt state bodyText author { __typename login avatarUrl } }
+              ... on MergedEvent { id createdAt actor { __typename login avatarUrl } }
+              ... on ClosedEvent { id createdAt actor { __typename login avatarUrl } }
+              ... on ReopenedEvent { id createdAt actor { __typename login avatarUrl } }
+              ... on ReviewRequestedEvent { id createdAt actor { __typename login avatarUrl } requestedReviewer { ... on User { login } ... on Team { name } } }
+              ... on HeadRefForcePushedEvent { id createdAt actor { __typename login avatarUrl } }
+              ... on ReadyForReviewEvent { id createdAt actor { __typename login avatarUrl } }
             }
           }
         }
       }
-    }`,
-  );
-
-  const person = (actor: Actor | undefined, name?: string | null) => ({
-    login: actor?.login ?? name ?? "ghost",
-    avatar: actor?.avatarUrl ?? "",
-    // A commit by a bot comes with no account, only its name.
-    bot: actor?.__typename === "Bot" || Boolean((actor?.login ?? name)?.endsWith("[bot]")),
-  });
-  const happenings: Happening[] = [];
-  type Node = {
-    number: number;
-    title: string;
-    repository: { nameWithOwner: string };
-    author: Actor;
-    timelineItems: { nodes: Event[] };
-  };
-  for (const node of (data.pulls.nodes as (Node | null)[]).filter((item): item is Node => Boolean(item?.number))) {
-    const pull = {
-      repository: node.repository.nameWithOwner,
-      number: node.number,
-      title: node.title,
-      author: node.author?.login ?? "ghost",
-    };
-    let pushing: Happening | undefined;
-    for (const event of node.timelineItems.nodes.filter(Boolean)) {
-      if (event.__typename === "PullRequestCommit" && event.commit) {
-        const actor = person(event.commit.author?.user, event.commit.author?.name);
-        // Commits one person pushed in a row are one line of the feed.
-        if (pushing && pushing.actor.login === actor.login) {
-          pushing.count = (pushing.count ?? 1) + 1;
-          pushing.at = event.commit.committedDate;
-          pushing.text = event.commit.messageHeadline;
-        } else {
-          pushing = { id: event.id, kind: "commits", actor, at: event.commit.committedDate, pull, count: 1 };
-          pushing.text = event.commit.messageHeadline;
-          happenings.push(pushing);
-        }
-        continue;
-      }
-      pushing = undefined;
-      const kind = eventKinds[event.__typename];
-      const at = event.createdAt ?? event.submittedAt;
-      // A review that was started and not sent has no time yet.
-      if (!kind || !at) continue;
-      happenings.push({
-        id: event.id,
-        kind,
-        actor: person(event.actor ?? event.author),
-        at,
-        pull,
-        state: event.state,
-        text:
-          kind === "requested"
-            ? (event.requestedReviewer?.login ?? event.requestedReviewer?.name)
-            : event.bodyText?.trim().slice(0, 300) || undefined,
-      });
-    }
+        } }`,
+      ),
+    );
+    nodes.push(
+      ...(data.pulls.nodes as (EventsNode | null)[]).filter((item): item is EventsNode => Boolean(item?.number)),
+    );
+    if (!data.pulls.pageInfo.hasNextPage) return { nodes, truncated: data.pulls.issueCount > SEARCH_MAX };
+    after = `after: "${data.pulls.pageInfo.endCursor}",`;
   }
-  // A merge also closes the pull request, which GitHub lists as a second event.
-  const merged = new Set(happenings.filter((item) => item.kind === "merged").map((item) => item.pull));
-  // A pull request touched this fortnight brings its older events along. They are not part of the feed.
-  const since = new Date(Date.now() - 14 * DAY).toISOString();
-  return happenings
-    .filter((item) => item.at >= since && (item.kind !== "closed" || !merged.has(item.pull)))
-    .toSorted((a, b) => b.at.localeCompare(a.at))
-    .slice(0, 200);
+  return { nodes, truncated: true };
 }
 
 type ChangedFile = { path: string; status: string; additions: number; deletions: number; patch?: string };
@@ -974,6 +1068,9 @@ async function numbersRaw(token: string, owners: string[]) {
 // in to, and the one the pages call. For the app you run yourself that one keeps the answer in the
 // database (lib/kept.ts), for `ttl` seconds as fresh.
 type Life = "minutes" | "hours";
+// Per account, told by its token: after `gh auth switch` the answers of the other one do not fit.
+const keyOf = (name: string, personal: string, args: unknown[]) =>
+  `${name}:${createHash("sha256").update(personal).digest("hex").slice(0, 8)}:${JSON.stringify(args)}`;
 type Raw = (token: string, ...args: unknown[]) => Promise<unknown>;
 const raws = new Map<string, Raw>();
 async function cachedRead(name: string, life: Life, token: string, ...args: unknown[]) {
@@ -997,8 +1094,7 @@ function stored<A extends unknown[], T>(
     process.env.AUTH_GITHUB_ID
       ? (cachedRead(name, typeof life === "string" ? life : life(...args), personal, ...args) as Promise<T>)
       : kept(
-          // Per account, told by its token: after `gh auth switch` the answers of the other one do not fit.
-          `${name}:${createHash("sha256").update(personal).digest("hex").slice(0, 8)}:${JSON.stringify(args)}`,
+          keyOf(name, personal, args),
           typeof ttl === "number" ? ttl : ttl(...args),
           () => raw(personal, ...args),
           wait,
@@ -1040,28 +1136,47 @@ const viewsNewest = (token: string, owners: string[], everywhere: boolean) => {
     views.map((view) => `${view.filter} ${everywhere && view.filter ? "" : scope}`),
   );
 };
-const feedNewest = (token: string, owners: string[], everywhere: boolean) =>
-  newest(token, [`involves:@me ${everywhere ? "" : owners.map((owner) => `user:${owner}`).join(" ")}`]);
-
-// The lists and the feed ask every 15 and 30 seconds whether anything changed, and are fetched in full when
-// something did, and anyway every one and three minutes: a finished check or a new conflict does not update
-// a pull request. The counts, at some 30 searches, keep to every five minutes.
+// The lists ask every 15 seconds whether anything changed, and are fetched in full when something did, and
+// anyway every minute: a finished check or a new conflict does not update a pull request. The counts, at some
+// 30 searches, keep to every five minutes.
 const pullViews = stored("views", 15, pullViewsRaw, "minutes", false, viewsNewest, 60);
 const openedOn = stored("opened", 120, openedOnRaw);
 const choices = stored("choices", HOUR, choicesRaw, "hours");
-const feed = stored("feed", 30, feedRaw, "minutes", false, feedNewest, 180);
+// As `stored` does, with the answer it replaces given to the fetch.
+const activity = (personal: string, owners: string[]) =>
+  kept(keyOf("activity-searches", personal, [owners]), 600, (previous?: Searched) =>
+    activityRaw(personal, owners, previous),
+  );
 const numbers = stored("numbers", 300, numbersRaw);
+
+// The owner GitHub listed for this token that `org` names, in any case: a link from a pull request page carries
+// the owner as its address spells it. Only these owners reach a search query.
+const ownerOf = (logins: string[], org: unknown) =>
+  typeof org === "string" ? logins.find((login) => login.toLowerCase() === org.toLowerCase()) : undefined;
+
+// The activity of one of your organizations, or of all of them.
+async function orgActivity(personal: string, org?: string) {
+  const me = await viewer(personal);
+  const logins = me.owners.map((owner) => owner.login);
+  const picked = ownerOf(logins, org);
+  return {
+    me: me.login,
+    where: picked || "your organizations",
+    ...(await activity(personal, picked ? [picked] : logins)),
+  };
+}
 const heads = stored("heads", 120, headsRaw);
 const people = stored("people", HOUR, peopleRaw, "hours");
 
 export {
+  orgActivity,
+  ownerOf,
   fileLines,
   TAG,
   amend,
   calendar,
   choices,
   explain,
-  feed,
   freshPull,
   pull,
   pullTag,

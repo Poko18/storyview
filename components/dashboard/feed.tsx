@@ -16,6 +16,7 @@ import {
   EyeIcon,
   GitCommitHorizontalIcon,
   GitMergeIcon,
+  GitPullRequestIcon,
   MessageSquareIcon,
   MessageSquareWarningIcon,
   RotateCcwIcon,
@@ -23,10 +24,10 @@ import {
   UserPlusIcon,
 } from "lucide-react";
 import Link from "next/link";
-import type { Happening } from "@/lib/github";
-import { Face } from "./pull-card";
+import type { Event as Happened } from "@/lib/activity";
+import { Face } from "./face";
 
-type Event = Happening & { when: string; day: string; fresh?: boolean };
+type Event = Happened & { fresh?: boolean };
 
 const reviews: Record<string, { did: string; icon: React.ReactNode; tone: string }> = {
   APPROVED: { did: "approved", icon: <CircleCheckIcon />, tone: "text-mint" },
@@ -34,6 +35,7 @@ const reviews: Record<string, { did: string; icon: React.ReactNode; tone: string
 };
 const look = (event: Event): { did: string; icon: React.ReactNode; tone: string } =>
   ({
+    opened: { did: "opened it", icon: <GitPullRequestIcon />, tone: "text-amber" },
     commits: {
       did: `pushed ${event.count === 1 ? "a commit" : `${event.count} commits`}`,
       icon: <GitCommitHorizontalIcon />,
@@ -80,7 +82,7 @@ function Feed({ events }: { events: Event[] }) {
                             <TimelineMarker className={look(event).tone}>{look(event).icon}</TimelineMarker>
                             <TimelineConnector />
                             <TimelineTitle className="flex flex-wrap items-center gap-x-2 font-normal">
-                              <Face person={event.actor} className="size-5" />
+                              <Face person={event.actor} />
                               <span className="font-medium">{event.actor.login}</span>
                               <span className="text-muted-foreground">{look(event).did}</span>
                               {event.fresh && (

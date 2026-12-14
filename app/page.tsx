@@ -10,7 +10,7 @@ import { Sidebar } from "@/components/dashboard/sidebar";
 import { RefreshButton } from "@/components/dashboard/refresh-button";
 import { Bone, NumbersSkeleton, TableSkeleton } from "@/components/dashboard/skeletons";
 import { withAgent } from "@/lib/agent";
-import { explain, calendar, numbers, openedOn, pullViews, token, viewer } from "@/lib/github";
+import { explain, calendar, numbers, openedOn, ownerOf, pullViews, token, viewer } from "@/lib/github";
 
 type Params = Promise<Record<string, string | string[] | undefined>>;
 
@@ -24,14 +24,13 @@ const scope = cache(async (searchParams: Params) => {
 
   const me = await viewer(personal);
   const logins = me.owners.map((owner) => owner.login);
-  // Only owners GitHub listed for this token reach the search query.
-  const picked = typeof org === "string" && logins.includes(org);
+  const picked = ownerOf(logins, org);
   return {
     personal,
-    owners: picked ? [org] : logins,
+    owners: picked ? [picked] : logins,
     everywhere: !picked,
     me: me.login,
-    where: picked ? org : `your ${logins.length} accounts`,
+    where: picked || `your ${logins.length} accounts`,
     // A day the heatmap was clicked on. Both values are checked before they reach the search query.
     opened:
       typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day)

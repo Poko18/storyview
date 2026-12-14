@@ -1,8 +1,8 @@
 import {
+  ActivityIcon,
   BarChart3Icon,
   BugIcon,
   GitPullRequestIcon,
-  LayoutGridIcon,
   SquareTerminalIcon,
   createLucideIcon,
   type LucideIcon,
@@ -57,13 +57,13 @@ const sections: { title: string; items: NavItem[] }[] = [
   {
     title: "Core",
     items: [
-      { label: "Activity", icon: LayoutGridIcon, href: "/activity" },
+      { label: "Activity", icon: ActivityIcon, href: "/activity" },
       { label: "Reviews", icon: GitPullRequestIcon, href: "/" },
-      { label: "Findings", icon: BugIcon, href: "/findings" },
+      { label: "Debugging", icon: BugIcon, href: "/findings" },
     ],
   },
   {
-    title: "Workflows",
+    title: "Agents",
     items: [
       { label: "Sessions", icon: SquareTerminalIcon, href: "/sessions" },
       { label: "Automations", icon: FlowchartIcon, href: "/rules" },

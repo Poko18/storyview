@@ -598,11 +598,78 @@
     width: min(40rem, calc(100% - 2rem));
   }
 
+  /* Your review beside the story: no taller than the screen, so the verdict and Submit stay in view. */
+  @container (width >= 72rem) {
+    #your-review {
+      max-height: calc(100dvh - 6rem);
+    }
+  }
+
   /* A finding over the board: wide enough for a diff, and it scrolls when the story is long. */
   [data-slot="dialog-content"][data-variant="finding"] {
     width: min(72rem, calc(100% - 2rem));
     max-height: calc(100dvh - 4rem);
     overflow-y: auto;
+  }
+
+  /* A toggle or button that is only a hit area around a picture or a word: a column of squares, a face on the
+     ring, a lifeline. What it holds draws its pressed look. `pick` is one of a list to pick from, such as a unit
+     or a partner on Hand-offs, or "All": raised under the pointer and when picked. */
+  :is([data-slot="toggle"], [data-slot="button"]):is([data-variant="bare"], [data-variant="pick"]) {
+    height: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0.75rem;
+    background: transparent;
+    cursor: pointer;
+
+    &:is(:hover, [data-pressed]) {
+      background: transparent;
+    }
+
+    /* The picture is drawn at its own size, not as an icon. */
+    & > svg {
+      width: auto;
+      height: auto;
+      flex-shrink: 1;
+    }
+  }
+
+  :is([data-slot="toggle"], [data-slot="button"])[data-variant="pick"] {
+    color: var(--color-muted-foreground);
+
+    &:is(:hover, [data-pressed]) {
+      background: var(--color-raised);
+    }
+
+    &[data-pressed] {
+      color: var(--color-foreground);
+    }
+
+    /* A bar that is full only when its unit is picked. */
+    & > [data-share] {
+      opacity: 0.5;
+    }
+
+    &[data-pressed] > [data-share] {
+      opacity: 1;
+    }
+  }
+
+  [data-slot="toggle-group"][data-variant="bare"] {
+    padding: 0;
+  }
+
+  /* The toggle of a lifeline lies behind its row, so the whole row picks it, and a picked row is raised. Rows are
+     drawn only as they scroll in: three months of pull requests is some 40,000 elements. */
+  [data-slot="lifeline"] {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 4rem;
+
+    & > [data-slot="toggle"][data-pressed] {
+      background: var(--color-raised);
+    }
   }
 
   /* The dialog is the frame of the start panel inside it. */

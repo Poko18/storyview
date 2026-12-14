@@ -115,7 +115,7 @@ async function Detail({ params }: { params: Params }) {
 export default function RepairRoute({ params }: { params: Params }) {
   return (
     <Shell sidebar={<Sidebar />}>
-      <TopBar page="Findings" />
+      <TopBar page="Debugging" />
       <Suspense fallback={<Bone className="h-96 w-full" />}>
         <Detail params={params} />
       </Suspense>

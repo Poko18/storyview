@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 process.env.STORYVIEW_DB = ":memory:";
-const { expire, freshness, kept } = await import("../lib/kept.ts");
+const { expire, freshness, kept, unread } = await import("../lib/kept.ts");
 
 test("an answer is fetched once, given again while fresh, and given old while a new one is fetched", async () => {
   let calls = 0;
@@ -55,4 +55,48 @@ test("an answer is kept while `newest` says what it said, and fetched again when
   assert.deepEqual([await ask(), await ask(), calls], [2, 2, 2]);
   version = "down";
   assert.deepEqual([await ask(), calls], [3, 3]);
+});
+
+test("Refresh makes the activity of three months old too, and an hourly answer not", async () => {
+  let calls = 0;
+  const load = async () => ++calls;
+  assert.equal(await kept("activity", 600, load), 1);
+  assert.equal(await kept("hourly", 3600, load), 2);
+  expire();
+  assert.equal(await kept("activity", 600, load), 1);
+  assert.equal(await kept("hourly", 3600, load), 2);
+  await new Promise((done) => setTimeout(done, 10));
+  assert.deepEqual([await kept("activity", 600, load), await kept("hourly", 3600, load), calls], [3, 2, 3]);
+});
+
+test("a fetch is given the answer it replaces", async () => {
+  const seen: (number | undefined)[] = [];
+  const load = async (previous?: number) => (seen.push(previous), (previous ?? 0) + 1);
+  assert.equal(await kept("d", -1, load, true), 1);
+  assert.equal(await kept("d", -1, load, true), 2);
+  assert.deepEqual(seen, [undefined, 1]);
+});
+
+test("a secondary rate limit holds back only the fetch that met it", async () => {
+  let calls = 0;
+  const load = async () => ++calls;
+  await kept("e", -1, load, true);
+  await kept("f", -1, load, true);
+  const limited = async () => Promise.reject(new Error("You have exceeded a secondary rate limit."));
+  assert.equal(await kept("e", -1, limited, true), 1);
+  assert.deepEqual([await kept("e", -1, load, true), await kept("f", -1, load, true), calls], [1, 3, 3]);
+});
+
+test("a read that is not a visit is not kept fresh behind the pages", async () => {
+  let calls = 0;
+  const load = async () => ++calls;
+  await unread(() => kept("g", 60, load));
+  expire();
+  freshness();
+  await new Promise((done) => setTimeout(done, 10));
+  assert.equal(calls, 1);
+  await kept("g", 60, load);
+  freshness();
+  await new Promise((done) => setTimeout(done, 10));
+  assert.equal(calls, 2, "a visit counts");
 });
