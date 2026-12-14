@@ -317,6 +317,15 @@
   }
 
   /* Write and preview in one box. */
+  /* Pinned beside the story, the review scrolls by itself, so Submit is never past the end of a long story. */
+  @container (width >= 72rem) {
+    #your-review {
+      max-height: calc(100dvh - 4rem);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+  }
+
   [data-slot="markdown-editor"] {
     overflow: hidden;
     border: 1px solid var(--color-border);
@@ -325,6 +334,11 @@
 
     &:focus-within {
       border-color: var(--color-border-strong);
+    }
+
+    &[data-fit] :is([data-slot="textarea"], [data-slot="trigger-menu-input"]) {
+      field-sizing: content;
+      min-height: 6rem;
     }
 
     & :is([data-slot="textarea"], [data-slot="trigger-menu-input"]) {

@@ -12,8 +12,18 @@ import {
   TriggerMenuList,
   TriggerMenuStatus,
 } from "@ui-sdk/react/trigger-menu";
+import { Toggle, ToggleIcon } from "@ui-sdk/react/toggle";
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "@ui-sdk/react/toolbar";
-import { BoldIcon, CodeIcon, FileDiffIcon, ItalicIcon, LinkIcon, ListIcon, TextQuoteIcon } from "lucide-react";
+import {
+  BoldIcon,
+  CodeIcon,
+  FileDiffIcon,
+  ItalicIcon,
+  LinkIcon,
+  ListIcon,
+  TextQuoteIcon,
+  UnfoldVerticalIcon,
+} from "lucide-react";
 import { useRef, useState } from "react";
 import { Markdown } from "./markdown";
 
@@ -52,6 +62,7 @@ function MarkdownEditor({
   mentions?: (query: string) => Promise<Person[]>;
 }) {
   const [tab, setTab] = useState("Write");
+  const [fit, setFit] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const edit = (change: (selected: string) => string) => {
     const start = area.current?.selectionStart ?? value.length;
@@ -61,7 +72,7 @@ function MarkdownEditor({
   };
 
   return (
-    <div data-slot="markdown-editor">
+    <div data-slot="markdown-editor" data-fit={fit || undefined}>
       <div className="flex items-center justify-between gap-2 border-b border-border p-1.5">
         <SegmentedControl
           aria-label={`${label}: write or preview`}
@@ -93,6 +104,20 @@ function MarkdownEditor({
                 </ToolbarButton>
               </>
             )}
+            <ToolbarSeparator />
+            <Toggle
+              aria-label="Fit the box to the text"
+              pressed={fit}
+              onPressedChange={(pressed) => {
+                // A height dragged by hand would hold the box at that size.
+                area.current?.style.removeProperty("height");
+                setFit(pressed);
+              }}
+            >
+              <ToggleIcon>
+                <UnfoldVerticalIcon />
+              </ToggleIcon>
+            </Toggle>
           </Toolbar>
         )}
       </div>
