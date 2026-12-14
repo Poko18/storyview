@@ -475,6 +475,10 @@ figcaption {
   .walk li:last-child {
     min-height: calc(((100cqw - 64px) * 7 / 11 - 66px) * 11 / 16 + 66px);
   }
+  /* The first step starts level with the middle of its shot, like the steps after it. */
+  .walk ol {
+    padding-top: max(0px, ((100cqw - 64px) * 7 / 11 - 66px) * 11 / 32 + 33px - 3rem);
+  }
 }
 .walk .pin {
   position: sticky;
