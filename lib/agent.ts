@@ -487,11 +487,24 @@ async function transcript(id: string) {
   }
 }
 
+// After `/login` Claude Code goes on in a new file of the same folder, under a new id, with the conversation
+// so far copied in. It is the newer file that holds a message of this one.
+async function successor(file: string, message: string) {
+  const since = statSync(file).mtimeMs;
+  for (const name of await readdir(path.dirname(file)).catch(() => [] as string[])) {
+    const next = path.join(path.dirname(file), name);
+    if (next === file || !name.endsWith(".jsonl")) continue;
+    if (((await stat(next).catch(() => undefined))?.mtimeMs ?? 0) <= since) continue;
+    if ((await readFile(next, "utf8").catch(() => "")).includes(message)) return next;
+  }
+}
+
 const TURN_ENDED = "The agent ended its turn without a review.";
 
 type Block = { type: string; text?: string; name?: string; input?: Record<string, unknown>; tool_use_id?: string };
 type Said = {
   type: string;
+  uuid?: string;
   message?: { id?: string; stop_reason?: string; content?: string | Block[] };
   toolUseResult?: { backgroundTaskId?: string; isAsync?: boolean };
 };
@@ -531,6 +544,7 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
   // Claude Code writes the last message of a turn in one row per block, its thinking and then its text, each
   // marked as the end of the turn. The row after the first is the same turn ending.
   let ended: string | undefined;
+  const known = new Set<string>();
   // Shells and agents it left running. Each wakes it again when it finishes, by the id of the call that started it.
   const running = new Set<string>();
   const timer = setInterval(async () => {
@@ -542,7 +556,15 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
       if (resumed) read = statSync(file).size;
     }
     const size = statSync(file).size;
-    if (size <= read) return;
+    if (size <= read) {
+      const next = known.size ? await successor(file, known.values().next().value!) : undefined;
+      if (!next) return;
+      [file, read, rest, id] = [next, 0, "", path.basename(next, ".jsonl")];
+      // Resume opens the new id.
+      const made = logged(pull).findLast((step) => step.kind === "run");
+      if (made) appendLog(pull, JSON.stringify({ kind: "run", text: JSON.stringify({ ...JSON.parse(made.text), id }) }));
+      return;
+    }
     const chunk = Buffer.alloc(size - read);
     const handle = openSync(file, "r");
     readSync(handle, chunk, 0, chunk.length, read);
@@ -557,6 +579,9 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
       } catch {
         continue;
       }
+      // The rows a new file copied over were read in the old one.
+      if (said.uuid && known.has(said.uuid)) continue;
+      if (said.uuid) known.add(said.uuid);
       const content = said.message?.content;
       const texts = typeof content === "string" ? [content] : (content ?? []).map((block) => block.text ?? "");
       for (const block of typeof content === "string" ? [] : (content ?? [])) {
