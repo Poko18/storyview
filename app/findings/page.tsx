@@ -31,10 +31,10 @@ async function Loaded() {
 export default function FindingsPage() {
   return (
     <Shell sidebar={<Sidebar />}>
-      <TopBar page="Findings" />
+      <TopBar page="Debugging" />
       <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
         <div className="flex flex-col gap-2">
-          <h1 className="text-4xl font-medium tracking-tight">Findings</h1>
+          <h1 className="text-4xl font-medium tracking-tight">Debugging</h1>
           <p className="text-lg text-muted-foreground">
             Agents scan your repositories for bugs, and repair the ones you pick
           </p>

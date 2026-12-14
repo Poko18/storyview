@@ -5,9 +5,28 @@ import { expire, freshness } from "@/lib/kept";
 import { outgoing } from "@/lib/review-check";
 import { markSent, saveDraft, savedSent, type Draft } from "@/lib/review";
 import { pullName, pullOf, type Target } from "@/lib/agents";
-import { active, agentState, cleanup, heads, onward, queued, resize, resume, start, status, stop, type, unqueue } from "@/lib/agent";
+import {
+  active,
+  agentState,
+  cleanup,
+  freed,
+  heads,
+  onward,
+  prune,
+  queued,
+  reserve,
+  resize,
+  resume,
+  running,
+  start,
+  status,
+  stop,
+  type,
+  unqueue,
+  wait,
+} from "@/lib/agent";
+import { agentLimit, reviewed, setAgentLimit } from "@/lib/db";
 import { dismiss, requested, waiting } from "@/lib/requests";
-import { reviewed } from "@/lib/db";
 import { findings, moveFinding } from "@/lib/findings";
 import { notifying, removeRule, saveRule, type Rule } from "@/lib/rules";
 import { dropNotice, notices } from "@/lib/notify";
@@ -31,9 +50,30 @@ import {
   startRepairs,
   stopRepair,
 } from "@/lib/repair";
-import { TAG, amend, explain, fileLines, people, pull, pullTag, setState, since, submit, token, viewer } from "@/lib/github";
+import { feedOf } from "@/lib/activity";
+import {
+  TAG,
+  amend,
+  explain,
+  fileLines,
+  orgActivity,
+  people,
+  pull,
+  pullTag,
+  setState,
+  since,
+  submit,
+  token,
+  viewer,
+} from "@/lib/github";
 
-// You dealt with a request: it leaves the bell, and the queue of automatic reviews.
+// You dismissed a request: it leaves the bell, and its automatic review leaves the queue. One you started stays.
+const dismissed = (target: Target) => {
+  dismiss(pullName(target));
+  prune((pull) => pullName(pull).toLowerCase() !== pullName(target).toLowerCase());
+};
+
+// You dealt with the pull request itself: no review of it waits any more, whoever queued it.
 const dealt = (target: Target) => {
   dismiss(pullName(target));
   unqueue(target);
@@ -75,28 +115,40 @@ async function startReview(
   pr: Target,
   choice: { agent: string; model: string; effort: string; extra?: string; auto?: boolean; fix?: boolean },
 ) {
+  let release: (() => void) | undefined;
   try {
     const { personal, target } = checked(pr);
+    // A second press while the agent works takes no place: `start` changes nothing then.
+    release = running(target) ? () => {} : reserve(agentLimit());
     // Read fresh, not from the cache: the agent must review the commit GitHub has now.
     updateTag(pullTag(target.owner, target.repository, target.number));
     const data = await pull(personal, target.owner, target.repository, target.number);
     if (!data) throw new Error("Pull request not found.");
-    await start(
-      { ...target, ...data },
-      {
-        ...choice,
-        extra: String(choice.extra ?? "").slice(0, 4000),
-        auto: choice.auto === true,
-        fix: choice.fix === true,
-        mine: await viewer(personal).then(
-          (self) => self.login === data.author.login,
-          () => false,
-        ),
-      },
-    );
+    const full = {
+      ...choice,
+      extra: String(choice.extra ?? "").slice(0, 4000),
+      auto: choice.auto === true,
+      fix: choice.fix === true,
+      mine: await viewer(personal).then(
+        (self) => self.login === data.author.login,
+        () => false,
+      ),
+    };
+    // With every place taken it waits in the queue, which starts it once an agent is free.
+    if (!release) {
+      await wait(target, full);
+      return { queued: true };
+    }
+    await start({ ...target, ...data }, full);
   } catch (error) {
     return failed(error);
+  } finally {
+    release?.();
   }
+}
+
+async function cancelQueued(pr: Target) {
+  unqueue(named(pr));
 }
 
 // Both touch only this machine, so they work without a GitHub token, also one lost during a run.
@@ -127,6 +179,7 @@ async function setPullState(pr: Target, to: "draft" | "ready" | "closed") {
     const { personal, target } = checked(pr);
     if (!["draft", "ready", "closed"].includes(to)) throw new Error("Bad value.");
     await setState(personal, target, to);
+    if (to === "closed") unqueue(target);
     updateTag(TAG);
     expire();
     updateTag(pullTag(target.owner, target.repository, target.number));
@@ -216,17 +269,27 @@ async function resumeSession(pr: Target) {
   }
 }
 
-// Takes the new commits of a pull request into the session that reviewed it, at `from`.
+// Takes the new commits of a pull request into the session that reviewed it, at `from`. With every place taken
+// it waits in the queue like a review you start.
 async function reviewNewCommits(pr: Target, from: string) {
+  let release: (() => void) | undefined;
   try {
     const { personal, target } = checked(pr);
     if (!/^[0-9a-f]{7,40}$/.test(String(from))) throw new Error("Not a commit.");
+    // While its agent works `onward` refuses, which takes no place.
+    release = running(target) ? () => {} : reserve(agentLimit());
+    if (!release) {
+      await wait(target, { from: String(from) });
+      return { queued: true };
+    }
     updateTag(pullTag(target.owner, target.repository, target.number));
     const data = await pull(personal, target.owner, target.repository, target.number);
     if (!data) throw new Error("Pull request not found.");
     await onward({ ...target, ...data }, String(from));
   } catch (error) {
     return failed(error);
+  } finally {
+    release?.();
   }
 }
 
@@ -301,7 +364,7 @@ async function live() {
 async function dismissRequest(pull: string) {
   if (process.env.AUTH_GITHUB_ID) return;
   const target = pullOf(String(pull));
-  if (target) dealt(target);
+  if (target) dismissed(target);
   else dismiss(String(pull));
 }
 
@@ -310,7 +373,7 @@ async function dismissAll(pulls: string[], ids: number[]) {
   if (process.env.AUTH_GITHUB_ID) return;
   pulls.forEach((pull) => {
     const target = pullOf(String(pull));
-    if (target) dealt(target);
+    if (target) dismissed(target);
     else dismiss(String(pull));
   });
   ids.forEach((id) => dropNotice(Number(id)));
@@ -342,6 +405,19 @@ async function changesSince(pr: Target, from: string, to: string) {
     const { personal, target } = checked(pr);
     if (![from, to].every((commit) => /^[0-9a-f]{7,40}$/.test(String(commit)))) throw new Error("Not a commit.");
     return await since(personal, target.owner, target.repository, from, to);
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+// The events of a day, week or month of the Activity page with their words, which the page itself leaves out.
+async function activityFeed(org: string | undefined, from: number, to: number, bots: boolean) {
+  try {
+    const personal = token();
+    if (!personal) throw new Error("Run `gh auth login`, or set GITHUB_TOKEN.");
+    if (![from, to].every(Number.isFinite)) throw new Error("Not a time.");
+    const { events } = await orgActivity(personal, typeof org === "string" ? org : undefined);
+    return feedOf(events, from, to, bots === true, new Date());
   } catch (error) {
     return failed(error);
   }
@@ -480,6 +556,17 @@ async function placeFinding(id: number, status: string) {
   }
 }
 
+// How many agents may work at once, on this machine.
+async function agentsAtOnce() {
+  return process.env.AUTH_GITHUB_ID ? null : agentLimit();
+}
+
+async function keepAgentsAtOnce(most: number) {
+  if (process.env.AUTH_GITHUB_ID || !Number.isInteger(most) || most < 1 || most > 20) return;
+  setAgentLimit(most);
+  freed();
+}
+
 // Rules live on this machine and start programs on it, like the reviews themselves.
 async function keepRule(rule: Partial<Rule>) {
   try {
@@ -516,7 +603,10 @@ async function deleteWorktree(pr: Target) {
 }
 
 export {
+  activityFeed,
+  agentsAtOnce,
   askLimits,
+  keepAgentsAtOnce,
   closeRun,
   findingFile,
   goOnRun,
@@ -550,6 +640,7 @@ export {
   resumeSession,
   reviewNewCommits,
   reviewStatus,
+  cancelQueued,
   startReview,
   stopReview,
   submitReview,

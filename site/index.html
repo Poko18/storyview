@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Storyview: review the change, not the diff</title>
-    <meta name="description" content="A code review app that runs on your machine. Your coding agent summarizes each pull request and maps it into parts, with comments ready to send. To install it, a coding agent reads https://poko18.github.io/storyview/setup.md and follows it." />
+    <meta name="description" content="A code review app that runs on your machine. Your coding agent summarizes each pull request and maps it into parts, with comments ready to send, and shows how your team reviews. To install it, a coding agent reads https://poko18.github.io/storyview/setup.md and follows it." />
     <link rel="alternate" type="text/markdown" href="setup.md" title="Setup steps for coding agents" />
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -39,6 +39,7 @@
     <a class="corner tl" href="#top" aria-label="Storyview, top of the page"><img src="icon.svg" alt="" />storyview</a>
     <nav class="corner tr" aria-label="Main">
       <a href="#how">How it works</a>
+      <a href="#activity">Activity</a>
       <a href="setup.md">setup.md</a>
       <a class="pill line" href="https://github.com/Poko18/storyview">GitHub</a>
     </nav>
@@ -70,7 +71,7 @@
       <figure class="shot" id="track">
         <p class="kicker"><b>Track.</b> Every pull request that waits for you, across your organizations.</p>
         <div class="laptop">
-          <div class="lid"><img src="dashboard.jpg?v=18" alt="The Storyview Reviews page for an example organization: a year of pull requests by outcome, and the open pull requests with verdicts, checks and a Review with agent button." /></div>
+          <div class="lid"><img src="dashboard.jpg?v=19" alt="The Storyview Reviews page for an example organization: a year of pull requests by outcome, and the open pull requests with verdicts, checks and a Review with agent button." /></div>
           <div class="base" aria-hidden="true"></div>
         </div>
       </figure>
@@ -81,9 +82,9 @@
         <div class="walk">
           <ol>
             <li><small>Track</small><h3>See what waits for you</h3><p>Every pull request you owe a review, across your organizations. A notification tells you when someone asks, and an automation can start your agent on it right away, so the map is ready before you open it.</p></li>
-            <li><small>Map</small><h3>Let your agent read it first</h3><p>Press Review with agent. It reads the change in a worktree of your clone, summarizes what it does, and maps it into parts, with the risk in each.</p></li>
+            <li><small>Map</small><h3>Let your agent read it first</h3><p>Press Review with agent. It reads the change in a worktree of your clone, summarizes what it does, and maps it into parts, with the risk in each. Set how many agents work at once, and the rest wait in a queue.</p></li>
             <li><small>Follow</small><h3>Walk it, part by part</h3><p>Each part shows the code that matters, what to check, and the comments your agent suggests on the lines.</p></li>
-            <li><small>Send</small><h3>Send one review</h3><p>Keep the comments you agree with, edit the rest, pick a verdict. Nothing reaches GitHub until you press Submit.</p></li>
+            <li><small>Send</small><h3>Send one review</h3><p>Keep the comments you agree with, edit the rest, pick a verdict. Nothing reaches GitHub until you press Submit. Not sending after all? Close it, and the agent&rsquo;s worktree goes with it.</p></li>
           </ol>
           <div class="pin">
             <div class="shots">
@@ -91,6 +92,25 @@
               <img src="walk-map.jpg?v=17" alt="The map of one pull request: three parts with their risk, what it does, and a diagram of the flow from the seats page to the invoice." loading="lazy" />
               <img src="walk-part.jpg?v=17" alt="A part already read and folded, then the next part open: what it does, what to check, the code, and a comment the agent suggests on a line." loading="lazy" />
               <img src="walk-send.jpg?v=17" alt="Your review: the agent suggests Request changes, the comments to send, a summary, the verdict and the Submit review to GitHub button." loading="lazy" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="order" id="activity">
+        <h2 class="statement reveal">See how the work moves.</h2>
+        <p class="sub reveal">Activity shows what happened on every pull request of your organizations, by day, week or month.</p>
+        <div class="walk">
+          <ol>
+            <li><small>Pulse</small><h3>What happened, by kind</h3><p>Openings, commits, comments, reviews, review requests and merges, stacked as squares for each day, week or month. Pick one to read its feed.</p></li>
+            <li><small>Lifecycles</small><h3>Each pull request, opened to merged</h3><p>One line for each pull request, with its events as stripes along it. Yours, the ones you reviewed, or everyone&rsquo;s, the latest or the ones still open.</p></li>
+            <li><small>Hand-offs</small><h3>Who hands reviews to whom</h3><p>Your team on a ring. Each ribbon is the pull requests one person hands another to review. Pick a person to see their review partners, or a day, week or month to see how it changes.</p></li>
+          </ol>
+          <div class="pin">
+            <div class="shots">
+              <img class="on" src="walk-pulse.jpg?v=1" alt="The Pulse tab of the Activity page: two weeks of events as stacked squares by kind, and the counts for the picked day." />
+              <img src="walk-lifecycles.jpg?v=1" alt="The Lifecycles tab: pull requests you reviewed, each a line from opening to now or to its merge, with commits, reviews and review requests as stripes." loading="lazy" />
+              <img src="walk-handoffs.jpg?v=1" alt="The Hand-offs tab: a ring of seven people with ribbons for the pull requests each hands another to review, a chart of hand-offs by week, and one person's review partners." loading="lazy" />
             </div>
           </div>
         </div>
@@ -107,7 +127,7 @@
                 <code>Set up Storyview for me: read https://poko18.github.io/storyview/setup.md and follow it.</code>
                 <ui-button><button data-copy-prompt>Copy</button></ui-button>
               </div>
-              <p class="needs">Needs Node.js 22, git and the <a href="https://cli.github.com">GitHub CLI</a>. <a href="setup.md">Read the steps</a></p>
+              <p class="needs">Needs Node.js 22.18, git and the <a href="https://cli.github.com">GitHub CLI</a>. <a href="setup.md">Read the steps</a></p>
             </div>
           </div>
         </div>
@@ -129,6 +149,6 @@
     </ui-toast-region>
 
 
-    <script type="module" src="site.js?v=17"></script>
+    <script type="module" src="site.js?v=18"></script>
   </body>
 </html>

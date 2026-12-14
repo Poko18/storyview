@@ -17,7 +17,8 @@ git --version
 gh auth status      # the GitHub CLI, signed in
 ```
 
-- Node.js older than 22.18 or missing: ask the person to install a current Node.js, then go on.
+- Node.js older than 22.18 or missing: ask the person to install a current Node.js, then go on. The install
+  refuses older versions.
 - `gh` missing: ask them to install the GitHub CLI from https://cli.github.com.
 - `gh` not signed in: ask them to run `gh auth login` themselves. Do not run it for them.
 
@@ -46,17 +47,22 @@ npm run skill
 ## 4. Start the app
 
 ```bash
-npm run dev
+npm run app
 ```
 
-Run it in the background or in a terminal the person keeps open, and wait for the line with `http://127.0.0.1:3000`.
-Open that address for them. It listens on `127.0.0.1` only and uses the GitHub CLI's sign-in, so there is nothing
-else to sign in to.
+It builds the app once, which takes about 30 seconds, and then every page opens instantly. Run it in the background
+or in a terminal the person keeps open, and wait for the line that starts with `Local:`. Open the address on that line
+for them rather than assuming `http://127.0.0.1:3000`. If it stops because port 3000 is already in use, start it on
+another port with `PORT=3001 npm run app`. The app listens on `127.0.0.1` only and uses the GitHub CLI's sign-in, so
+there is nothing else to sign in to.
+
+After each `git pull`, stop it and run `npm run app` again so it builds the new version.
 
 ## 5. Tell them what is next
 
-In two or three lines:
+In three or four lines:
 
 - The Reviews page lists the pull requests that wait for them. **Review with agent** on any of them starts a review.
 - From any agent session: "review owner/repo#123 with storyview" writes the review into the app and answers with its link.
+- The Activity page shows what happened on the pull requests of their organizations, and who hands reviews to whom.
 - Nothing is sent to GitHub until they press Submit on a review.

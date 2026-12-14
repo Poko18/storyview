@@ -59,6 +59,9 @@ type Choice = {
   // You asked it to test the change, which the run lists as a step of its own.
   test?: boolean;
 };
+// What a queued review runs: a new session with your choice, or the commits since `from` taken into the
+// session that reviewed.
+type Queued = Choice | { from: string; unattended?: never };
 
 // How each agent in `lib/agents.ts` is started. `inside` says whether it sits in a checkout of the pull request.
 const commands: Record<
@@ -182,24 +185,58 @@ type Session = {
   // Takes the pull request at a newer commit: the review saved next is read against its diff.
   moved?: (pull: Pull) => void;
 };
-const store = globalThis as { reviewSessions?: Map<string, Session>; reviewQueue?: Map<string, [Target, Choice]> };
+const store = globalThis as {
+  reviewSessions?: Map<string, Session>;
+  reviewQueue?: Map<string, [Target, Queued]>;
+  reviewStarting?: { count: number };
+  reviewFreed?: () => void;
+};
 const jobs = (store.reviewSessions ??= new Map());
 const key = (pull: Target) => pullName(pull).toLowerCase();
-// Automatic reviews waiting for an agent to be free, the longest waiting first. In memory: a restart forgets
+// Reviews waiting for an agent to be free, the longest waiting first. In memory: a restart forgets
 // them, and each was announced already.
 const queue = (store.reviewQueue ??= new Map());
-const enqueue = (pull: Target, choice: Choice) => void queue.set(key(pull), [pull, choice]);
+const enqueue = (pull: Target, run: Queued) => void queue.set(key(pull), [pull, run]);
 const queued = (pull: Target) => queue.has(key(pull));
 const unqueue = (pull: Target) => void queue.delete(key(pull));
-// Drops the queued reviews `keep` says no: a request withdrawn, a pull request closed, a rule gone.
+// Puts one that `due` handed out and that could not start yet back first in line, unless it was queued again.
+function requeue(pull: Target, run: Queued) {
+  if (queued(pull)) return;
+  const rest = [...queue];
+  queue.clear();
+  for (const [name, entry] of [[key(pull), [pull, run]] as const, ...rest]) queue.set(name, entry);
+}
+// Drops the queued automatic reviews `keep` says no: a request withdrawn, a pull request closed, a rule gone.
+// One you started stays until it starts.
 const prune = (keep: (pull: Target) => boolean) =>
-  queue.forEach(([pull]) => keep(pull) || queue.delete(key(pull)));
-// The queued reviews there is room for now, next to the agents at work, taken off the queue.
-function due(limit: number) {
-  const room = limit - [...jobs.values()].filter((session) => session.busy).length;
-  return [...queue.values()].slice(0, Math.max(0, room)).map(([pull, choice]) => {
+  queue.forEach(([pull, run]) => !run.unattended || keep(pull) || queue.delete(key(pull)));
+// Starts that hold a place and are no agent at work yet: GitHub is asked for the pull request, the worktree made.
+// On globalThis like the sessions, so the copy of this module that drains the queue and the one that serves actions
+// count the same places.
+const starting = (store.reviewStarting ??= { count: 0 });
+const atWork = () => starting.count + [...jobs.values()].filter((session) => session.busy).length;
+// `then` runs when an agent stops working, so a queued review takes its place at once, not at the next check. On
+// globalThis, as the copy of this module that registers it may not be the one whose agent stops. A start that
+// failed gives its place back without it: that one is queued again, and is tried again only at the next check.
+const onFree = (then: () => void) => void (store.reviewFreed = then);
+const freed = () => void setTimeout(() => store.reviewFreed?.());
+// Takes one of `limit` places before anything is awaited, so two starts at once cannot both take the last one.
+// The returned function gives it back, once the session is busy or the start failed.
+function reserve(limit: number) {
+  if (atWork() >= limit) return;
+  starting.count++;
+  return () => void starting.count--;
+}
+// The queued reviews there is room for now, each with its place, taken off the queue. One whose pull request's
+// agent is at work keeps its place until that turn ends: `start` and `onward` cannot take it over. So does one
+// `ready` says no to.
+function due(limit: number, ready: (pull: Target) => boolean = () => true) {
+  return [...queue.values()].flatMap(([pull, run]) => {
+    if (running(pull) || !ready(pull)) return [];
+    const release = reserve(limit);
+    if (!release) return [];
     queue.delete(key(pull));
-    return { pull, choice };
+    return [{ pull, run, release }];
   });
 }
 const worktree = (pull: Target) =>
@@ -516,6 +553,10 @@ function named(block: Block) {
   return `${block.name} ${String(about).split("\n")[0]}`.trim().slice(0, 80);
 }
 
+// When the saved review was saved, 0 when there is none.
+const savedAt = (pull: Target) =>
+  Date.parse((JSON.parse(read(pull, "review") ?? "null") as { createdAt?: string } | null)?.createdAt ?? "") || 0;
+
 // Follows the session's messages: when the agent's turn ends, the review it wrote in that turn is saved.
 // An agent of an older session answers with the review instead, so its last message is read when it wrote none.
 function follow(pull: Pull, session: Session, id: string, choice: Choice, place: string, resumed: boolean) {
@@ -537,7 +578,9 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
       return 0;
     }
   };
-  let seen = stamp();
+  // A review written after the last one saved counts as new at the end of the next turn: a session cut off
+  // after writing it (the app stopped) and resumed saves it then, instead of leaving it unread.
+  let seen = Math.min(stamp(), savedAt(pull));
   let file: string | undefined;
   let read = 0;
   let rest = "";
@@ -599,6 +642,7 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
       const again = Boolean(said.message.id) && said.message.id === ended;
       ended = said.message.id;
       session.busy = false;
+      freed();
       // A question near the end, also in bold or quotes, or followed by the options to pick from.
       session.asks = /\?[*_"'”)\]]*\s*$/m.test((texts.at(-1) ?? "").slice(-400));
       // Counted at the end of every turn, so a session that goes on keeps its numbers right.
@@ -691,6 +735,7 @@ function narrate(target: Target) {
     end() {
       session.busy = false;
       session.ended = true;
+      freed();
     },
   };
 }
@@ -743,6 +788,7 @@ function spawnTerm(
     session.ended = true;
     session.busy = false;
     session.term = undefined;
+    freed();
     say(session, `The session has ended. ${then}`);
     void transcript(id)
       .then((file) => file && readFile(file, "utf8"))
@@ -954,9 +1000,11 @@ const chosen = (choice: Choice) =>
   Object.hasOwn(models[choice.agent], choice.model) &&
   efforts.includes(choice.effort);
 
+const OPEN = "A session of this pull request is already open. End it first.";
+const GONE = "This session is gone. Review again to start a new one.";
+
 function begin(pull: Target) {
-  if (jobs.get(key(pull)) && !jobs.get(key(pull))!.ended)
-    throw new Error("A session of this pull request is already open. End it first.");
+  if (jobs.get(key(pull)) && !jobs.get(key(pull))!.ended) throw new Error(OPEN);
   // Any session of it, yours or an automation's, takes it off the queue.
   unqueue(pull);
   const session: Session = { stopped: new AbortController(), out: "", heard: new Set(), busy: true, tools: 0 };
@@ -968,6 +1016,7 @@ function begin(pull: Target) {
   const fail = (error: unknown) => {
     session.ended = true;
     session.busy = false;
+    freed();
     return note({
       kind: "error",
       text: session.stopped.signal.aborted ? "Stopped." : error instanceof Error ? error.message : String(error),
@@ -981,13 +1030,31 @@ async function start(pull: Pull, choice: Choice) {
   if (!chosen(choice)) throw new Error("Unknown agent, model or effort.");
   // A second press while the agent works changes nothing: the page already shows it.
   if (running(pull)) return;
-  if (choice.fix) {
-    const { run, place } = await ranIn(pull);
-    if (run && place && !run.folder && run.agent === choice.agent) return address(pull, choice, place);
-  }
+  const place = await addressing(pull, choice);
+  if (place) return address(pull, choice, place);
   const { session, note, fail } = begin(pull);
   write(pull, "log", "");
   void work(pull, choice, session, note).catch(fail);
+}
+
+// The folder whose session takes the feedback, when the review addresses it in the session that reviewed.
+async function addressing(pull: Target, choice: Choice) {
+  if (!choice.fix) return;
+  const { run, place } = await ranIn(pull);
+  if (run && place && !run.folder && run.agent === choice.agent) return place;
+}
+
+// Queues a review you started, refusing now what `start` or `onward` would refuse once an agent is free: nobody
+// would see that failure.
+async function wait(pull: Target, run: Queued) {
+  if ("from" in run) {
+    const last = await ranIn(pull);
+    if (!last.run || !last.place) throw new Error(GONE);
+  } else {
+    if (!chosen(run)) throw new Error("Unknown agent, model or effort.");
+    if (sessionState(pull).live && !(await addressing(pull, run))) throw new Error(OPEN);
+  }
+  enqueue(pull, run);
 }
 
 // Opens the last session again, after it ended or the server restarted. Claude Code shows what was said.
@@ -1005,7 +1072,7 @@ async function ranIn(pull: Target) {
 
 async function resume(pull: Pull, say?: string, change?: Partial<Choice>) {
   const { run, place } = await ranIn(pull);
-  if (!run || !place) throw new Error("This session is gone. Review again to start a new one.");
+  if (!run || !place) throw new Error(GONE);
   // `folder` stays in: the run logged when it opens again needs it for the next time.
   const { id, ...was } = run;
   const choice = { ...was, ...change };
@@ -1028,7 +1095,7 @@ async function onward(pull: Pull, from: string) {
   const live = session && !session.ended;
   if (live && session.busy) throw new Error("The agent is working. Ask again when its turn has ended.");
   const { run, place } = await ranIn(pull);
-  if (!run || !place) throw new Error("This session is gone. Review again to start a new one.");
+  if (!run || !place) throw new Error(GONE);
   const ours = !run.folder;
   // A session that read the diff only sits in the folder the checkout makes: it ends first.
   const blind = ours && !existsSync(`${place}.status`);
@@ -1332,8 +1399,13 @@ export {
   agentState,
   due,
   enqueue,
+  freed,
+  onFree,
   prune,
   queued,
+  requeue,
+  reserve,
+  unqueue,
   ranIn,
   heads,
   active,
@@ -1359,6 +1431,8 @@ export {
   stop,
   transcript,
   type,
-  unqueue,
+  wait,
   withAgent,
+  type Choice,
+  type Queued,
 };

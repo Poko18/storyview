@@ -151,7 +151,8 @@ function Start({
   reuse?: boolean;
   // What the extra instructions start as.
   ask?: string;
-  onStarted: () => void;
+  // `queued` when none started yet: each waits for an agent to be free.
+  onStarted: (queued: boolean) => void;
 }) {
   const [agent, setAgent] = useState("Claude Code");
   const [model, setModel] = useState("Opus 5.5");
@@ -210,16 +211,15 @@ function Start({
           onClick={async () => {
             setStarting(true);
             const choice = { agent, model, effort, extra, auto: permissions === "Auto", fix };
-            const problems = await Promise.all(
-              pulls.map(async (pull) => {
-                const problem = (await startReview(pull, choice).catch(lost))?.error;
-                return problem && `${pull.repository} #${pull.number}: ${problem}`;
-              }),
+            const answers = await Promise.all(pulls.map((pull) => startReview(pull, choice).catch(lost)));
+            const problems = answers.flatMap((answer, at) =>
+              answer && "error" in answer ? [`${pulls[at].repository} #${pulls[at].number}: ${answer.error}`] : [],
             );
             setStarting(false);
-            setError(problems.filter(Boolean).join("\n"));
+            setError(problems.join("\n"));
             // The ones that started are running, whatever happened to the others.
-            if (problems.some((problem) => !problem)) onStarted();
+            const started = answers.filter((answer) => !answer || "queued" in answer);
+            if (started.length) onStarted(started.every((answer) => answer && "queued" in answer));
           }}
         >
           {fix ? "Start" : "Start review"}

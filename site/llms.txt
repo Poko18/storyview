@@ -1,6 +1,6 @@
 # Storyview
 
-> A code review app that runs on your machine. A coding agent reads a pull request in a worktree of a local clone and lays it out as a guided review: a summary, the parts in reading order, the risk in each, and the comments it would leave. Nothing is sent to GitHub until the person presses Submit.
+> A code review app that runs on your machine. A coding agent reads a pull request in a worktree of a local clone and lays it out as a guided review: a summary, the parts in reading order, the risk in each, and the comments it would leave. Nothing is sent to GitHub until the person presses Submit. An Activity page shows what happened on the pull requests of their organizations: events by kind, each pull request from opening to merge, and who hands reviews to whom.
 
 ## Install
 

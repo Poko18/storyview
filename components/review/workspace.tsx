@@ -9,6 +9,7 @@ import { BotIcon, ChevronDownIcon, ChevronRightIcon, FileIcon } from "lucide-rea
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import {
+  cancelQueued,
   changesSince,
   fileAt,
   finishReview,
@@ -90,7 +91,7 @@ function Workspace({
   sha: string;
   sent: Sent | null;
   trouble: string | null;
-  // An automation starts its review once fewer than five agents are at work.
+  // A review waits for one of the agents at work to finish.
   queued: boolean;
   // The pull request is yours. GitHub lets you comment on it, not approve it or request changes.
   own: boolean;
@@ -100,6 +101,7 @@ function Workspace({
   heading: ReactNode;
 }) {
   const [sending, send] = useTransition();
+  const [cancelling, cancel] = useTransition();
   const [sent, setSent] = useState(sent0);
   const [problem, setProblem] = useState("");
   // Why the session could not take the new commits.
@@ -163,6 +165,13 @@ function Workspace({
   // After a review is sent: whether you chose to keep the session and worktree, and whether they are going.
   const [keep, setKeep] = useState(false);
   const [finishing, setFinishing] = useState(false);
+  const finish = async () => {
+    setFinishing(true);
+    const result = await finishReview(pull).catch(() => ({ error: "The app did not answer." }));
+    setFinishing(false);
+    // The session's state is asked for every two seconds, so the button goes once both are gone.
+    setProblem(result?.error ?? "");
+  };
   const which = `${pull.owner}/${pull.repository}/${pull.number}`;
   const [typing] = useState(() => {
     const kept = typed.get(which) ?? typed.set(which, new Map()).get(which)!;
@@ -361,8 +370,9 @@ function Workspace({
           fix
           reuse={Boolean(session?.worktree && (session.live || session.resumable))}
           pulls={[pull]}
-          onStarted={() => {
+          onStarted={(queued) => {
             setFixing(false);
+            if (queued) return router.refresh();
             setRunning(true);
             setMode("Session");
           }}
@@ -428,8 +438,9 @@ function Workspace({
                           error: "The app did not answer.",
                         }));
                         setLoading(false);
-                        setOnward(answer?.error ?? "");
-                        if (answer?.error) return;
+                        if (answer && "error" in answer) return setOnward(answer.error);
+                        setOnward("");
+                        if (answer?.queued) return router.refresh();
                         setRunning(true);
                         setMode("Session");
                         return;
@@ -461,10 +472,23 @@ function Workspace({
           )}
         </section>
       ) : null}
-      {queued && !review && !running && (
-        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+      {queued && !running && (
+        <p role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-ink-400" />
-          Queued. An automation starts this review once fewer than five agents are at work, or start it now.
+          Queued. It starts when an agent is free.
+          <Button
+            data-variant="quiet"
+            disabled={cancelling}
+            onClick={() =>
+              cancel(async () => {
+                // When the app did not answer, the notice stays: it is still queued then.
+                await cancelQueued(pull).catch(() => {});
+                router.refresh();
+              })
+            }
+          >
+            Remove from queue
+          </Button>
         </p>
       )}
       {(!review || again) && !running && !fixing && (
@@ -473,9 +497,10 @@ function Workspace({
           pulls={[pull]}
           again={Boolean(review)}
           ask={ask}
-          onStarted={() => {
+          onStarted={(queued) => {
             setAsk("");
             setAgain(false);
+            if (queued) return router.refresh();
             setRunning(true);
             setMode("Session");
           }}
@@ -806,63 +831,65 @@ function Workspace({
           <aside
             id="your-review"
             aria-label="Your review"
-            className="flex shrink-0 flex-col gap-5 rounded-3xl border border-border bg-surface p-6 @6xl:sticky @6xl:top-12 @6xl:w-96"
+            className="flex shrink-0 flex-col gap-5 rounded-3xl border border-border bg-surface p-6 *:shrink-0 @6xl:sticky @6xl:top-12 @6xl:w-96"
           >
-            {review && (
-              <div className="flex flex-col gap-2">
-                <p className="text-xs font-medium tracking-widest text-subtle-foreground uppercase">Agent suggests</p>
-                <p className="flex items-center gap-2 text-xl font-medium">
-                  <Swatch square className={verdicts[review.verdict].swatch} />
-                  {verdicts[review.verdict].label}
-                </p>
-                <p className="text-sm text-muted-foreground">{review.reason}</p>
-              </div>
-            )}
-
-            <div className="flex flex-col gap-2">
-              <p className="text-xs font-medium tracking-widest text-subtle-foreground uppercase">
-                Comments, {kept.length} of {notes.length} to send
-              </p>
-              {notes.length === 0 && (
-                <p className="text-sm text-muted-foreground">None yet. Hover a line and press +.</p>
+            <div className="flex min-h-0 flex-col gap-5 @6xl:shrink @6xl:overflow-y-auto">
+              {review && (
+                <div className="flex flex-col gap-2">
+                  <p className="text-xs font-medium tracking-widest text-subtle-foreground uppercase">Agent suggests</p>
+                  <p className="flex items-center gap-2 text-xl font-medium">
+                    <Swatch square className={verdicts[review.verdict].swatch} />
+                    {verdicts[review.verdict].label}
+                  </p>
+                  <p className="text-sm text-muted-foreground">{review.reason}</p>
+                </div>
               )}
-              <ul className="flex flex-col gap-1">
-                {notes.map((note) => (
-                  <li key={note.id} className="flex items-start gap-2">
-                    <Checkbox
-                      className="mt-2"
-                      aria-label={`Send the comment on ${name(note.path)} line ${note.line}`}
-                      checked={note.kept}
-                      onCheckedChange={(next) =>
-                        setNotes(
-                          notes.map((other) => (other.id === note.id ? { ...other, kept: next === true } : other)),
-                        )
-                      }
-                    >
-                      <CheckboxIndicator />
-                    </Checkbox>
-                    <Button
-                      data-variant="row"
-                      className="items-start"
-                      onClick={() => jump(`note-${note.id}`, note.path)}
-                    >
-                      <span className="flex min-w-0 flex-1 flex-col text-left">
-                        <span className="flex items-center gap-1.5 text-sm">
-                          <Swatch square className={note.severity ? severities[note.severity].swatch : "bg-iris"} />
-                          {note.severity ? severities[note.severity].label : "Yours"}
-                          <span className="truncate font-mono text-xs text-subtle-foreground">
-                            {name(note.path)}:{note.line}
-                          </span>
-                        </span>
-                        <span className="line-clamp-2 text-sm text-muted-foreground">{note.body}</span>
-                      </span>
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </div>
 
-            <MarkdownEditor label="Review summary" value={body} onChange={setBody} mentions={mentions} />
+              <div className="flex flex-col gap-2">
+                <p className="text-xs font-medium tracking-widest text-subtle-foreground uppercase">
+                  Comments, {kept.length} of {notes.length} to send
+                </p>
+                {notes.length === 0 && (
+                  <p className="text-sm text-muted-foreground">None yet. Hover a line and press +.</p>
+                )}
+                <ul className="flex flex-col gap-1">
+                  {notes.map((note) => (
+                    <li key={note.id} className="flex items-start gap-2">
+                      <Checkbox
+                        className="mt-2"
+                        aria-label={`Send the comment on ${name(note.path)} line ${note.line}`}
+                        checked={note.kept}
+                        onCheckedChange={(next) =>
+                          setNotes(
+                            notes.map((other) => (other.id === note.id ? { ...other, kept: next === true } : other)),
+                          )
+                        }
+                      >
+                        <CheckboxIndicator />
+                      </Checkbox>
+                      <Button
+                        data-variant="row"
+                        className="items-start"
+                        onClick={() => jump(`note-${note.id}`, note.path)}
+                      >
+                        <span className="flex min-w-0 flex-1 flex-col text-left">
+                          <span className="flex items-center gap-1.5 text-sm">
+                            <Swatch square className={note.severity ? severities[note.severity].swatch : "bg-iris"} />
+                            {note.severity ? severities[note.severity].label : "Yours"}
+                            <span className="truncate font-mono text-xs text-subtle-foreground">
+                              {name(note.path)}:{note.line}
+                            </span>
+                          </span>
+                          <span className="line-clamp-2 text-sm text-muted-foreground">{note.body}</span>
+                        </span>
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <MarkdownEditor label="Review summary" value={body} onChange={setBody} mentions={mentions} />
+            </div>
             <RadioGroup aria-label="Verdict" value={verdict} onValueChange={(next) => setVerdict(next as string)}>
               {Object.entries(verdicts).map(([value, item]) => (
                 <label data-slot="label" key={value}>
@@ -973,23 +1000,20 @@ function Workspace({
                 press.
               </p>
             )}
-            {sent && !keep && (session?.live || session?.worktree) && (
+            {!sent && !running && (session?.live || session?.worktree) && (
+              // Not sending after all, say when someone else reviewed first. The review stays, and can still go out.
+              <Button data-variant="quiet" disabled={finishing} onClick={finish}>
+                {finishing ? "Cleaning up…" : "Not sending? End session and delete worktree"}
+              </Button>
+            )}
+            {sent && !keep && !running && (session?.live || session?.worktree) && (
               <div className="flex flex-col gap-3 rounded-2xl border border-border p-4 text-sm">
                 <p className="text-muted-foreground">
                   Done with this pull request? End the agent&apos;s session and delete its worktree. The review and what
                   you sent stay.
                 </p>
-                <p className="flex flex-wrap gap-2">
-                  <Button
-                    disabled={finishing}
-                    onClick={async () => {
-                      setFinishing(true);
-                      const result = await finishReview(pull).catch(() => ({ error: "The app did not answer." }));
-                      setFinishing(false);
-                      // The session's state is asked for every two seconds, so the box goes once both are gone.
-                      setProblem(result?.error ?? "");
-                    }}
-                  >
+                <p className="flex flex-wrap items-center gap-2">
+                  <Button disabled={finishing} onClick={finish}>
                     {finishing ? "Cleaning up…" : "End session and delete worktree"}
                   </Button>
                   <Button data-variant="quiet" onClick={() => setKeep(true)}>

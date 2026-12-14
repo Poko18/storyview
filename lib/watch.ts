@@ -1,10 +1,10 @@
 import "server-only";
-import { due, enqueue, prune, start } from "@/lib/agent";
+import { due, enqueue, onFree, onward, prune, queued, requeue, running, start, type Queued } from "@/lib/agent";
 import { pullName } from "@/lib/agents";
 import { pullOf, type Target } from "@/lib/agents";
-import { appendLog } from "@/lib/db";
-import { adopt, warm } from "@/lib/kept";
-import { freshPull, token } from "@/lib/github";
+import { agentLimit, appendLog } from "@/lib/db";
+import { adopt, unread, warm } from "@/lib/kept";
+import { freshPull, orgActivity, token } from "@/lib/github";
 import { starter } from "@/lib/rules";
 import { tell } from "@/lib/notify";
 import { record, type Request } from "@/lib/requests";
@@ -34,18 +34,31 @@ async function check() {
     const { target } = planned(request);
     if (target) tell(target, request.author, request.title, `${request.author} asks for your review`, false);
   }
-  // At most five agents at work at once: the other automatic reviews wait their turn, checked every round.
-  for (const plan of arrived.map(planned)) if (plan.choice) enqueue(plan.target!, plan.choice);
+  // A review you queued yourself keeps its own choice; a rule does not replace it.
+  for (const plan of arrived.map(planned)) {
+    if (plan.choice && !queued(plan.target!)) enqueue(plan.target!, { ...plan.choice, unattended: true });
+  }
   const open = new Map(asked.map((request) => [request.pull.toLowerCase(), request]));
   prune((pull) => {
     const request = open.get(pullName(pull).toLowerCase());
     return Boolean(request && planned(request).choice);
   });
-  for (const { pull, choice } of due(5 - starting)) void begin(personal, pull, choice).catch(() => {});
 }
 
-// Starts handed out and not yet an agent at work: GitHub is being asked for the pull request.
-let starting = 0;
+// Starts the queued reviews, automatic and yours, while fewer agents than the limit are at work. Each one `due`
+// hands out leaves the queue at once, so two drains at the same time start none twice. One whose start failed
+// waits for the next round, as a freed place would otherwise try it again at once.
+const held = new Set<string>();
+function drain(round = false) {
+  if (round) held.clear();
+  const personal = token();
+  if (personal)
+    for (const { pull, run, release } of due(agentLimit(), (pull) => !held.has(pullName(pull))))
+      void begin(personal, pull, run)
+        .catch(() => {})
+        .finally(release);
+}
+onFree(drain);
 
 // Whether a rule starts the review of a request by itself, and with what.
 function planned(request: Request) {
@@ -55,25 +68,35 @@ function planned(request: Request) {
 
 // A start that fails goes back in the queue, to be tried in a later round, twice more: GitHub may just have
 // been down. In the queue it is still dropped when you deal with the request. The last failure is written to
-// the session log of the pull request, where its page shows it.
+// the session log of the pull request, where its page shows it. One merged or closed meanwhile is dropped.
 const failed = new Map<string, number>();
-async function begin(personal: string, target: Target, choice: NonNullable<ReturnType<typeof starter>>) {
-  starting++;
+async function begin(personal: string, target: Target, run: Queued) {
   try {
     const data = await freshPull(personal, target.owner, target.repository, target.number);
-    if (data) await start({ ...target, ...data }, { ...choice, unattended: true });
+    // Its own session went to work while GitHub was asked: `due` passes it over until that turn ends.
+    if (running(target)) return requeue(target, run);
+    if (data && data.verdict !== "merged" && data.verdict !== "closed") {
+      const pull = { ...target, ...data };
+      await ("from" in run ? onward(pull, run.from) : start(pull, run));
+    }
     failed.delete(pullName(target));
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
-    // A session you already have open is no failure, and its log must not end on one.
-    if (why.includes("already open")) return;
+    // A session you already have open is no failure, and its log must not end on one. A review you queued
+    // yourself still says why it did not start.
+    if (why.includes("already open")) {
+      if (!run.unattended)
+        appendLog(target, JSON.stringify({ kind: "note", text: `The queued review did not start: ${why}` }));
+      return;
+    }
     const tries = (failed.get(pullName(target)) ?? 0) + 1;
     failed.set(pullName(target), tries);
-    if (tries < 3) return enqueue(target, choice);
+    if (tries < 3) {
+      held.add(pullName(target));
+      return enqueue(target, run);
+    }
     failed.delete(pullName(target));
-    appendLog(target, JSON.stringify({ kind: "error", text: `The automatic review did not start: ${why}` }));
-  } finally {
-    starting--;
+    appendLog(target, JSON.stringify({ kind: "error", text: `The queued review did not start: ${why}` }));
   }
 }
 
@@ -83,11 +106,17 @@ function watch() {
   const store = globalThis as { storyviewWatch?: NodeJS.Timeout };
   clearInterval(store.storyviewWatch);
   const round = () => {
-    void check().catch(() => {});
+    void check()
+      .catch(() => {})
+      .then(() => drain(true));
     warm();
   };
   store.storyviewWatch = setInterval(round, 60_000);
   round();
+  // Three months of activity take GitHub a minute or more to give the first time: read now, so the first visit to
+  // Activity does not wait. Not as a visit: kept fresh from then on only while the page is visited.
+  const personal = token();
+  if (personal) void unread(() => orgActivity(personal)).catch(() => {});
 }
 
 export { watch };

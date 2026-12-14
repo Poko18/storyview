@@ -15,7 +15,7 @@ import { OrgSwitcher } from "./org-switcher";
 
 const collapsedHidden = "group-data-collapsed/sidebar:hidden";
 // The pages that list something under themselves.
-const lists: Record<string, Kind> = { Reviews: "reviews", Sessions: "sessions", Findings: "scans" };
+const lists: Record<string, Kind> = { "/": "reviews", "/sessions": "sessions", "/findings": "scans" };
 
 type Account = {
   user?: { name: string; login?: string; avatar?: string };
@@ -123,7 +123,7 @@ function Sidebar() {
             </h2>
             {section.items.map((item) => {
               const Item = item.href ? Page : "a";
-              const list = lists[item.label];
+              const list = lists[item.href ?? ""];
               return (
                 <Fragment key={item.label}>
                   <Item

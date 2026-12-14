@@ -66,23 +66,24 @@ document.querySelectorAll("[data-copy-prompt]").forEach((button) =>
   }),
 );
 
-const walk = document.querySelector(".walk");
-const steps = [...walk.querySelectorAll("li")];
-const shots = [...walk.querySelectorAll(".shots img")];
-const show = (n) => {
-  steps.forEach((li, i) => li.classList.toggle("on", i === n));
-  shots.forEach((img, i) => {
-    img.classList.toggle("on", i === n);
-    img.classList.toggle("past", i < n);
-    img.style.setProperty("--pos", i - n);
-  });
-};
-show(0);
-const watch = new IntersectionObserver(
-  (entries) => entries.forEach((e) => e.isIntersecting && show(steps.indexOf(e.target))),
-  { rootMargin: "-45% 0px -45% 0px" },
-);
-steps.forEach((li) => watch.observe(li));
+document.querySelectorAll(".walk").forEach((walk) => {
+  const steps = [...walk.querySelectorAll("li")];
+  const shots = [...walk.querySelectorAll(".shots img")];
+  const show = (n) => {
+    steps.forEach((li, i) => li.classList.toggle("on", i === n));
+    shots.forEach((img, i) => {
+      img.classList.toggle("on", i === n);
+      img.classList.toggle("past", i < n);
+      img.style.setProperty("--pos", i - n);
+    });
+  };
+  show(0);
+  const watch = new IntersectionObserver(
+    (entries) => entries.forEach((e) => e.isIntersecting && show(steps.indexOf(e.target))),
+    { rootMargin: "-45% 0px -45% 0px" },
+  );
+  steps.forEach((li) => watch.observe(li));
+});
 
 // Hovering a grainy heading brings it into focus.
 const filter = document.getElementById("fuzz-hero");

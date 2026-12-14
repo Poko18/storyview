@@ -151,6 +151,10 @@ function db() {
       id INTEGER PRIMARY KEY,
       rule TEXT NOT NULL           -- as JSON, see lib/rules.ts
     );
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL          -- as JSON
+    );
   `);
   // A table made before the column existed. SQLite has no "add if missing", so a second try fails and is ignored.
   try {
@@ -204,4 +208,12 @@ const reviewed = () =>
     )
     .all() as { pull: string; reviewedAt: string; sentAt: string | null }[];
 
-export { appendLog, db, read, reviewed, write };
+// How many agents may work at once. More reviews wait in the queue, the longest waiting first.
+const agentLimit = () =>
+  Number(
+    (db().prepare("SELECT value FROM settings WHERE key = 'agents'").get() as { value: string } | undefined)?.value ?? 5,
+  );
+const setAgentLimit = (most: number) =>
+  db().prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('agents', ?)").run(String(most));
+
+export { agentLimit, appendLog, db, read, reviewed, setAgentLimit, write };

@@ -1,12 +1,12 @@
 "use client";
 
-import { Avatar, AvatarFallback, AvatarImage } from "@ui-sdk/react/avatar";
 import { Button } from "@ui-sdk/react/button";
 import { Menu, MenuCheckboxItem, MenuContent, MenuItemIndicator, MenuTrigger } from "@ui-sdk/react/menu";
 import { CheckIcon, RefreshCwIcon, SettingsIcon } from "lucide-react";
 import { useState, useTransition, type ReactNode } from "react";
 import { changePull } from "@/app/actions";
 import { lost } from "./start";
+import { Face } from "@/components/dashboard/face";
 import { Swatch } from "@/components/dashboard/swatch";
 import type { Target } from "@/lib/agents";
 import type { Owner, Reviewer } from "@/lib/github";
@@ -21,13 +21,10 @@ const states: Record<string, { label: string; swatch: string }> = {
   DISMISSED: { label: "Review dismissed", swatch: "bg-ink-500" },
 };
 
-function Face({ person }: { person: Owner }) {
+function Named({ person }: { person: Owner }) {
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <Avatar className="size-6">
-        {person.avatar && <AvatarImage src={person.avatar} alt="" />}
-        <AvatarFallback>{person.login[0].toUpperCase()}</AvatarFallback>
-      </Avatar>
+      <Face person={person} className="size-6" />
       <span className="truncate">{person.login}</span>
     </span>
   );
@@ -122,7 +119,7 @@ function Details({
         <ul className="flex flex-col gap-2">
           {reviewers.map((reviewer) => (
             <li key={reviewer.login} className="flex items-center justify-between gap-3">
-              <Face person={reviewer} />
+              <Named person={reviewer} />
               <span className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
                 {reviewer.state !== "PENDING" && (
                   <Button
@@ -159,7 +156,7 @@ function Details({
         <ul className="flex flex-col gap-2">
           {assignees.map((person) => (
             <li key={person.login}>
-              <Face person={person} />
+              <Named person={person} />
             </li>
           ))}
         </ul>
