@@ -99,9 +99,6 @@ function Table({ caption, head, rows }: { caption: string; head: string[]; rows:
 async function Usage() {
   // Read from this machine on every visit.
   await connection();
-  // What is stored here belongs to whoever runs the app, not to every visitor who signs in.
-  if (process.env.AUTH_GITHUB_ID)
-    return <p className="text-muted-foreground">This page needs an app you run yourself.</p>;
   await countMissing().catch(() => {});
   const rows = used();
   const left = (

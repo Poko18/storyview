@@ -10,7 +10,7 @@ export async function GET(request: Request, { params }: { params: Promise<Record
   const { owner, repo, number, name } = await params;
   const shot = `shots/${name}`.match(SHOT);
   const named = [owner, repo].every((part) => /^[\w.-]+$/.test(part) && !part.startsWith(".")) && /^\d+$/.test(number);
-  if (process.env.AUTH_GITHUB_ID || request.headers.get("sec-fetch-site") !== "same-origin" || !shot || !named)
+  if (request.headers.get("sec-fetch-site") !== "same-origin" || !shot || !named)
     return new Response(null, { status: 403 });
   const file = path.join(shotsDir({ owner, repository: repo, number: Number(number) }), shot[1]);
   const body = await readFile(file).catch(() => undefined);

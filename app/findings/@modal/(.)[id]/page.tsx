@@ -10,7 +10,6 @@ type Params = Promise<{ id: string }>;
 async function Loaded({ params }: { params: Params }) {
   const { id } = await params;
   await connection();
-  if (process.env.AUTH_GITHUB_ID) return null;
   const finding = /^\d+$/.test(id) ? findings().find((item) => item.id === Number(id)) : undefined;
   return finding ? (
     <FindingPage

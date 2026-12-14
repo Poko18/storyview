@@ -20,8 +20,6 @@ type Params = Promise<{ id: string }>;
 async function Detail({ params }: { params: Params }) {
   const { id } = await params;
   await connection();
-  if (process.env.AUTH_GITHUB_ID)
-    return <p className="text-muted-foreground">This page needs an app you run yourself.</p>;
   const repair = /^\d+$/.test(id) ? listRepairs().find((item) => item.id === Number(id)) : undefined;
   if (!repair) notFound();
   const all = findings();

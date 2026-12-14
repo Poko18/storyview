@@ -4,8 +4,7 @@ import { listen } from "@/lib/agent";
 // checks for its origin. This only reads, and only for the page of this app.
 export async function GET(request: Request, { params }: { params: Promise<Record<string, string>> }) {
   const { owner, repo, number } = await params;
-  // With sign-in through a GitHub App the visitor is someone else, and the terminal is on your machine.
-  if (process.env.AUTH_GITHUB_ID || request.headers.get("sec-fetch-site") !== "same-origin")
+  if (request.headers.get("sec-fetch-site") !== "same-origin")
     return new Response(null, { status: 403 });
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
