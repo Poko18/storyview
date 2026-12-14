@@ -97,10 +97,8 @@ const categories = [
 // Asked again every minute, so a new `gh auth login` or `gh auth refresh` is picked up without a restart.
 let cli = { token: "", at: 0 };
 
-// The token of whoever runs the app: GITHUB_TOKEN, or else a signed-in GitHub CLI. With sign-in through a
-// GitHub App the visitor is someone else, so there is none, even when GITHUB_TOKEN was left set.
+// The token of whoever runs the app: GITHUB_TOKEN, or else a signed-in GitHub CLI.
 function token() {
-  if (process.env.AUTH_GITHUB_ID) return undefined;
   const fromEnv = process.env.GITHUB_TOKEN?.trim();
   if (fromEnv) return fromEnv;
   if (Date.now() - cli.at < 60_000) return cli.token || undefined;
@@ -1064,43 +1062,28 @@ async function numbersRaw(token: string, owners: string[]) {
   };
 }
 
-// Every read above comes in three: the fetch itself, a copy in Next's cache for an app that many people sign
-// in to, and the one the pages call. For the app you run yourself that one keeps the answer in the
+// Every read above comes in two: the fetch itself, and the one the pages call, which keeps the answer in the
 // database (lib/kept.ts), for `ttl` seconds as fresh.
-type Life = "minutes" | "hours";
 // Per account, told by its token: after `gh auth switch` the answers of the other one do not fit.
 const keyOf = (name: string, personal: string, args: unknown[]) =>
   `${name}:${createHash("sha256").update(personal).digest("hex").slice(0, 8)}:${JSON.stringify(args)}`;
-type Raw = (token: string, ...args: unknown[]) => Promise<unknown>;
-const raws = new Map<string, Raw>();
-async function cachedRead(name: string, life: Life, token: string, ...args: unknown[]) {
-  "use cache";
-  if (life === "hours") cacheLife("hours");
-  else cacheLife("minutes");
-  cacheTag(TAG);
-  return raws.get(name)!(token, ...args);
-}
 function stored<A extends unknown[], T>(
   name: string,
   ttl: number | ((...args: A) => number),
   raw: (token: string, ...args: A) => Promise<T>,
-  life: Life | ((...args: A) => Life) = "minutes",
   wait = false,
   newest?: (token: string, ...args: A) => Promise<string>,
   every?: number,
 ) {
-  raws.set(name, raw as unknown as Raw);
   return (personal: string, ...args: A) =>
-    process.env.AUTH_GITHUB_ID
-      ? (cachedRead(name, typeof life === "string" ? life : life(...args), personal, ...args) as Promise<T>)
-      : kept(
-          keyOf(name, personal, args),
-          typeof ttl === "number" ? ttl : ttl(...args),
-          () => raw(personal, ...args),
-          wait,
-          newest && (() => newest(personal, ...args)),
-          every,
-        );
+    kept(
+      keyOf(name, personal, args),
+      typeof ttl === "number" ? ttl : ttl(...args),
+      () => raw(personal, ...args),
+      wait,
+      newest && (() => newest(personal, ...args)),
+      every,
+    );
 }
 
 const HOUR = 3600;
@@ -1110,7 +1093,6 @@ const week = stored(
   "week",
   (_scope, _index, current) => (current ? 300 : 7 * 24 * HOUR),
   (personal: string, scope: string, index: number, current: boolean) => (void current, weekRaw(personal, scope, index)),
-  (_scope, _index, current) => (current ? "minutes" : "hours"),
   // The calendar is built from the weeks, so an old week would make an old calendar that counts as new.
   true,
 );
@@ -1139,9 +1121,9 @@ const viewsNewest = (token: string, owners: string[], everywhere: boolean) => {
 // The lists ask every 15 seconds whether anything changed, and are fetched in full when something did, and
 // anyway every minute: a finished check or a new conflict does not update a pull request. The counts, at some
 // 30 searches, keep to every five minutes.
-const pullViews = stored("views", 15, pullViewsRaw, "minutes", false, viewsNewest, 60);
+const pullViews = stored("views", 15, pullViewsRaw, false, viewsNewest, 60);
 const openedOn = stored("opened", 120, openedOnRaw);
-const choices = stored("choices", HOUR, choicesRaw, "hours");
+const choices = stored("choices", HOUR, choicesRaw);
 // As `stored` does, with the answer it replaces given to the fetch.
 const activity = (personal: string, owners: string[]) =>
   kept(keyOf("activity-searches", personal, [owners]), 600, (previous?: Searched) =>
@@ -1166,7 +1148,7 @@ async function orgActivity(personal: string, org?: string) {
   };
 }
 const heads = stored("heads", 120, headsRaw);
-const people = stored("people", HOUR, peopleRaw, "hours");
+const people = stored("people", HOUR, peopleRaw);
 
 export {
   orgActivity,

@@ -3,19 +3,17 @@
 import { Button } from "@ui-sdk/react/button";
 import { LoaderCircleIcon, RefreshCwIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { use, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { fresh, refresh } from "@/app/actions";
 import { elapsed } from "@/lib/format";
-import { Navigation } from "./use-param";
 
 const old = (seconds: number) => (seconds < 60 ? "just now" : elapsed(seconds));
 
 // The button, and beside it what the page shows: how old it is, and when newer data is on its way. The
 // page is drawn from the last answers of GitHub, so it asks here until the new ones are in, then redraws.
 function RefreshButton() {
-  const navigate = use(Navigation);
   const router = useRouter();
-  const [state, setState] = useState<Awaited<ReturnType<typeof fresh>>>(null);
+  const [state, setState] = useState<Awaited<ReturnType<typeof fresh>> | null>(null);
   const [asked, setAsked] = useState(0);
 
   useEffect(() => {
@@ -54,10 +52,8 @@ function RefreshButton() {
       )}
       <Button
         onClick={() => {
-          // The page stays as it is and is redrawn when the new answers are in. Only an app that keeps no
-          // answers has to wait for them, and shows that on the whole page.
-          if (state) void refresh().then(() => router.refresh());
-          else navigate(refresh);
+          // The page stays as it is and is redrawn when the new answers are in.
+          void refresh().then(() => router.refresh());
           setAsked((count) => count + 1);
         }}
       >

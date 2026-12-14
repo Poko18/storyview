@@ -136,8 +136,6 @@ function compact(events: Happening[], me: string, now: Date): Compact {
   }
   // Authors after actors, so an author who did something has the avatar and the bot flag of that.
   authors.forEach((login, index) => (pulls[index][2] = add(login)));
-  // ponytail: someone looking from another time zone sees the server's days. Send the browser's zone with
-  // the request and cut the units in it, if the app is hosted for others.
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return { base, now: +now, zone, me: person.get(me) ?? -1, people, repos, pulls, ticks, units };
 }

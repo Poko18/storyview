@@ -13,9 +13,6 @@ import { listScans } from "@/lib/scan";
 async function Loaded() {
   // Read from this machine's database on every visit.
   await connection();
-  // What is stored here belongs to whoever runs the app, not to every visitor who signs in.
-  if (process.env.AUTH_GITHUB_ID)
-    return <p className="text-muted-foreground">This page needs an app you run yourself.</p>;
   const personal = token();
   const found = personal ? await choices(personal).catch(() => null) : null;
   return (

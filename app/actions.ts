@@ -81,9 +81,6 @@ const dealt = (target: Target) => {
 
 // Actions can be called with any arguments, so the pull request is checked again here.
 function named({ owner, repository, number }: Target) {
-  // These actions use the token of whoever runs the server and start programs on it. With sign-in
-  // through a GitHub App the visitor is someone else, so none of them may run.
-  if (process.env.AUTH_GITHUB_ID) throw new Error("This needs an app you run yourself, without GitHub App sign-in.");
   // A name made of dots only is a folder, not a repository, and these values also name the worktree.
   const name = /^(?!\.+$)[\w.-]+$/;
   if (!name.test(owner) || !name.test(repository) || !Number.isInteger(number) || number < 1) {
@@ -103,7 +100,7 @@ const failed = async (error: unknown) => ({ error: (await explain(error)).messag
 
 // Whether what the pages show is being fetched again, and how many seconds old the oldest of it is.
 async function fresh() {
-  return process.env.AUTH_GITHUB_ID ? null : freshness();
+  return freshness();
 }
 
 async function refresh() {
@@ -305,7 +302,6 @@ async function resizeTerminal(pr: Target, columns: number, rows: number) {
 
 // What waits for your review and you have not dealt with. Asked for by every open page.
 async function reviewRequests() {
-  if (process.env.AUTH_GITHUB_ID) return { requests: [], notices: [] };
   const sessions = new Map(active().map((session) => [session.pull.toLowerCase(), session]));
   return {
     // A request pops up in the browser only where a rule asks for it; all of them are in the bell.
@@ -324,45 +320,38 @@ async function reviewRequests() {
 }
 
 async function dismissNotice(id: number) {
-  if (process.env.AUTH_GITHUB_ID) return;
   dropNotice(Number(id));
 }
 
 // What the sidebar lists under its pages: the reviews you owe and the agent runs in progress. All of it
 // is on this machine, so asking often costs GitHub nothing.
 async function live() {
-  const local = !process.env.AUTH_GITHUB_ID;
-  const known = local ? await heads() : {};
-  const done = new Map(local ? reviewed().map((row) => [row.pull, row]) : []);
+  const known = await heads();
+  const done = new Map(reviewed().map((row) => [row.pull, row]));
   return {
     now: Date.now(),
-    reviews: local ? requested().map((row) => ({ ...row, agent: agentState(pullOf(row.pull)!, done) ?? "none" })) : [],
+    reviews: requested().map((row) => ({ ...row, agent: agentState(pullOf(row.pull)!, done) ?? "none" })),
     // A scan's session is listed with its scan.
-    sessions: local
-      ? active()
-          .filter((session) => !session.pull.startsWith("-/"))
-          .map((session) => ({ ...session, ...known[session.pull] }))
-      : [],
-    scans: local
-      ? [
-          ...listScans().map((scan) => ({ ...scan, kind: "scan" as const, ...scanSession(scan.id) })),
-          ...listRepairs().map((repair) => ({ ...repair, kind: "repair" as const, ...repairSession(repair.id) })),
-        ]
-          .filter((run) => run.state === "running" || run.state === "queued" || run.live)
-          .toSorted((a, b) => b.at.localeCompare(a.at))
-          .map(({ id, kind, repository, note, state }) => ({
-            id,
-            kind,
-            repository,
-            note: state === "running" || state === "queued" ? note : "The session waits for you",
-            busy: state === "running",
-          }))
-      : [],
+    sessions: active()
+      .filter((session) => !session.pull.startsWith("-/"))
+      .map((session) => ({ ...session, ...known[session.pull] })),
+    scans: [
+      ...listScans().map((scan) => ({ ...scan, kind: "scan" as const, ...scanSession(scan.id) })),
+      ...listRepairs().map((repair) => ({ ...repair, kind: "repair" as const, ...repairSession(repair.id) })),
+    ]
+      .filter((run) => run.state === "running" || run.state === "queued" || run.live)
+      .toSorted((a, b) => b.at.localeCompare(a.at))
+      .map(({ id, kind, repository, note, state }) => ({
+        id,
+        kind,
+        repository,
+        note: state === "running" || state === "queued" ? note : "The session waits for you",
+        busy: state === "running",
+      })),
   };
 }
 
 async function dismissRequest(pull: string) {
-  if (process.env.AUTH_GITHUB_ID) return;
   const target = pullOf(String(pull));
   if (target) dismissed(target);
   else dismiss(String(pull));
@@ -370,7 +359,6 @@ async function dismissRequest(pull: string) {
 
 // What the bell showed, not all there is: a request or notice that came in since stays.
 async function dismissAll(pulls: string[], ids: number[]) {
-  if (process.env.AUTH_GITHUB_ID) return;
   pulls.forEach((pull) => {
     const target = pullOf(String(pull));
     if (target) dismissed(target);
@@ -456,7 +444,6 @@ async function scan(ask: {
   effort: string;
 }) {
   try {
-    if (process.env.AUTH_GITHUB_ID) throw new Error("This needs an app you run yourself.");
     const repositories = [...new Set((Array.isArray(ask.repositories) ? ask.repositories : []).map(String))].slice(
       0,
       5,
@@ -479,7 +466,6 @@ async function scan(ask: {
 }
 
 async function askLimits() {
-  if (process.env.AUTH_GITHUB_ID) return { error: "This needs an app you run yourself." };
   try {
     await checkLimits();
   } catch (error) {
@@ -488,17 +474,16 @@ async function askLimits() {
 }
 
 async function endScan(id: number) {
-  if (!process.env.AUTH_GITHUB_ID) stopScan(id);
+  stopScan(id);
 }
 
 async function dropScan(id: number) {
-  if (!process.env.AUTH_GITHUB_ID) await forgetScan(id);
+  await forgetScan(id);
 }
 
 // The agent session of a scan or a repair: its state, going on with it in a terminal, and ending it.
 type Run = "scan" | "repair";
 async function runStatus(kind: Run, id: number) {
-  if (process.env.AUTH_GITHUB_ID) return { working: false, live: false, resumable: false };
   if (kind === "repair") return repairSession(Number(id));
   const { scanning, ...rest } = scanSession(Number(id));
   return { working: scanning, ...rest };
@@ -506,7 +491,6 @@ async function runStatus(kind: Run, id: number) {
 
 async function goOnRun(kind: Run, id: number) {
   try {
-    if (process.env.AUTH_GITHUB_ID) throw new Error("This needs an app you run yourself.");
     await (kind === "repair" ? continueRepair : continueScan)(Number(id));
   } catch (error) {
     return failed(error);
@@ -514,13 +498,12 @@ async function goOnRun(kind: Run, id: number) {
 }
 
 async function closeRun(kind: Run, id: number) {
-  if (!process.env.AUTH_GITHUB_ID) (kind === "repair" ? endRepairSession : endScanSession)(Number(id));
+  (kind === "repair" ? endRepairSession : endScanSession)(Number(id));
 }
 
 // Repairs of findings, each an agent on a branch of its own: all of them together, or one by one.
 async function repair(ids: number[], together: boolean, model: string, effort: string) {
   try {
-    if (process.env.AUTH_GITHUB_ID) throw new Error("This needs an app you run yourself.");
     startRepairs(
       (Array.isArray(ids) ? ids : []).map(Number).slice(0, 50),
       Boolean(together),
@@ -533,23 +516,22 @@ async function repair(ids: number[], together: boolean, model: string, effort: s
 }
 
 async function endRepair(id: number) {
-  if (!process.env.AUTH_GITHUB_ID) stopRepair(Number(id));
+  stopRepair(Number(id));
 }
 
 async function dropRepair(id: number) {
-  if (!process.env.AUTH_GITHUB_ID) await forgetRepair(Number(id));
+  await forgetRepair(Number(id));
 }
 
 // A file a finding points at, as it would be with the suggested fix, to show the lines around it.
 async function findingFile(id: number, file: string) {
-  const finding = process.env.AUTH_GITHUB_ID ? undefined : findings().find((item) => item.id === Number(id));
+  const finding = findings().find((item) => item.id === Number(id));
   const lines = finding && fixedFile(finding, String(file));
   return lines ? { lines } : { error: "The worktree of this scan no longer holds the file." };
 }
 
 async function placeFinding(id: number, status: string) {
   try {
-    if (process.env.AUTH_GITHUB_ID) throw new Error("This needs an app you run yourself.");
     moveFinding(id, status);
   } catch (error) {
     return failed(error);
@@ -558,11 +540,11 @@ async function placeFinding(id: number, status: string) {
 
 // How many agents may work at once, on this machine.
 async function agentsAtOnce() {
-  return process.env.AUTH_GITHUB_ID ? null : agentLimit();
+  return agentLimit();
 }
 
 async function keepAgentsAtOnce(most: number) {
-  if (process.env.AUTH_GITHUB_ID || !Number.isInteger(most) || most < 1 || most > 20) return;
+  if (!Number.isInteger(most) || most < 1 || most > 20) return;
   setAgentLimit(most);
   freed();
 }
@@ -570,7 +552,6 @@ async function keepAgentsAtOnce(most: number) {
 // Rules live on this machine and start programs on it, like the reviews themselves.
 async function keepRule(rule: Partial<Rule>) {
   try {
-    if (process.env.AUTH_GITHUB_ID) throw new Error("This needs an app you run yourself.");
     saveRule(rule);
   } catch (error) {
     return failed(error);
@@ -578,7 +559,7 @@ async function keepRule(rule: Partial<Rule>) {
 }
 
 async function dropRule(id: number) {
-  if (!process.env.AUTH_GITHUB_ID) removeRule(id);
+  removeRule(id);
 }
 
 // Done with a pull request: its session ends, and its worktree goes once the session has closed.

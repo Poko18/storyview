@@ -5,8 +5,7 @@ import { Requests } from "./requests";
 import { Settings } from "./settings";
 import { Bone } from "./skeletons";
 
-// The first row of every page: where you are, the search, the review requests, and the settings of the
-// agents, which run only in an app you run yourself.
+// The first row of every page: where you are, the search, the review requests, and the settings of the agents.
 function TopBar({ page }: { page: string }) {
   return (
     <header className="flex items-center justify-between">
@@ -29,7 +28,7 @@ function TopBar({ page }: { page: string }) {
       <div className="flex items-center gap-3">
         <CommandPalette />
         <Requests />
-        {!process.env.AUTH_GITHUB_ID && <Settings />}
+        <Settings />
       </div>
     </header>
   );

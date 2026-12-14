@@ -61,8 +61,7 @@ the checkout and write its review, and cannot run programs or reach the network.
 ## Settings
 
 The app listens on `127.0.0.1` and uses the GitHub CLI's sign-in. `.env.example` lists the rest, all optional:
-`GITHUB_TOKEN` instead of the GitHub CLI, `REVIEW_REPOS` for clones it does not find in your home folder, three levels down (a repository it does not find is cloned once into `~/.storyview/clones`, without the old versions of its files), and `AUTH_GITHUB_ID` to host it
-for a team with GitHub sign-in.
+`GITHUB_TOKEN` instead of the GitHub CLI, and `REVIEW_REPOS` for clones it does not find in your home folder, three levels down (a repository it does not find is cloned once into `~/.storyview/clones`, without the old versions of its files).
 
 The app keeps its files in `~/.storyview`: the database `storyview.db`, the agents' worktrees in `worktrees`, the
 repositories it cloned in `clones`, the bug finder's scans in `scans`, and the macOS notifier `Storyview.app`. To keep

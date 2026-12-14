@@ -1,11 +1,8 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@ui-sdk/react/avatar";
-import { Button } from "@ui-sdk/react/button";
 import { Separator } from "@ui-sdk/react/separator";
-import { LogInIcon, LogOutIcon } from "lucide-react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Fragment, Suspense, type ComponentProps } from "react";
-import { auth, signIn, signOut } from "@/auth";
 import { token, viewer, type Owner } from "@/lib/github";
 import { sections } from "./data";
 import { NavLink } from "./home-link";
@@ -18,30 +15,18 @@ const collapsedHidden = "group-data-collapsed/sidebar:hidden";
 const lists: Record<string, Kind> = { "/": "reviews", "/sessions": "sessions", "/findings": "scans" };
 
 type Account = {
-  user?: { name: string; login?: string; avatar?: string };
+  user?: { name: string; login: string; avatar: string };
   owners: Owner[];
-  signedIn?: boolean;
 };
 
-// GITHUB_TOKEN makes this a single-user install with no sign-in. Without it, people sign in through the GitHub App.
 async function account(): Promise<Account> {
-  // Auth.js signs with crypto before it reads the request, which Next's prerender rejects without this.
+  // The account is whoever's token this machine has now, so it is read per request, not at build.
   await connection();
 
   const personal = token();
-  if (personal) {
-    // A rejected token leaves the sidebar empty. The page next to it says what went wrong.
-    const me = await viewer(personal).catch(() => null);
-    return me ? { user: { name: me.name, login: me.login, avatar: me.avatar }, owners: me.owners } : { owners: [] };
-  }
-
-  const session = await auth();
-  if (!session?.user) return { owners: [] };
-  return {
-    user: { name: session.user.name ?? "", login: session.login, avatar: session.user.image ?? undefined },
-    owners: session.orgs,
-    signedIn: true,
-  };
+  // No token, or a rejected one, leaves the sidebar empty. The page next to it says what went wrong.
+  const me = personal ? await viewer(personal).catch(() => null) : null;
+  return me ? { user: { name: me.name, login: me.login, avatar: me.avatar }, owners: me.owners } : { owners: [] };
 }
 
 async function Orgs() {
@@ -49,25 +34,8 @@ async function Orgs() {
 }
 
 async function Footer() {
-  const { user, signedIn } = await account();
-
-  // Without a GitHub App there is nothing to sign in to: the page says how to give the app a token.
-  if (!user && !process.env.AUTH_GITHUB_ID) return null;
-  if (!user) {
-    return (
-      <form
-        action={async () => {
-          "use server";
-          await signIn("github");
-        }}
-      >
-        <Button type="submit" className="w-full">
-          <LogInIcon aria-hidden="true" className="size-4" />
-          <span className={collapsedHidden}>Sign in with GitHub</span>
-        </Button>
-      </form>
-    );
-  }
+  const { user } = await account();
+  if (!user) return null;
 
   return (
     <div className="flex items-center gap-3 px-1 group-data-collapsed/sidebar:justify-center">
@@ -79,19 +47,6 @@ async function Footer() {
         <span className="truncate font-medium">{user.name}</span>
         <span className="truncate text-sm text-subtle-foreground">@{user.login}</span>
       </p>
-      {signedIn && (
-        <form
-          className={collapsedHidden}
-          action={async () => {
-            "use server";
-            await signOut();
-          }}
-        >
-          <Button type="submit" data-variant="ghost" aria-label="Sign out">
-            <LogOutIcon aria-hidden="true" className="size-4" />
-          </Button>
-        </form>
-      )}
     </div>
   );
 }
