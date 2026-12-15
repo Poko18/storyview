@@ -8,7 +8,17 @@ import {
   NumberInputGroup,
   NumberInputIncrement,
 } from "@ui-sdk/react/number-input";
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@ui-sdk/react/popover";
+import {
+  SegmentedControl,
+  SegmentedControlIndicator,
+  SegmentedControlItem,
+} from "@ui-sdk/react/segmented-control";
 import { MinusIcon, PlusIcon, SettingsIcon } from "lucide-react";
 import { useState } from "react";
 import { agentsAtOnce, keepAgentsAtOnce } from "@/app/actions";
@@ -17,15 +27,25 @@ function Settings() {
   // What the field shows, empty while you type, and what is stored, which the field goes back to when left empty.
   const [most, setMost] = useState<number | null>(null);
   const [saved, setSaved] = useState<number | null>(null);
+  const [palette, setPalette] = useState("ink");
+
+  const paint = (next: string) => {
+    setPalette(next);
+    document.documentElement.dataset.palette = next;
+    try {
+      localStorage.setItem("palette", next);
+    } catch {}
+  };
 
   return (
     <Popover
       onOpenChange={(open) => {
-        if (open)
-          void agentsAtOnce().then((limit) => {
-            setMost(limit);
-            setSaved(limit);
-          });
+        if (!open) return;
+        setPalette(document.documentElement.dataset.palette ?? "ink");
+        void agentsAtOnce().then((limit) => {
+          setMost(limit);
+          setSaved(limit);
+        });
       }}
     >
       <PopoverTrigger aria-label="Settings" data-variant="bell">
@@ -33,6 +53,20 @@ function Settings() {
       </PopoverTrigger>
       <PopoverContent className="flex w-72 flex-col gap-4">
         <PopoverTitle>Settings</PopoverTitle>
+        <Field>
+          <FieldLabel>Colors</FieldLabel>
+          <SegmentedControl
+            aria-label="Colors"
+            value={palette}
+            onValueChange={(next) => next && paint(next)}
+          >
+            <SegmentedControlIndicator />
+            <SegmentedControlItem value="ink">Ink</SegmentedControlItem>
+            <SegmentedControlItem value="graphite">
+              Graphite
+            </SegmentedControlItem>
+          </SegmentedControl>
+        </Field>
         <Field>
           <FieldLabel>Agents at once</FieldLabel>
           <NumberInput
@@ -58,7 +92,8 @@ function Settings() {
             </NumberInputGroup>
           </NumberInput>
           <FieldDescription>
-            Scans and repairs count toward it but never wait. Reviews wait in the queue and start as agents finish.
+            Scans and repairs count toward it but never wait. Reviews wait in
+            the queue and start as agents finish.
           </FieldDescription>
         </Field>
       </PopoverContent>
