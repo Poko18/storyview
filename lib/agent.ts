@@ -177,6 +177,9 @@ type Session = {
   // What the agent has done in this run: how many tools it used and the last one, from its transcript.
   tools: number;
   last?: string;
+  // Shells and agents it left running, by the id of the call that started each, with what each runs. Each
+  // wakes it again when it finishes.
+  background?: Map<string, string>;
   ended?: boolean;
   // Its last turn ended on a question: it needs your answer to go on.
   asks?: boolean;
@@ -538,7 +541,7 @@ async function successor(file: string, message: string) {
 
 const TURN_ENDED = "The agent ended its turn without a review.";
 
-type Block = { type: string; text?: string; name?: string; input?: Record<string, unknown>; tool_use_id?: string };
+type Block = { type: string; id?: string; text?: string; name?: string; input?: Record<string, unknown>; tool_use_id?: string };
 type Said = {
   type: string;
   uuid?: string;
@@ -588,8 +591,9 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
   // marked as the end of the turn. The row after the first is the same turn ending.
   let ended: string | undefined;
   const known = new Set<string>();
-  // Shells and agents it left running. Each wakes it again when it finishes, by the id of the call that started it.
-  const running = new Set<string>();
+  const running = (session.background = new Map());
+  // The calls of the agent's latest message, until their results say whether they went on in the background.
+  const calls = new Map<string, string>();
   const timer = setInterval(async () => {
     if (session.ended) return clearInterval(timer);
     if (!file) {
@@ -631,9 +635,12 @@ function follow(pull: Pull, session: Session, id: string, choice: Choice, place:
         if (said.type === "assistant" && block.type === "tool_use") {
           session.tools += 1;
           session.last = named(block);
+          if (block.id) calls.set(block.id, String(block.input?.description ?? "") || session.last);
         }
-        if (block.tool_use_id && (said.toolUseResult?.backgroundTaskId || said.toolUseResult?.isAsync))
-          running.add(block.tool_use_id);
+        if (!block.tool_use_id) continue;
+        if (said.toolUseResult?.backgroundTaskId || said.toolUseResult?.isAsync)
+          running.set(block.tool_use_id, calls.get(block.tool_use_id) ?? "");
+        calls.delete(block.tool_use_id);
       }
       for (const [, call] of row.matchAll(/<tool-use-id>([^<]+)<\/tool-use-id>/g)) running.delete(call);
       // Something you typed, not the result of a tool.
@@ -1180,6 +1187,7 @@ const active = () => {
       pull,
       busy: session.busy,
       asks: Boolean(session.asks),
+      background: session.background?.size ?? 0,
       sent: sent.has(pull.toLowerCase()),
     }));
 };
@@ -1230,6 +1238,9 @@ async function status(pull: Target) {
   // Said by `checkout` when the agent got no checkout to read.
   const blind = steps.find((step) => step.text.includes("reads the diff only"))?.text;
   const live = Boolean(session && !session.ended);
+  // What it left running and waits on, when its turn has ended.
+  const background: string[] = live && !session?.busy ? [...(session?.background?.values() ?? [])] : [];
+  const working = started && (Boolean(session?.busy) || background.length > 0);
   const at = (done: boolean, active: boolean): "done" | "active" | "todo" | "failed" =>
     done ? "done" : active ? "active" : error ? "failed" : "todo";
   return {
@@ -1246,7 +1257,7 @@ async function status(pull: Target) {
           ? (error ?? (session?.tools ? `${session.tools} tool calls, last: ${session.last}` : undefined))
           : undefined,
         // Fixes are done when the agent's turn ends: there is no review to wait for.
-        state: at(run?.fix ? started && !session?.busy && !error : saved, started && Boolean(session?.busy)),
+        state: at(run?.fix ? started && !working && !error : saved, working),
       },
       ...(run?.test && !run.fix ? [{ label: "Test it, as you asked", state: at(saved, started && live) }] : []),
       ...(run?.fix ? [] : [{ label: "Save the review", state: at(saved, false) }]),
@@ -1257,6 +1268,7 @@ async function status(pull: Target) {
     // Claude Code is open in its terminal, working or waiting.
     live,
     asks: live && Boolean(session?.asks),
+    background,
     steps: steps.filter((step) => step.kind !== "run"),
     // Only the app's own worktree: a folder a skill session ran in is yours.
     worktree: kept,
@@ -1318,7 +1330,9 @@ async function sessions() {
             : session && !session.ended
               ? session.asks
                 ? "asking"
-                : "waiting"
+                : session.background?.size
+                  ? "background"
+                  : "waiting"
               : made
                 ? "ended"
                 : "none",

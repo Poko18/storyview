@@ -22,11 +22,11 @@ type Row = Target & {
   place: string;
 };
 
-const open = (row: Row) => ["working", "asking", "waiting"].includes(row.state);
-const states = ["working", "asking", "waiting", "ended", "none"];
+const open = (row: Row) => ["working", "asking", "background", "waiting"].includes(row.state);
+const states = ["working", "asking", "background", "waiting", "ended", "none"];
 const presets: { id: string; label: string; picked: Picked }[] = [
   { id: "all", label: "All", picked: {} },
-  { id: "open", label: "Open", picked: { state: ["working", "asking", "waiting"] } },
+  { id: "open", label: "Open", picked: { state: ["working", "asking", "background", "waiting"] } },
   { id: "working", label: "At work", picked: { state: ["working"] } },
   { id: "ended", label: "Ended", picked: { state: ["ended", "none"] } },
 ];

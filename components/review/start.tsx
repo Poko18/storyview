@@ -87,15 +87,27 @@ function Run({ pull, state, onChange }: { pull: Target; state: Status | null; on
       <p className="flex items-center gap-2 font-medium">
         <AgentMark
           state={
-            state?.running ? "working" : state?.asks ? "asking" : state?.live ? "waiting" : state?.steps.length ? "ended" : "none"
+            state?.running
+              ? "working"
+              : state?.asks
+                ? "asking"
+                : state?.background.length
+                  ? "background"
+                  : state?.live
+                    ? "waiting"
+                    : state?.steps.length
+                      ? "ended"
+                      : "none"
           }
         />
         {state?.running
           ? "Agent at work"
           : state?.asks
             ? "Agent asks you a question"
-            : state?.live
-              ? "Agent waits for you"
+            : state?.background.length
+              ? `Agent waits on ${state.background.length === 1 ? "a background run" : `${state.background.length} background runs`}`
+              : state?.live
+                ? "Agent waits for you"
               : state?.steps.length
                 ? "Session ended"
                 : "No session yet"}
@@ -107,6 +119,20 @@ function Run({ pull, state, onChange }: { pull: Target; state: Status | null; on
           </ProgressTrack>
         </Progress>
       )}
+      {!state?.asks && state?.background.length ? (
+        <div className="flex flex-col gap-1">
+          <ul className="flex flex-col gap-1 text-muted-foreground">
+            {state.background.map((run, index) => (
+              <li key={index} className="truncate">
+                {run}
+              </li>
+            ))}
+          </ul>
+          <p className="text-subtle-foreground">
+            It goes on by itself when {state.background.length === 1 ? "it finishes" : "they finish"}.
+          </p>
+        </div>
+      ) : null}
       {state && state.steps.length > 0 && <Checklist title={state.fix ? "Fixes" : "Review"} tasks={state.tasks} />}
       {state?.live && (
         <p className="text-subtle-foreground">
