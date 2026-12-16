@@ -118,8 +118,8 @@ function LiveList({ kind }: { kind: Kind }) {
             key: row.pull,
             to: pullPage(row.pull),
             title: row.title ?? `Reviewing ${pullShort(row.pull)}`,
-            note: `${row.busy ? "Agent is working" : row.asks ? "Asks you a question" : row.sent ? "Review sent" : "Waits for you"}${row.title ? ` · ${pullShort(row.pull)}` : ""}`,
-            state: row.busy ? "working" : row.asks ? "asking" : row.sent ? "sent" : "waiting",
+            note: `${row.busy ? "Agent is working" : row.asks ? "Asks you a question" : row.background ? `Waits on ${row.background === 1 ? "a run" : `${row.background} runs`}` : row.sent ? "Review sent" : "Waits for you"}${row.title ? ` · ${pullShort(row.pull)}` : ""}`,
+            state: row.busy ? "working" : row.asks ? "asking" : row.background ? "background" : row.sent ? "sent" : "waiting",
           }))
         : data.scans.map((row) => ({
             key: `${row.kind}-${row.id}`,

@@ -102,15 +102,15 @@ function token() {
   const fromEnv = process.env.GITHUB_TOKEN?.trim();
   if (fromEnv) return fromEnv;
   if (Date.now() - cli.at < 60_000) return cli.token || undefined;
-  cli = { token: "", at: Date.now() };
   try {
-    cli.token = execFileSync("gh", ["auth", "token"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 5000,
-    }).trim();
-  } catch {
-    // No GitHub CLI, or not signed in. The page says how to fix it.
+    const fresh = execFileSync("gh", ["auth", "token"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000 });
+    cli = { token: fresh.trim(), at: Date.now() };
+  } catch (error) {
+    // No GitHub CLI, not signed in, or the keychain did not answer in time. A token that worked stays, and the
+    // CLI is asked again in 5 seconds: one failed lookup must not show every page signed out for a minute.
+    const { stderr, message } = error as { stderr?: string; message: string };
+    console.warn(`gh auth token failed: ${stderr?.trim() || message}`);
+    cli.at = Date.now() - 55_000;
   }
   return cli.token || undefined;
 }

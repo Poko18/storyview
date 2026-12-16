@@ -243,8 +243,14 @@ function Requests() {
                   </Link>
                 ) : request.session ? (
                   <Link href={pullPage(request.pull)} className="flex items-center gap-2 px-2 text-sm">
-                    <AgentMark state={request.session.busy ? "working" : "waiting"} />
-                    {request.session.busy ? "Agent at work" : "Agent waits for you"}
+                    <AgentMark
+                      state={request.session.busy ? "working" : request.session.background ? "background" : "waiting"}
+                    />
+                    {request.session.busy
+                      ? "Agent at work"
+                      : request.session.background
+                        ? "Agent waits on a run"
+                        : "Agent waits for you"}
                   </Link>
                 ) : (
                   <Button data-variant="primary" onClick={() => setAsked(request)}>

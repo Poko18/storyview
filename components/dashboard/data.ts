@@ -37,6 +37,8 @@ const agentStates: Record<string, Badge> = {
   // On the Sessions page only: Claude Code is open and idle, or has exited.
   waiting: { label: "Agent waits for you", swatch: "bg-lilac" },
   asking: { label: "Agent asks you", swatch: "bg-sun" },
+  // Its turn has ended on shells or agents it left running, and it goes on when they finish.
+  background: { label: "Agent waits on a run", swatch: "bg-lilac" },
   ended: { label: "Session ended", swatch: "bg-ink-500" },
   reviewed: { label: "Agent reviewed", swatch: "bg-lilac" },
   sent: { label: "Review sent", swatch: "bg-mint" },
