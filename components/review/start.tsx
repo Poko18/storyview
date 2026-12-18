@@ -93,14 +93,18 @@ function Run({ pull, state, onChange }: { pull: Target; state: Status | null; on
     if (next) onChange(next);
   };
   return (
-    <section aria-label="Agent session" aria-busy={state?.running} className="flex flex-col gap-3 px-3 text-sm">
+    <section
+      aria-label="Agent session"
+      aria-busy={Boolean(state?.running && !state?.asks)}
+      className="flex flex-col gap-3 px-3 text-sm"
+    >
       <p className="flex items-center gap-2 font-medium">
         <AgentMark
           state={
-            state?.running
-              ? "working"
-              : state?.asks
-                ? "asking"
+            state?.asks
+              ? "asking"
+              : state?.running
+                ? "working"
                 : state?.background.length
                   ? "background"
                   : state?.live
@@ -110,19 +114,19 @@ function Run({ pull, state, onChange }: { pull: Target; state: Status | null; on
                       : "none"
           }
         />
-        {state?.running
-          ? "Agent at work"
-          : state?.asks
-            ? "Agent asks you a question"
+        {state?.asks
+          ? "Agent asks you a question"
+          : state?.running
+            ? "Agent at work"
             : state?.background.length
               ? `Agent waits on ${state.background.length === 1 ? "a background run" : `${state.background.length} background runs`}`
               : state?.live
                 ? "Agent waits for you"
-              : state?.steps.length
-                ? "Session ended"
-                : "No session yet"}
+                : state?.steps.length
+                  ? "Session ended"
+                  : "No session yet"}
       </p>
-      {state?.running && (
+      {state?.running && !state?.asks && (
         <Progress aria-label="Agent at work">
           <ProgressTrack>
             <ProgressIndicator />

@@ -245,6 +245,8 @@ type Session = {
   ended?: boolean;
   // Its last turn ended on a question: it needs your answer to go on.
   asks?: boolean;
+  // A tool confirmation or question prompt is open in its terminal right now, mid-turn.
+  prompting?: boolean;
   // You were told its review is ready. Later turns are a conversation with you, and tell nothing.
   told?: boolean;
   // Takes the pull request at a newer commit: the review saved next is read against its diff.
@@ -701,10 +703,10 @@ function applyAgyRow(
   if (said.type !== "PLANNER_RESPONSE" || said.status !== "DONE") return;
   if (said.tool_calls?.length) {
     session.busy = true;
+    session.asks = false;
     for (const call of said.tool_calls) {
       session.tools += 1;
       session.last = namedAgy(call.name ?? "tool", call.args);
-      if (call.name === "ask_question") session.asks = true;
       if (call.name === "manage_task" && unquote(call.args?.Action) === "kill" && call.args?.TaskId)
         running.delete(unquote(call.args.TaskId));
     }
@@ -761,6 +763,7 @@ function follow(
   const calls = new Map<string, string>();
   const finishTurn = (lastText: string, again: boolean) => {
     session.busy = false;
+    session.prompting = false;
     freed();
     // A question near the end, also in bold or quotes, or followed by the options to pick from.
     session.asks = /\?[*_"'”)\]]*\s*$/m.test(lastText.slice(-400));
@@ -980,6 +983,29 @@ async function reopen(
   );
 }
 
+// Tracks Antigravity's OSC 2 window title across PTY chunks: `⚑ N needs you` means a tool confirmation or
+// question prompt is waiting in the terminal; a later Antigravity title without it means it was answered.
+function agyPromptWatcher(onChange: (prompting: boolean) => void, current?: () => boolean) {
+  let tail = "";
+  let prompting = false;
+  return (chunk: string) => {
+    const text = tail + chunk;
+    const before = current ? current() : prompting;
+    let next = before;
+    let lastEnd = 0;
+    for (const match of text.matchAll(/\x1b\]2;([^\x07\x1b]*)(?:\x07|\x1b\\)/g)) {
+      lastEnd = (match.index ?? 0) + match[0].length;
+      if (!/Antigravity CLI\b/.test(match[1])) continue;
+      next = /⚑\s*[1-9]\d*\s+needs you\b/.test(match[1]);
+    }
+    prompting = next;
+    if (next !== before) onChange(next);
+    const rest = text.slice(lastEnd);
+    const open = rest.lastIndexOf("\x1b]");
+    tail = open >= 0 ? rest.slice(open).slice(-512) : rest.endsWith("\x1b") ? "\x1b" : "";
+  };
+}
+
 // The agent CLI in a terminal of `session`. When it exits, the tokens it used are counted under `label`: a
 // session ended in the middle of a turn spent tokens that no end of a turn has counted.
 function spawnTerm(
@@ -992,6 +1018,7 @@ function spawnTerm(
   env: NodeJS.ProcessEnv,
   then: string,
   settingsFile?: string,
+  onPrompt?: (prompting: boolean) => void,
 ) {
   helper();
   session.term = pty.spawn(command, args, {
@@ -1000,10 +1027,24 @@ function spawnTerm(
     cwd: place,
     env: { ...env, TERM: "xterm-256color" },
   });
-  session.term.onData((text) => tell(session, text));
+  const watchPrompt =
+    agent === "Antigravity"
+      ? agyPromptWatcher(
+          (prompting) => {
+            session.prompting = prompting;
+            onPrompt?.(prompting);
+          },
+          () => Boolean(session.prompting),
+        )
+      : undefined;
+  session.term.onData((text) => {
+    watchPrompt?.(text);
+    tell(session, text);
+  });
   session.term.onExit(() => {
     session.ended = true;
     session.busy = false;
+    session.prompting = false;
     session.term = undefined;
     freed();
     say(session, `The session has ended. ${then}`);
@@ -1080,6 +1121,10 @@ async function open(
     bare(Boolean(choice.auto)),
     "Resume it to go on.",
     agy ? file : undefined,
+    (prompting) => {
+      if (prompting && !session.told && !session.ended)
+        notify(pull, pull.author.login, pull.title, "The agent asks you a question");
+    },
   );
   // Nobody watches a session a rule started. One that never ends its turn (a usage limit, a question at
   // startup) would stay open for ever and block the next review of this pull request.
@@ -1352,7 +1397,7 @@ async function onward(pull: Pull, from: string) {
   // A session that addressed the feedback could edit; it reviews again with a review's permissions.
   if (!live || run.fix || blind) return restart(pull, say, { fix: false });
   session.moved?.(pull);
-  session.busy = true;
+  [session.busy, session.asks, session.prompting] = [true, false, false];
   // Ctrl-U first: what you had half typed in the terminal goes, rather than run on into the message.
   type(pull, `\x15${say}`);
   // Apart, so the terminal takes the text as typed and the return as sending it.
@@ -1401,6 +1446,8 @@ const logged = (pull: Target) =>
     .filter(Boolean)
     .map((line) => JSON.parse(line) as Step);
 
+// The agent is waiting on the user: either its last turn ended on a question or a terminal prompt is open.
+const asking = (session?: Session) => Boolean(session && !session.ended && (session.asks || session.prompting));
 // The agent is working, not waiting for you.
 const running = (pull: Target) => Boolean(jobs.get(key(pull))?.busy);
 // The sessions that are open now, as "owner/name#1", whether the agent is working or waits for you, and
@@ -1416,7 +1463,7 @@ const active = () => {
     .map(([pull, session]) => ({
       pull,
       busy: session.busy,
-      asks: Boolean(session.asks),
+      asks: asking(session),
       background: session.background?.size ?? 0,
       sent: sent.has(pull.toLowerCase()),
     }));
@@ -1427,10 +1474,10 @@ const agentState = (pull: Target, done: Map<string, ReturnType<typeof reviewed>[
   const session = jobs.get(key(pull));
   const live = session && !session.ended;
   const last = done.get(key(pull));
-  return live && session.busy
-    ? ("working" as const)
-    : live && session.asks
-      ? ("asking" as const)
+  return asking(session)
+    ? ("asking" as const)
+    : live && session.busy
+      ? ("working" as const)
       : live && session.background?.size
         ? ("background" as const)
         : queued(pull)
@@ -1503,7 +1550,7 @@ async function status(pull: Target) {
     queued: queued(pull),
     // Claude Code is open in its terminal, working or waiting.
     live,
-    asks: live && Boolean(session?.asks),
+    asks: asking(session),
     background,
     steps: steps.filter((step) => step.kind !== "run"),
     // Only the app's own worktree: a folder a skill session ran in is yours.
@@ -1562,17 +1609,17 @@ async function sessions() {
         rows.push({
           ...pull,
           place,
-          state: session?.busy
-            ? "working"
-            : session && !session.ended
-              ? session.asks
-                ? "asking"
-                : session.background?.size
+          state: asking(session)
+            ? "asking"
+            : session?.busy
+              ? "working"
+              : session && !session.ended
+                ? session.background?.size
                   ? "background"
                   : "waiting"
-              : made
-                ? "ended"
-                : "none",
+                : made
+                  ? "ended"
+                  : "none",
           model: made ? (JSON.parse(made.text) as Choice).model : undefined,
           reviewedAt: (JSON.parse(read(pull, "review") ?? "null") as { createdAt?: string } | null)?.createdAt,
         });
@@ -1648,6 +1695,7 @@ async function heads(): ReturnType<typeof pullHeads> {
 
 export {
   agentState,
+  agyPromptWatcher,
   applyAgyRow,
   due,
   enqueue,
