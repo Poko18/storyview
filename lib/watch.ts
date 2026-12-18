@@ -3,11 +3,19 @@ import { due, enqueue, onFree, onward, prune, queued, requeue, running, start, t
 import { pullName } from "@/lib/agents";
 import { pullOf, type Target } from "@/lib/agents";
 import { agentLimit, appendLog } from "@/lib/db";
-import { adopt, unread, warm } from "@/lib/kept";
-import { freshPull, orgActivity, token } from "@/lib/github";
+import { adopt, expire, unread, warm } from "@/lib/kept";
+import { freshPull, orgActivity, pullViews, token, viewer } from "@/lib/github";
 import { starter } from "@/lib/rules";
 import { tell } from "@/lib/notify";
 import { record, type Request } from "@/lib/requests";
+
+// Pre-warms the Reviews table cache without counting as a page visit, so opening Reviews shows fresh rows at once.
+async function warmViews(personal: string) {
+  const me = await unread(() => viewer(personal));
+  await unread(() => pullViews(personal, me.owners.map((owner) => owner.login), true));
+}
+
+let lastAsked: string | undefined;
 
 async function check() {
   const personal = token();
@@ -30,6 +38,16 @@ async function check() {
     at,
   }));
   const arrived = record(asked);
+  const signature = asked
+    .map((item) => item.pull.toLowerCase())
+    .toSorted()
+    .join("\n");
+  if (signature !== lastAsked) {
+    if (lastAsked !== undefined) expire("views:");
+    lastAsked = signature;
+    void warmViews(personal).catch(() => {});
+    warm();
+  }
   for (const request of arrived) {
     const { target } = planned(request);
     if (target) tell(target, request.author, request.title, `${request.author} asks for your review`, false);

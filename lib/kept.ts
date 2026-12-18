@@ -119,9 +119,14 @@ async function kept<T>(
 const live = (ttl: number) => ttl <= 600;
 
 // What changes by the minute counts as old from now on: shown once more, and fetched again behind it.
-// The rest (a past week of the calendar, the list of repositories) would cost GitHub a burst of requests
-// on every press of Refresh, for answers that are the same.
-function expire() {
+// With `prefix`, only keys under that prefix are expired (e.g. "views:" when review requests change), leaving
+// unrelated fetches like activity or numbers alone.
+function expire(prefix?: string) {
+  if (prefix) {
+    db().prepare("UPDATE github SET at = 0 WHERE key LIKE ?").run(`${prefix}%`);
+    for (const key of state.full.keys()) if (key.startsWith(prefix)) state.full.delete(key);
+    return;
+  }
   state.changes++;
   const old = db().prepare("UPDATE github SET at = 0 WHERE key = ?");
   for (const [key, { ttl }] of state.loaders) if (live(ttl)) old.run(key);
