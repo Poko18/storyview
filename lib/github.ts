@@ -34,7 +34,7 @@ type PullRequest = {
   updatedAt: string;
   createdAt: string;
   // What the local agent has done with it. Filled in per request, from this machine's database.
-  agent?: "working" | "queued" | "reviewed" | "sent";
+  agent?: "working" | "asking" | "background" | "queued" | "reviewed" | "sent";
 };
 
 type View = { id: string; label: string; rows: PullRequest[]; total: number };

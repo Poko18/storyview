@@ -103,7 +103,8 @@ function ReviewRows({ rows, me, sort, onSort, picked, onToggle }: { rows: PullRe
   const [checked, setChecked] = useState<string[]>([]);
   // The pull requests the dialog is open for: one from its row, or the checked ones.
   const [asked, setAsked] = useState<PullRequest[]>([]);
-  const reviewable = (row: PullRequest) => state(row) === "open" && row.agent !== "working";
+  const reviewable = (row: PullRequest) =>
+    state(row) === "open" && !["working", "asking", "background"].includes(row.agent ?? "");
   const marked = rows.filter((row) => checked.includes(row.id) && reviewable(row));
   const own = rows
     .filter((row) => checked.includes(row.id) && state(row) === "open" && row.author.login === me)
