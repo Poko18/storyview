@@ -33,6 +33,7 @@
   --color-antigravity-blue: #4285f4;
   --color-antigravity-green: #34a853;
   --color-antigravity-yellow: #fbbc04;
+  --color-antigravity-red: #ea4335;
 
   --color-background: var(--color-ink-900);
   --color-sidebar: var(--color-ink-950);
@@ -590,6 +591,10 @@
 
   [data-slot="antigravity-stop-3"] {
     stop-color: var(--color-antigravity-yellow);
+  }
+
+  [data-slot="antigravity-stop-4"] {
+    stop-color: var(--color-antigravity-red);
   }
 
   /* An event of a feed: its icon on a line that runs down to the next one, what happened beside it, the
