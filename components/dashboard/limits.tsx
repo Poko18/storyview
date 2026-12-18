@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Limit } from "@/lib/usage";
 import { providers, type Provider } from "./providers";
+import { ProviderMark } from "./swatch";
 
 const names: Record<string, string> = {
   five_hour: "5-hour window",
@@ -39,7 +40,7 @@ function Limits({
   now: number;
   check: () => Answer;
 }) {
-  const { name: brand, tool, color, mark } = providers[provider];
+  const { name: brand, tool } = providers[provider];
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -51,9 +52,7 @@ function Limits({
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="flex items-center gap-2.5 font-medium">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className={`size-5 ${color}`}>
-            <path d={mark} />
-          </svg>
+          <ProviderMark provider={provider} className="size-5" />
           {brand} subscription limits
         </h2>
         <Button

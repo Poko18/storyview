@@ -1,0 +1,227 @@
+"use client";
+
+import { Button } from "@ui-sdk/react/button";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
+import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
+import { ChevronRightIcon, RefreshCwIcon, RotateCcwIcon } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { askAgyLimits, askLimits, usageLimits } from "@/app/actions";
+import type { Limit } from "@/lib/usage";
+import { providers, type Provider } from "./providers";
+import { ProviderMark } from "./swatch";
+
+type Snapshot = Awaited<ReturnType<typeof usageLimits>>;
+
+const labels: Record<string, string> = {
+  five_hour: "Session (5h)",
+  seven_day: "Weekly",
+  "gemini-5h": "Gemini (5h)",
+  "gemini-weekly": "Gemini · Weekly",
+  "3p-5h": "3P (5h)",
+  "3p-weekly": "3P · Weekly",
+};
+
+const shortName = (window: string) =>
+  labels[window] ??
+  window
+    .replace(/^seven_day_/, "Weekly · ")
+    .replace(/_/g, " ")
+    .replace(/^./, (first) => first.toUpperCase());
+
+const resetIn = (ms: number) => {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    const rest = minutes % 60;
+    return rest ? `${hours}h ${rest}m` : `${hours}h`;
+  }
+  return `${Math.round(hours / 24)}d`;
+};
+
+const tone = (used: number) => (used >= 0.9 ? "text-coral" : used >= 0.7 ? "text-amber" : "text-ink-200");
+
+// Picks the two primary windows (inner 5h, outer weekly) for the concentric rings.
+function primary(provider: Provider, rows: Limit[], now: number) {
+  const pct = (window: string) => {
+    const row = rows.find((item) => item.window === window);
+    if (!row) return 0;
+    return row.resets > 0 && row.resets * 1000 < now ? 0 : row.used;
+  };
+  return provider === "claude"
+    ? { inner: pct("five_hour"), outer: pct("seven_day") }
+    : { inner: pct("gemini-5h"), outer: pct("gemini-weekly") };
+}
+
+function Arc({ r, used }: { r: number; used: number }) {
+  const c = 2 * Math.PI * r;
+  return (
+    <>
+      <circle cx={20} cy={20} r={r} fill="none" stroke="currentColor" strokeWidth={2.2} className="text-ink-700" />
+      {used > 0 && (
+        <circle
+          cx={20}
+          cy={20}
+          r={r}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2.2}
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - Math.min(used, 1))}
+          transform="rotate(-90 20 20)"
+          className={tone(used)}
+        />
+      )}
+    </>
+  );
+}
+
+const checks: Record<Provider, () => Promise<{ error: string } | undefined>> = {
+  claude: askLimits,
+  antigravity: askAgyLimits,
+};
+
+function ProviderRing({
+  provider,
+  rows,
+  now,
+  onRefresh,
+}: {
+  provider: Provider;
+  rows: Limit[];
+  now: number;
+  onRefresh: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const { name, tool } = providers[provider];
+  const { inner, outer } = primary(provider, rows, now);
+
+  return (
+    <Popover>
+      <PopoverTrigger data-variant="ring" aria-label={`${name} subscription limits`} title={`${tool} limits`}>
+        <svg aria-hidden="true" viewBox="0 0 40 40" className="size-10">
+          <Arc r={17} used={outer} />
+          <Arc r={12.5} used={inner} />
+        </svg>
+        <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <ProviderMark provider={provider} className="size-4" />
+        </span>
+      </PopoverTrigger>
+      <PopoverContent data-variant="limits" side="right" align="end" sideOffset={10}>
+        <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+          <span className="flex items-center gap-2">
+            <ProviderMark provider={provider} className="size-4" />
+            <PopoverTitle>{tool}</PopoverTitle>
+          </span>
+          <Button
+            data-variant="quiet"
+            disabled={busy}
+            aria-label={`Refresh ${tool} limits`}
+            onClick={async () => {
+              setBusy(true);
+              const failed = await checks[provider]().catch(() => ({ error: "The app did not answer." }));
+              setError(failed?.error ?? "");
+              await onRefresh();
+              setBusy(false);
+            }}
+          >
+            <RefreshCwIcon aria-hidden="true" className={`size-3.5 ${busy ? "animate-spin" : ""}`} />
+          </Button>
+        </div>
+        <div className="flex flex-col gap-3 px-4 py-3.5">
+          {error && (
+            <p role="alert" className="text-xs text-coral">
+              {error}
+            </p>
+          )}
+          {rows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Not checked yet. Press refresh to ask {tool}.</p>
+          ) : (
+            <ul className="flex flex-col gap-2.5">
+              {rows.map((row) => {
+                const over = row.resets > 0 && row.resets * 1000 < now;
+                const pct = over ? 0 : Math.round(row.used * 100);
+                return (
+                  <li key={row.window} className="flex items-center gap-3 text-sm">
+                    <span className="min-w-0 flex-1 truncate text-muted-foreground">{shortName(row.window)}</span>
+                    <Progress
+                      data-variant="meter"
+                      value={pct}
+                      aria-label={shortName(row.window)}
+                      className={`w-16 shrink-0 ${tone(over ? 0 : row.used)}`}
+                    >
+                      <ProgressTrack>
+                        <ProgressIndicator />
+                      </ProgressTrack>
+                    </Progress>
+                    <span className="w-9 shrink-0 text-right tabular-nums">{pct}%</span>
+                    <span className="flex w-18 shrink-0 items-center justify-end gap-1 whitespace-nowrap text-xs text-subtle-foreground tabular-nums">
+                      {!over && row.resets > 0 && (
+                        <>
+                          <RotateCcwIcon aria-hidden="true" className="size-3 shrink-0" />
+                          {resetIn(row.resets * 1000 - now)}
+                        </>
+                      )}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+        <Link
+          href="/usage"
+          className="flex items-center justify-between border-t border-border px-4 py-2.5 text-sm text-muted-foreground hover:bg-ink-800 hover:text-foreground"
+        >
+          <span>Usage &amp; limits</span>
+          <ChevronRightIcon aria-hidden="true" className="size-4" />
+        </Link>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+// Compact subscription limit rings in the sidebar, expanding into a popover per provider.
+function SidebarLimits() {
+  const [data, setData] = useState<Snapshot | null>(null);
+
+  const load = async () => {
+    const next = await usageLimits().catch(() => null);
+    if (next) setData(next);
+  };
+
+  useEffect(() => {
+    let alive = true;
+    const read = () => void usageLimits().then((next) => alive && setData(next), () => {});
+    read();
+    const timer = setInterval(read, 60_000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  const now = data?.now ?? 0;
+
+  return (
+    <section
+      aria-label="Subscription limits"
+      className="flex items-center gap-2 border-t border-border pt-3 group-data-collapsed/sidebar:flex-col group-data-collapsed/sidebar:items-center"
+    >
+      {(["claude", "antigravity"] as const).map((provider) => (
+        <ProviderRing
+          key={provider}
+          provider={provider}
+          rows={data?.[provider] ?? []}
+          now={now}
+          onRefresh={load}
+        />
+      ))}
+    </section>
+  );
+}
+
+export { SidebarLimits };

@@ -26,6 +26,7 @@ import {
   wait,
 } from "@/lib/agent";
 import { agentLimit, reviewed, setAgentLimit } from "@/lib/db";
+import { limits } from "@/lib/usage";
 import { dismiss, requested, waiting } from "@/lib/requests";
 import { findings, moveFinding } from "@/lib/findings";
 import { notifying, removeRule, saveRule, type Rule } from "@/lib/rules";
@@ -484,6 +485,10 @@ async function askAgyLimits() {
   }
 }
 
+async function usageLimits() {
+  return { now: Date.now(), claude: limits("claude"), antigravity: limits("antigravity") };
+}
+
 async function endScan(id: number) {
   stopScan(id);
 }
@@ -639,4 +644,5 @@ export {
   stopReview,
   submitReview,
   typeInto,
+  usageLimits,
 };

@@ -28,8 +28,11 @@
   --color-sun: #f5e31d;
   --color-amber: #f5bc5e;
   --color-coral: #f0785a;
-  /* The orange of Claude's mark, for that mark only. */
+  /* Brand mark colors, for provider marks only. */
   --color-claude: #d97757;
+  --color-antigravity-blue: #4285f4;
+  --color-antigravity-green: #34a853;
+  --color-antigravity-yellow: #fbbc04;
 
   --color-background: var(--color-ink-900);
   --color-sidebar: var(--color-ink-950);
@@ -543,6 +546,43 @@
   [data-slot="popover-content"][data-variant="requests"] {
     width: min(28rem, calc(100vw - 2rem));
     max-width: none;
+  }
+
+  /* Compact concentric subscription limit rings in the sidebar rail. */
+  [data-slot="popover-trigger"][data-variant="ring"] {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: calc(var(--ui-spacing) * 10);
+    height: calc(var(--ui-spacing) * 10);
+    padding: 0;
+    border: none;
+    border-radius: 9999px;
+    background: transparent;
+  }
+
+  [data-slot="popover-trigger"][data-variant="ring"]:hover {
+    background: var(--color-surface);
+  }
+
+  [data-slot="popover-content"][data-variant="limits"] {
+    width: min(21rem, calc(100vw - 2rem));
+    max-width: none;
+    padding: 0;
+    gap: 0;
+  }
+
+  [data-slot="antigravity-stop-1"] {
+    stop-color: var(--color-antigravity-blue);
+  }
+
+  [data-slot="antigravity-stop-2"] {
+    stop-color: var(--color-antigravity-green);
+  }
+
+  [data-slot="antigravity-stop-3"] {
+    stop-color: var(--color-antigravity-yellow);
   }
 
   /* An event of a feed: its icon on a line that runs down to the next one, what happened beside it, the

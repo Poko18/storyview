@@ -17,7 +17,7 @@ const states: Record<string, { label: string; swatch: string }> = {
   PENDING: { label: "Review requested", swatch: "bg-amber" },
   APPROVED: { label: "Approved", swatch: "bg-mint" },
   CHANGES_REQUESTED: { label: "Requested changes", swatch: "bg-coral" },
-  COMMENTED: { label: "Commented", swatch: "bg-lilac" },
+  COMMENTED: { label: "Commented", swatch: "bg-ink-500" },
   DISMISSED: { label: "Review dismissed", swatch: "bg-ink-500" },
 };
 
