@@ -7,7 +7,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { clone, installed, narrate, SHARED, removeWorktree, stop } from "@/lib/agent";
 import { answer } from "@/lib/agent-output";
-import { agents, efforts, repairTarget } from "@/lib/agents";
+import { defaultAgent, repairTarget, validChoice } from "@/lib/agents";
 import { parse, type Line } from "@/lib/diff";
 import {
   findings,
@@ -65,16 +65,18 @@ async function run(repair: Repair, signal: AbortSignal, told: ReturnType<typeof 
     // `-B`: SQLite hands out the number of a removed repair again, and with it the branch name.
     const sha = await worktreeAt(found, repair.branch, ref, place, ["-B", branchOf(repair.id)], signal);
     await installed(found.repository, place);
-    const session = randomUUID();
+    const agent = repair.agent || defaultAgent;
+    const session = agent === "Antigravity" ? "" : randomUUID();
     noteRepair(repair.id, { note: "The agent starts", session, sha });
     told.say(
-      `# Claude Code starts with ${repair.model}, ${repair.effort.toLowerCase()} effort, auto permissions, on ${branchOf(repair.id)} from ${sha.slice(0, 7)}`,
+      `# ${agent} starts with ${repair.model}, ${repair.effort.toLowerCase()} effort, auto permissions, on ${branchOf(repair.id)} from ${sha.slice(0, 7)}`,
       true,
     );
     const result = await headless({
       place,
       prompt: prompt(repair, list),
       session,
+      agent,
       model: repair.model,
       effort: repair.effort,
       edits: true,
@@ -82,6 +84,7 @@ async function run(repair: Repair, signal: AbortSignal, told: ReturnType<typeof 
       signal,
       told,
       used: (tools, note) => noteRepair(repair.id, { tools, note }),
+      onSession: (real) => noteRepair(repair.id, { session: real }),
     });
     const said = (answer(result) as { results?: unknown }).results;
     const results = (Array.isArray(said) ? said : [])
@@ -131,9 +134,8 @@ const busy = () =>
   );
 
 // Repairs for findings: together, one session for each repository and branch, or one session per finding.
-function startRepairs(ids: number[], together: boolean, model: string, effort: string) {
-  if (!Object.hasOwn(agents["Claude Code"], model) || !efforts.includes(effort))
-    throw new Error("Unknown model or effort.");
+function startRepairs(ids: number[], together: boolean, model: string, effort: string, agent = defaultAgent) {
+  if (!validChoice(agent, model, effort)) throw new Error("Unknown agent, model or effort.");
   const taken = busy();
   const list = findings().filter((finding) => ids.includes(finding.id) && !taken.has(finding.id));
   if (!list.length) throw new Error("Those findings are already being repaired.");
@@ -147,6 +149,7 @@ function startRepairs(ids: number[], together: boolean, model: string, effort: s
       group.map((finding) => finding.id),
       model,
       effort,
+      agent,
     );
   pump();
 }

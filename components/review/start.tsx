@@ -10,7 +10,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { deleteWorktree, resumeSession, reviewStatus, startReview, stopReview } from "@/app/actions";
 import { Checklist } from "@/components/dashboard/checklist";
 import { AgentMark } from "@/components/dashboard/swatch";
-import { agents, efforts, type Target } from "@/lib/agents";
+import { agents, defaultAgent, defaultModel, effortsOf, fitEffort, type Target } from "@/lib/agents";
 
 // A call to the app itself that got no answer: a restarted server, a new build, a dropped connection.
 const lost = () => ({ error: "The app did not answer. Reload the page and try again." });
@@ -136,7 +136,7 @@ function Run({ pull, state, onChange }: { pull: Target; state: Status | null; on
       {state && state.steps.length > 0 && <Checklist title={state.fix ? "Fixes" : "Review"} tasks={state.tasks} />}
       {state?.live && (
         <p className="text-subtle-foreground">
-          This is Claude Code itself. Type in the terminal to ask it more or to have it change{" "}
+          This is {state.agent ?? "the agent"} itself. Type in the terminal to ask it more or to have it change{" "}
           {state.fix ? "its fixes" : "the review"}. It goes on when you leave this page.
         </p>
       )}
@@ -180,14 +180,15 @@ function Start({
   // `queued` when none started yet: each waits for an agent to be free.
   onStarted: (queued: boolean) => void;
 }) {
-  const [agent, setAgent] = useState("Claude Code");
-  const [model, setModel] = useState("Opus 5.5");
+  const [agent, setAgent] = useState(defaultAgent);
+  const [model, setModel] = useState(defaultModel(defaultAgent));
   const [effort, setEffort] = useState("High");
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
   const [extra, setExtra] = useState(ask ?? "");
   const [permissions, setPermissions] = useState("Auto");
   const modes = fix ? ["Ask me", "Auto"] : ["Read only", "Auto"];
+  const agentEfforts = effortsOf(agent, model);
 
   return (
     <section
@@ -217,15 +218,25 @@ function Start({
           value={agent}
           options={Object.keys(agents)}
           onChange={(next) => {
+            const nextModel = defaultModel(next);
             setAgent(next);
-            setModel(Object.keys(agents[next])[0]);
+            setModel(nextModel);
+            setEffort(fitEffort(next, nextModel, effort));
           }}
         />
-        <Pick label="Model" value={model} options={Object.keys(agents[agent])} onChange={setModel} />
+        <Pick
+          label="Model"
+          value={model}
+          options={Object.keys(agents[agent])}
+          onChange={(next) => {
+            setModel(next);
+            setEffort(fitEffort(agent, next, effort));
+          }}
+        />
         <Pick label="Permissions" value={permissions} options={modes} onChange={setPermissions} />
         <SegmentedControl aria-label="Effort" value={effort} onValueChange={(next) => setEffort(next ?? effort)}>
           <SegmentedControlIndicator />
-          {efforts.map((item) => (
+          {agentEfforts.map((item) => (
             <SegmentedControlItem key={item} value={item}>
               {item}
             </SegmentedControlItem>
@@ -253,8 +264,8 @@ function Start({
       </div>
       {permissions === "Auto" && (
         <p className="text-sm text-amber">
-          In auto mode the agent can run programs, use ssh and reach the network, and Claude Code decides on each
-          command. A line hidden in the pull request can ask for the same, so use it for code from people you trust.
+          In auto mode the agent can run programs, use ssh and reach the network, and {agent} decides on each command. A
+          line hidden in the pull request can ask for the same, so use it for code from people you trust.
         </p>
       )}
       <Textarea

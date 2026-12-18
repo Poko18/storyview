@@ -1,8 +1,38 @@
 // The command line agents a review can run on: the model names the page shows, and what each CLI calls them.
 const agents: Record<string, Record<string, string>> = {
   "Claude Code": { "Fable 5.2": "fable", "Opus 5.5": "opus", "Sonnet 5.5": "sonnet", "Haiku 5.5": "haiku" },
+  Antigravity: {
+    "Gemini 4 Neon": "gemini-4-neon",
+    "Gemini 4 Carbon": "gemini-4-carbon",
+    "Gemini 4 Hydrogen": "gemini-4-hydrogen",
+  },
 };
 const efforts = ["Low", "Medium", "High", "Max"];
+const agentEfforts: Record<string, Record<string, readonly string[]>> = {
+  "Claude Code": { "*": efforts },
+  Antigravity: {
+    "*": ["Low", "Medium", "High", "XHigh"],
+    "Gemini 4 Carbon": ["Low", "Medium", "High"],
+  },
+};
+const defaultAgent = "Claude Code";
+const defaults: Record<string, string> = {
+  "Claude Code": "Opus 5.5",
+  Antigravity: "Gemini 4 Neon",
+};
+
+const effortsOf = (agent: string, model?: string): readonly string[] => {
+  const byModel = agentEfforts[agent];
+  if (!byModel) return efforts;
+  return (model && Object.hasOwn(byModel, model) ? byModel[model] : byModel["*"]) ?? efforts;
+};
+const defaultModel = (agent: string) => defaults[agent] ?? Object.keys(agents[agent] ?? {})[0] ?? "";
+const fitEffort = (agent: string, model: string, current: string) => {
+  const allowed = effortsOf(agent, model);
+  return allowed.includes(current) ? current : allowed.includes("High") ? "High" : allowed[0];
+};
+const validChoice = (agent: string, model: string, effort: string) =>
+  Object.hasOwn(agents, agent) && Object.hasOwn(agents[agent], model) && effortsOf(agent, model).includes(effort);
 
 type Target = { owner: string; repository: string; number: number };
 
@@ -21,5 +51,19 @@ const pullOf = (name: string): Target | undefined => {
 const pullPage = (name: string) => `/pulls/${name.replace("#", "/")}`;
 const pullShort = (name: string) => name.slice(name.indexOf("/") + 1).replace("#", " #");
 
-export { agents, efforts, pullName, pullOf, pullPage, pullShort, repairTarget, scanTarget };
+export {
+  agents,
+  defaultAgent,
+  defaultModel,
+  efforts,
+  effortsOf,
+  fitEffort,
+  pullName,
+  pullOf,
+  pullPage,
+  pullShort,
+  repairTarget,
+  scanTarget,
+  validChoice,
+};
 export type { Target };

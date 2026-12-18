@@ -8,16 +8,24 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { launch, narrate, removeWorktree, stop } from "@/lib/agent";
 import { answer } from "@/lib/agent-output";
-import { scanTarget } from "@/lib/agents";
+import { defaultAgent, scanTarget, validChoice } from "@/lib/agents";
 import type { Line } from "@/lib/diff";
 import { kinds, known, noteScan, openScan, removeScan, saveFindings, scans, type Finding } from "@/lib/findings";
 import { headless } from "@/lib/headless";
 import { continueJob, cutOff, inBackground, jobSession, localClone, worktreeAt } from "@/lib/job";
-import { saveLimits } from "@/lib/usage";
+import { saveAgyLimits, saveLimits } from "@/lib/usage";
 
 const exec = promisify(execFile);
 
-type Ask = { repository: string; branch: string; focus: string[]; extra: string; model: string; effort: string };
+type Ask = {
+  repository: string;
+  branch: string;
+  focus: string[];
+  extra: string;
+  agent?: string;
+  model: string;
+  effort: string;
+};
 
 const looks: Record<string, string> = {
   bug: "bugs: code that does the wrong thing, crashes, loses data or handles an edge case wrongly",
@@ -65,20 +73,23 @@ async function run(id: number, ask: Ask, signal: AbortSignal, told: ReturnType<t
     noteScan(id, { note: `Fetching ${ask.branch || "the default branch"}` });
     told.say(`# Fetching ${ask.branch || "the default branch"} of ${ask.repository}`, true);
     const sha = await worktreeAt(found, ask.branch, ref, place, ["--detach"], signal);
-    const session = randomUUID();
+    const agent = ask.agent || defaultAgent;
+    const session = agent === "Antigravity" ? "" : randomUUID();
     noteScan(id, { note: "The agent starts", session, sha });
     started = true;
-    told.say(`# Claude Code starts with ${ask.model}, ${ask.effort.toLowerCase()} effort, at ${sha.slice(0, 7)}`, true);
+    told.say(`# ${agent} starts with ${ask.model}, ${ask.effort.toLowerCase()} effort, at ${sha.slice(0, 7)}`, true);
     const result = await headless({
       place,
       prompt: prompt(ask),
       session,
+      agent,
       model: ask.model,
       effort: ask.effort,
       label: `${ask.repository}@${ask.branch || "HEAD"}`,
       signal,
       told,
       used: (tools, note) => noteScan(id, { tools, note }),
+      onSession: (real) => noteScan(id, { session: real }),
     });
     // Whether the checkout holds the quoted lines, whatever their indentation. Only inside the checkout.
     const squash = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -105,18 +116,20 @@ async function run(id: number, ask: Ask, signal: AbortSignal, told: ReturnType<t
 
 // Starts a scan and returns at once. The Findings page follows it.
 function startScan(ask: Ask) {
+  const agent = ask.agent || defaultAgent;
   if (!/^[\w.-]+\/[\w.-]+$/.test(ask.repository)) throw new Error("Pick a repository.");
   // A name that starts with a dash would be read by git as an option.
   if (!/^$|^[\w][\w./-]*$/.test(ask.branch)) throw new Error("That is not a branch name.");
   if (!ask.focus.length || !ask.focus.every((kind) => Object.hasOwn(looks, kind)))
     throw new Error("Pick what to look for.");
-  const id = openScan(ask.repository, ask.branch, ask.focus.join(", "), ask.model, ask.effort);
+  if (!validChoice(agent, ask.model, ask.effort)) throw new Error("Unknown agent, model or effort.");
+  const id = openScan(ask.repository, ask.branch, ask.focus.join(", "), ask.model, ask.effort, agent);
   const told = narrate(scanTarget(id));
   inBackground(
     running,
     id,
     told,
-    (signal) => run(id, ask, signal, told),
+    (signal) => run(id, { ...ask, agent }, signal, told),
     "The scan is done. Continue the session to ask the agent more.",
     (note) => noteScan(id, { state: "failed", note }),
   );
@@ -284,7 +297,20 @@ async function checkLimits() {
   }
 }
 
+// Antigravity CLI reports account quota directly without spending model tokens.
+async function checkAgyLimits() {
+  const cwd = path.join(homedir(), ".storyview");
+  await mkdir(cwd, { recursive: true });
+  const { stdout } = await exec("agy", ["usage", "--json"], {
+    cwd,
+    timeout: 60_000,
+    maxBuffer: 5_000_000,
+  });
+  saveAgyLimits(JSON.parse(stdout));
+}
+
 export {
+  checkAgyLimits,
   checkLimits,
   continueScan,
   endScanSession,

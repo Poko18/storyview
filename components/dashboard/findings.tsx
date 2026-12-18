@@ -23,10 +23,10 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { dropRepair, dropScan, endRepair, endScan, placeFinding, scan } from "@/app/actions";
-import { agents, efforts } from "@/lib/agents";
+import { defaultAgent } from "@/lib/agents";
 import type { Finding, Repair, Scan } from "@/lib/findings";
 import { Board, BoardColumn } from "./board";
-import { Choices } from "./choices";
+import { Choices, agentRows } from "./choices";
 import { Chip, focuses, kindLabel, steps, tones } from "./finding-parts";
 import { Picker, type Option } from "./picker";
 import { RepairDialog } from "./repair-dialog";
@@ -40,6 +40,7 @@ const blank = {
   branch: "",
   focus: ["bug"],
   extra: "",
+  agent: defaultAgent,
   model: "Sonnet 5.5",
   effort: "Medium",
 };
@@ -526,12 +527,7 @@ function Findings({
                   onChange={(event) => set({ extra: event.target.value })}
                 />
               </Field>
-              <Choices
-                rows={[
-                  ["Model", Object.keys(agents["Claude Code"]), form.model, (model) => set({ model })],
-                  ["Effort", efforts, form.effort, (effort) => set({ effort })],
-                ]}
-              />
+              <Choices rows={agentRows(form, set)} />
               {problem && (
                 <p role="alert" className="text-sm text-coral">
                   {problem}

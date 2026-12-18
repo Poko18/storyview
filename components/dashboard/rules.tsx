@@ -12,9 +12,9 @@ import { PlusIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { dropRule, keepRule } from "@/app/actions";
-import { agents, efforts } from "@/lib/agents";
+import { defaultAgent, defaultModel } from "@/lib/agents";
 import type { Channel, Rule } from "@/lib/rules";
-import { Choices } from "./choices";
+import { Choices, agentRows } from "./choices";
 import { Picker, type Option } from "./picker";
 
 type Form = Omit<Rule, "id"> & { id?: number };
@@ -26,7 +26,8 @@ const blank: Form = {
   requested: false,
   instructions: "",
   start: false,
-  model: "Opus 5.5",
+  agent: defaultAgent,
+  model: defaultModel(defaultAgent),
   effort: "High",
   auto: false,
   notify: [],
@@ -39,7 +40,7 @@ const does = (rule: Form) =>
     rule.instructions &&
       (rule.requested ? "Adds instructions when your review is requested" : "Adds instructions to every review"),
     rule.start &&
-      `Starts a review when yours is requested: ${rule.model}, ${rule.effort.toLowerCase()} effort, ${rule.auto ? "auto permissions" : "read only"}`,
+      `Starts a review when yours is requested: ${rule.agent && rule.agent !== defaultAgent ? `${rule.agent}, ` : ""}${rule.model}, ${rule.effort.toLowerCase()} effort, ${rule.auto ? "auto permissions" : "read only"}`,
     rule.notify.length > 0 && `Notifies you ${rule.notify.map((channel) => where[channel]).join(" and ")}`,
   ]
     .filter(Boolean)
@@ -222,8 +223,7 @@ function Rules({ rules, repositories, people }: { rules: Rule[]; repositories: O
                 <div className="flex flex-col gap-4 rounded-2xl border border-border p-4">
                   <Choices
                     rows={[
-                      ["Model", Object.keys(agents["Claude Code"]), form.model, (model) => set({ model })],
-                      ["Effort", efforts, form.effort, (effort) => set({ effort })],
+                      ...agentRows(form, set),
                       [
                         "Permissions",
                         ["Read only", "Auto"],

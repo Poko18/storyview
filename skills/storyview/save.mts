@@ -1,6 +1,6 @@
 // Saves a review written with the Storyview skill to the local app, records the session that wrote it, and
 // prints the link to its page.
-//   node --experimental-strip-types --no-warnings save.mts <owner>/<repository>#<number> --agent claude|codex [--effort High]
+//   node --experimental-strip-types --no-warnings save.mts <owner>/<repository>#<number> --agent claude|antigravity|codex [--effort High]
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -18,8 +18,8 @@ const { values, positionals } = parseArgs({
   options: { agent: { type: "string", default: "claude" }, effort: { type: "string", default: "Medium" } },
 });
 const named = positionals[0]?.match(/^([\w.-]+)\/([\w.-]+)#(\d+)$/);
-if (!named || !["claude", "codex"].includes(values.agent!)) {
-  console.error("Usage: save.mts <owner>/<repository>#<number> --agent claude|codex");
+if (!named || !["claude", "antigravity", "codex"].includes(values.agent!)) {
+  console.error("Usage: save.mts <owner>/<repository>#<number> --agent claude|antigravity|codex");
   process.exit(2);
 }
 const pull = { owner: named[1], repository: named[2], number: Number(named[3]) };
@@ -64,6 +64,7 @@ function newest(folder: string, keep: (name: string) => boolean) {
 // This session: the newest transcript of a session that runs in this folder.
 const folder = process.cwd();
 const claude = values.agent === "claude";
+const agy = values.agent === "antigravity";
 const home = (variable: string, name: string) => process.env[variable] || path.join(homedir(), name);
 const transcript = claude
   ? [/[^\w]/g, /[^a-zA-Z0-9]/g]
@@ -73,21 +74,36 @@ const transcript = claude
         ),
       )
       .at(0)
-  : newest(path.join(home("CODEX_HOME", ".codex"), "sessions"), (name) => name.startsWith("rollout-")).find((file) =>
-      readFileSync(file, "utf8")
-        .slice(0, 4000)
-        .includes(`"cwd":${JSON.stringify(folder)}`),
-    );
-const session = transcript?.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/)?.[1];
-const effort = values.effort![0].toUpperCase() + values.effort!.slice(1).toLowerCase();
-// The Claude model the session runs on, by the name the app gives it.
+  : agy
+    ? newest(path.join(homedir(), ".gemini", "antigravity-cli", "brain"), (name) => name === "transcript.jsonl").find(
+        (file) => readFileSync(file, "utf8").includes(folder),
+      )
+    : newest(path.join(home("CODEX_HOME", ".codex"), "sessions"), (name) => name.startsWith("rollout-")).find((file) =>
+        readFileSync(file, "utf8")
+          .slice(0, 4000)
+          .includes(`"cwd":${JSON.stringify(folder)}`),
+      );
+const session = agy
+  ? transcript?.match(/\/brain\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//)?.[1]
+  : transcript?.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/)?.[1];
 const used = transcript
   ? readFileSync(transcript, "utf8")
-      .match(/"model":"(claude-[\w-]+)"/g)
+      .match(agy ? /"model":"(gemini-[\w-]+)"/g : /"model":"(claude-[\w-]+)"/g)
       ?.at(-1)
   : undefined;
-const model =
-  Object.entries(agents["Claude Code"]).find(([, alias]) => used?.includes(`-${alias}-`))?.[0] ?? "Opus 5.5";
+const slug = used?.match(/"model":"([^"]+)"/)?.[1];
+const agyEffort = slug?.match(/-(low|medium|high|xhigh)$/)?.[1];
+const effort = agyEffort
+  ? agyEffort === "xhigh"
+    ? "XHigh"
+    : agyEffort[0].toUpperCase() + agyEffort.slice(1)
+  : values.effort![0].toUpperCase() + values.effort!.slice(1).toLowerCase();
+const agentName = claude ? "Claude Code" : agy ? "Antigravity" : "Codex";
+const model = claude
+  ? (Object.entries(agents["Claude Code"]).find(([, alias]) => used?.includes(`-${alias}-`))?.[0] ?? "Opus 5.5")
+  : agy
+    ? (Object.entries(agents.Antigravity).find(([, prefix]) => slug?.startsWith(prefix))?.[0] ?? "Gemini 4 Neon")
+    : "";
 
 let review;
 try {
@@ -98,8 +114,8 @@ try {
 }
 saveReview(pull, {
   ...review,
-  agent: claude ? "Claude Code" : "Codex",
-  model: claude ? model : "",
+  agent: agentName,
+  model,
   effort: effort.toLowerCase(),
   createdAt: new Date().toISOString(),
   head: head.slice(0, 7),
@@ -108,19 +124,19 @@ appendLog(
   pull,
   JSON.stringify({
     kind: "note",
-    text: `Reviewed with the Storyview skill in ${claude ? "Claude Code" : "Codex"}, in ${folder}`,
+    text: `Reviewed with the Storyview skill in ${agentName}, in ${folder}`,
   }),
 );
-// A Claude Code session the app can open again in its folder. Codex's is told how to go on with.
-if (session && claude)
+// A Claude Code or Antigravity session the app can open again in its folder. Codex's is told how to go on with.
+if (session && (claude || agy))
   appendLog(
     pull,
     JSON.stringify({
       kind: "run",
-      text: JSON.stringify({ agent: "Claude Code", model, effort, id: session, folder }),
+      text: JSON.stringify({ agent: agentName, model, effort, id: session, folder }),
     }),
   );
-if (session && !claude)
+if (session && !claude && !agy)
   appendLog(pull, JSON.stringify({ kind: "note", text: `To go on with it: cd ${folder} && codex resume ${session}` }));
 appendLog(pull, JSON.stringify({ kind: "done", text: "Review saved." }));
 

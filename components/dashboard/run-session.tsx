@@ -13,14 +13,14 @@ type Status = Awaited<ReturnType<typeof runStatus>>;
 const words = {
   scan: {
     working: "The agent is scanning",
-    live: "This is Claude Code itself, in the worktree of the scan, with reading tools only. Type to ask it more. It goes on when you leave this page.",
+    live: "This is the agent itself, in the worktree of the scan, with reading tools only. Type to ask it more. It goes on when you leave this page.",
     resumable:
       "The session and its worktree stay until you remove the scan. Continue it to ask the agent about what it found.",
     none: "This scan has no session or its worktree is gone. A new scan keeps both.",
   },
   repair: {
     working: "The agent is repairing",
-    live: "This is Claude Code itself, in the worktree of the repair, in auto mode: it can change files and commit, not push. Type to ask it for more. It goes on when you leave this page.",
+    live: "This is the agent itself, in the worktree of the repair, in auto mode: it can change files and commit, not push. Type to ask it for more. It goes on when you leave this page.",
     resumable:
       "The session, its worktree and its branch stay until you remove the repair. Continue it to ask the agent for more.",
     none: "This repair has no session yet, or its worktree is gone.",

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { askLimits } from "@/app/actions";
+import { askAgyLimits, askLimits } from "@/app/actions";
 import { Limits } from "@/components/dashboard/limits";
 import { Shell } from "@/components/dashboard/shell";
 import { TopBar } from "@/components/dashboard/top-bar";
@@ -101,9 +101,11 @@ async function Usage() {
   await connection();
   await countMissing().catch(() => {});
   const rows = used();
+  const now = new Date().getTime();
   const left = (
-    <div className="@container">
-      <Limits provider="claude" rows={limits()} now={new Date().getTime()} check={askLimits} />
+    <div className="@container flex flex-col gap-6">
+      <Limits provider="claude" rows={limits("claude")} now={now} check={askLimits} />
+      <Limits provider="antigravity" rows={limits("antigravity")} now={now} check={askAgyLimits} />
     </div>
   );
   if (!rows.length)
@@ -137,8 +139,8 @@ async function Usage() {
         <Numbers rows={rows} />
       </div>
       <p className="text-sm text-muted-foreground">
-        The cost is what these tokens would cost through the Claude API at list prices. On a Claude subscription you are
-        not billed per token, so read it as a measure of how much was used.
+        The cost is what these tokens would cost at API list prices. On a subscription you are not billed per token, so
+        read it as a measure of how much was used.
         {unpriced && " A model with no known price is left out of the totals."}
       </p>
       <Table

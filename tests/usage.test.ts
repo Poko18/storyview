@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 process.env.STORYVIEW_DB = ":memory:";
-const { cost, saveUsage, tally, used } = await import("../lib/usage.ts");
+const { cost, limits, saveAgyLimits, saveLimits, saveUsage, tally, used } = await import("../lib/usage.ts");
 
 const answer = (id: string, model: string, usage: object, timestamp = "2026-12-09T10:00:00Z") =>
   JSON.stringify({ type: "assistant", timestamp, message: { id, model, usage } });
@@ -53,4 +53,72 @@ test("saving a session again replaces its numbers", () => {
   assert.equal(used().length, 1);
   assert.equal(used()[0].output, 150);
   assert.equal(used()[0].pull, "acme/api#7");
+});
+
+test("an Antigravity transcript adds up PLANNER_RESPONSE steps per model", () => {
+  const agyTranscript = [
+    JSON.stringify({ step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", content: "review" }),
+    JSON.stringify({
+      step_index: 1,
+      source: "MODEL",
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      created_at: "2026-12-18T10:00:00Z",
+      model: "gemini-4-neon-high",
+      input_tokens: 1000,
+      cache_read_tokens: 200,
+      output_tokens: 50,
+    }),
+    JSON.stringify({
+      step_index: 3,
+      source: "MODEL",
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      created_at: "2026-12-18T10:01:00Z",
+      model: "gemini-4-neon-high",
+      input_tokens: 500,
+      cache_read_tokens: 1200,
+      output_tokens: 150,
+    }),
+  ].join("\n");
+  assert.deepEqual(tally(agyTranscript), [
+    {
+      model: "gemini-4-neon-high",
+      input: 1500,
+      output: 200,
+      write5m: 0,
+      write1h: 0,
+      read: 1400,
+      at: "2026-12-18T10:01:00Z",
+    },
+  ]);
+});
+
+test("Claude and Antigravity subscription limits stay separated by provider", () => {
+  saveLimits({ unifiedWindows: { five_hour: { utilization: 0.25, resetsAt: 1800000000 } } });
+  saveAgyLimits({
+    command: {
+      name: "usage",
+      data: {
+        groups: [
+          {
+            name: "Gemini Models",
+            buckets: [
+              { id: "gemini-5h", remaining_fraction: 0.85, reset_time: "2026-12-18T15:00:00Z" },
+              { id: "gemini-weekly", remaining_fraction: 1 },
+            ],
+          },
+        ],
+      },
+    },
+  });
+  assert.equal(limits("claude").length, 1);
+  assert.equal(limits("claude")[0].window, "five_hour");
+  const agy = limits("antigravity");
+  assert.equal(agy.length, 2);
+  assert.equal(agy[0].window, "gemini-5h");
+  assert.ok(Math.abs(agy[0].used - 0.15) < 1e-9);
+  assert.equal(agy[1].window, "gemini-weekly");
+  assert.equal(agy[1].used, 0);
+  assert.equal(agy[1].resets, 0);
 });

@@ -26,7 +26,7 @@ leave. You never post to GitHub. The human edits your suggestions in the app and
 4. Check it: every `path` is a file of the diff, and every `line`, `start` and `end` is a line the diff shows
    for that file. The app can only show and comment on lines that are in the diff.
 5. Save it to Storyview: `node --experimental-strip-types --no-warnings <this skill's folder>/save.mts <owner>/<repository>#<number> --agent claude`
-   (or `--agent codex` when you are Codex), run from the folder you work in. It checks the review against
+   (or `--agent antigravity` when you are Antigravity, or `--agent codex` when you are Codex), run from the folder you work in. It checks the review against
    the diff, saves it, and prints the link to its page. It also records this session, so the reviewer can go on
    with it from the app. If it fails, fix what it names and run it again. In a session the Storyview app opened,
    running it is refused: there the app saves the file itself at the end of your turn.
@@ -91,7 +91,7 @@ leave. You never post to GitHub. The human edits your suggestions in the app and
 
 ```ts
 type Review = {
-  agent: string; // "Claude Code"; filled in by the app and by save.mts
+  agent: string; // "Claude Code", "Antigravity", etc.; filled in by the app and by save.mts
   model: string;
   effort: string;
   createdAt: string; // ISO time

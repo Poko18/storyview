@@ -5,9 +5,9 @@ import { Dialog, DialogBackdrop, DialogContent, DialogDescription, DialogTitle }
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { repair } from "@/app/actions";
-import { agents, efforts } from "@/lib/agents";
+import { defaultAgent } from "@/lib/agents";
 import type { Finding } from "@/lib/findings";
-import { Choices } from "./choices";
+import { Choices, agentRows } from "./choices";
 
 const ways = ["Together", "One by one"];
 
@@ -15,8 +15,7 @@ const ways = ["Together", "One by one"];
 function RepairDialog({ findings, onClose }: { findings: Finding[]; onClose: (started: boolean) => void }) {
   const router = useRouter();
   const [way, setWay] = useState(ways[0]);
-  const [model, setModel] = useState("Sonnet 5.5");
-  const [effort, setEffort] = useState("Medium");
+  const [choice, setChoice] = useState({ agent: defaultAgent, model: "Sonnet 5.5", effort: "Medium" });
   const [problem, setProblem] = useState("");
   const together = way === ways[0];
   const places = new Set(findings.map((finding) => `${finding.repository}@${finding.branch}`)).size;
@@ -36,8 +35,9 @@ function RepairDialog({ findings, onClose }: { findings: Finding[]; onClose: (st
             const failed = await repair(
               findings.map((finding) => finding.id),
               together,
-              model,
-              effort,
+              choice.model,
+              choice.effort,
+              choice.agent,
             ).catch(() => ({ error: "The app did not answer." }));
             setProblem(failed?.error ?? "");
             if (failed?.error) return;
@@ -51,11 +51,7 @@ function RepairDialog({ findings, onClose }: { findings: Finding[]; onClose: (st
             nothing leaves this machine.
           </DialogDescription>
           <Choices
-            rows={[
-              ...(findings.length > 1 ? [["Sessions", ways, way, setWay] as const] : []),
-              ["Model", Object.keys(agents["Claude Code"]), model, setModel],
-              ["Effort", efforts, effort, setEffort],
-            ]}
+            rows={[...(findings.length > 1 ? [["Sessions", ways, way, setWay] as const] : []), ...agentRows(choice, setChoice)]}
           />
           <p className="text-sm text-subtle-foreground">
             {sessions} {sessions === 1 ? "session" : "sessions"}
