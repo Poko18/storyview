@@ -88,22 +88,19 @@ const session = agy
   : transcript?.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/)?.[1];
 const used = transcript
   ? readFileSync(transcript, "utf8")
-      .match(agy ? /"model":"(gemini-[\w-]+)"/g : /"model":"(claude-[\w-]+)"/g)
+      .match(agy ? /"model":"(gemini-[\w.-]+)"/g : claude ? /"model":"(claude-[\w.-]+)"/g : /"model":"(gpt-[\w.-]+)"/g)
       ?.at(-1)
   : undefined;
 const slug = used?.match(/"model":"([^"]+)"/)?.[1];
-const agyEffort = slug?.match(/-(low|medium|high|xhigh)$/)?.[1];
-const effort = agyEffort
-  ? agyEffort === "xhigh"
-    ? "XHigh"
-    : agyEffort[0].toUpperCase() + agyEffort.slice(1)
-  : values.effort![0].toUpperCase() + values.effort!.slice(1).toLowerCase();
+const agyEffort = agy ? slug?.match(/-(low|medium|high|xhigh)$/)?.[1] : undefined;
+const rawEffort = (agyEffort ?? values.effort!).toLowerCase();
+const effort = rawEffort === "xhigh" ? "XHigh" : rawEffort[0].toUpperCase() + rawEffort.slice(1);
 const agentName = claude ? "Claude Code" : agy ? "Antigravity" : "Codex";
 const model = claude
   ? (Object.entries(agents["Claude Code"]).find(([, alias]) => used?.includes(`-${alias}-`))?.[0] ?? "Opus 5.5")
   : agy
     ? (Object.entries(agents.Antigravity).find(([, prefix]) => slug?.startsWith(prefix))?.[0] ?? "Gemini 4 Neon")
-    : "";
+    : (Object.entries(agents.Codex).find(([, id]) => slug === id)?.[0] ?? "GPT-6.3 Astra");
 
 let review;
 try {
@@ -127,8 +124,8 @@ appendLog(
     text: `Reviewed with the Storyview skill in ${agentName}, in ${folder}`,
   }),
 );
-// A Claude Code or Antigravity session the app can open again in its folder. Codex's is told how to go on with.
-if (session && (claude || agy))
+// Record the session so the app can resume it directly in its folder.
+if (session)
   appendLog(
     pull,
     JSON.stringify({
@@ -136,8 +133,6 @@ if (session && (claude || agy))
       text: JSON.stringify({ agent: agentName, model, effort, id: session, folder }),
     }),
   );
-if (session && !claude && !agy)
-  appendLog(pull, JSON.stringify({ kind: "note", text: `To go on with it: cd ${folder} && codex resume ${session}` }));
 appendLog(pull, JSON.stringify({ kind: "done", text: "Review saved." }));
 
 const app = (process.env.STORYVIEW_URL || "http://127.0.0.1:3000").replace(/\/$/, "");

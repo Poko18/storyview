@@ -2,18 +2,18 @@ import "server-only";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { launch, narrate, removeWorktree, stop } from "@/lib/agent";
+import { launch, narrate, removeWorktree, stop, transcript } from "@/lib/agent";
 import { answer } from "@/lib/agent-output";
 import { defaultAgent, scanTarget, validChoice } from "@/lib/agents";
 import type { Line } from "@/lib/diff";
 import { kinds, known, noteScan, openScan, removeScan, saveFindings, scans, type Finding } from "@/lib/findings";
 import { headless } from "@/lib/headless";
 import { continueJob, cutOff, inBackground, jobSession, localClone, worktreeAt } from "@/lib/job";
-import { saveAgyLimits, saveLimits } from "@/lib/usage";
+import { saveAgyLimits, saveCodexLimitsFromTranscript, saveLimits } from "@/lib/usage";
 
 const exec = promisify(execFile);
 
@@ -74,7 +74,7 @@ async function run(id: number, ask: Ask, signal: AbortSignal, told: ReturnType<t
     told.say(`# Fetching ${ask.branch || "the default branch"} of ${ask.repository}`, true);
     const sha = await worktreeAt(found, ask.branch, ref, place, ["--detach"], signal);
     const agent = ask.agent || defaultAgent;
-    const session = agent === "Antigravity" ? "" : randomUUID();
+    const session = agent === "Claude Code" ? randomUUID() : "";
     noteScan(id, { note: "The agent starts", session, sha });
     started = true;
     told.say(`# ${agent} starts with ${ask.model}, ${ask.effort.toLowerCase()} effort, at ${sha.slice(0, 7)}`, true);
@@ -309,8 +309,31 @@ async function checkAgyLimits() {
   saveAgyLimits(JSON.parse(stdout));
 }
 
+// Codex records account rate limits inside each session rollout, so ask its cheapest model one word.
+async function checkCodexLimits() {
+  const { command, flags, env } = await launch("GPT-6 Luna", "Low", false, "Codex");
+  const cwd = path.join(homedir(), ".storyview");
+  await mkdir(cwd, { recursive: true });
+  const asked = exec(
+    command,
+    ["exec", "--json", "--skip-git-repo-check", "--ignore-user-config", ...flags, "Say ok."],
+    { cwd, env, timeout: 90_000, maxBuffer: 10_000_000 },
+  );
+  asked.child.stdin?.end();
+  let sessionId = "";
+  for (const row of (await asked).stdout.split("\n")) {
+    try {
+      const said = JSON.parse(row) as { type?: string; thread_id?: string };
+      if (said.type === "thread.started" && said.thread_id) sessionId = said.thread_id;
+    } catch {}
+  }
+  const file = sessionId ? await transcript(sessionId, "Codex") : undefined;
+  if (file) saveCodexLimitsFromTranscript(await readFile(file, "utf8"));
+}
+
 export {
   checkAgyLimits,
+  checkCodexLimits,
   checkLimits,
   continueScan,
   endScanSession,

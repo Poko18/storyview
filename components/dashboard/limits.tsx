@@ -12,6 +12,8 @@ import { ProviderMark } from "./swatch";
 const names: Record<string, string> = {
   five_hour: "5-hour window",
   seven_day: "Week, all models",
+  weekly: "Week",
+  monthly: "Month",
   "gemini-5h": "Gemini · 5-hour window",
   "gemini-weekly": "Gemini · Week",
   "3p-5h": "Claude & GPT · 5-hour window",
@@ -58,9 +60,9 @@ function Limits({
         <Button
           disabled={busy}
           title={
-            provider === "claude"
-              ? `Asks ${tool} one word, which is how it reports the limits`
-              : `Checks ${tool} quota usage`
+            provider === "antigravity"
+              ? `Checks ${tool} quota usage`
+              : `Asks ${tool} one word, which is how it reports the limits`
           }
           onClick={async () => {
             setBusy(true);

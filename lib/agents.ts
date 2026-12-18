@@ -6,6 +6,13 @@ const agents: Record<string, Record<string, string>> = {
     "Gemini 4 Carbon": "gemini-4-carbon",
     "Gemini 4 Hydrogen": "gemini-4-hydrogen",
   },
+  Codex: {
+    "GPT-6.3 Astra": "gpt-6.3-astra",
+    "GPT-6.2 Sol": "gpt-6.2-sol",
+    "GPT-6.1 Sol": "gpt-6.1-sol",
+    "GPT-6 Luna": "gpt-6-luna",
+    "GPT-5.6 Luna": "gpt-5.6-luna",
+  },
 };
 const efforts = ["Low", "Medium", "High", "Max"];
 const agentEfforts: Record<string, Record<string, readonly string[]>> = {
@@ -14,11 +21,13 @@ const agentEfforts: Record<string, Record<string, readonly string[]>> = {
     "*": ["Low", "Medium", "High", "XHigh"],
     "Gemini 4 Carbon": ["Low", "Medium", "High"],
   },
+  Codex: { "*": ["Low", "Medium", "High", "XHigh", "Max"] },
 };
 const defaultAgent = "Claude Code";
 const defaults: Record<string, string> = {
   "Claude Code": "Opus 5.5",
   Antigravity: "Gemini 4 Neon",
+  Codex: "GPT-6.3 Astra",
 };
 
 const effortsOf = (agent: string, model?: string): readonly string[] => {

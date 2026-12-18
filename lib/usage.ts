@@ -14,6 +14,14 @@ const prices: Record<string, { input: number; output: number; read: number }> = 
   "gemini-4-carbon": { input: 4, output: 20, read: 0.2 },
   "gemini-4-neon": { input: 3, output: 15, read: 0.15 },
   "gemini-4-hydrogen": { input: 1.5, output: 7.5, read: 0.075 },
+  "gpt-6.3-astra": { input: 8, output: 40, read: 0.4 },
+  "gpt-6.2-astra": { input: 8, output: 40, read: 0.4 },
+  "gpt-6-astra": { input: 10, output: 50, read: 1 },
+  "gpt-6.2-sol": { input: 2, output: 10, read: 0.1 },
+  "gpt-6.1-sol": { input: 2, output: 10, read: 0.1 },
+  "gpt-5.6-terra": { input: 2, output: 12, read: 0.2 },
+  "gpt-6-luna": { input: 0.1, output: 0.5, read: 0.01 },
+  "gpt-5.6-luna": { input: 0.2, output: 1.2, read: 0.02 },
 };
 
 // What the tokens would cost through the API, or nothing for a model with no known price.
@@ -40,6 +48,18 @@ type Line = {
   input_tokens?: number;
   output_tokens?: number;
   cache_read_tokens?: number;
+  payload?: {
+    type?: string;
+    model?: string;
+    response_id?: string;
+    state?: { collaboration_mode?: { model?: string } };
+    usage?: {
+      input_tokens?: number;
+      cached_input_tokens?: number;
+      cache_write_input_tokens?: number;
+      output_tokens?: number;
+    };
+  };
   message?: {
     id?: string;
     model?: string;
@@ -53,15 +73,35 @@ type Line = {
   };
 };
 
-// Adds up a Claude Code or Antigravity transcript per model. In Claude Code one answer can be written as
-// several lines that repeat its usage, so each answer counts once, with the numbers of its last line.
+// Adds up a Claude Code, Antigravity or Codex transcript per model. In Claude Code one answer can be written
+// as several lines that repeat its usage, so each answer counts once, with the numbers of its last line.
 function tally(transcript: string) {
   const answers = new Map<string, { model: string; at: string; tokens: Tokens }>();
+  let codexModel = "";
   for (const row of transcript.split("\n")) {
     let line: Line;
     try {
       line = JSON.parse(row);
     } catch {
+      continue;
+    }
+    if (line.type === "turn_context" && line.payload?.model) codexModel = line.payload.model;
+    if (line.type === "world_state" && line.payload?.state?.collaboration_mode?.model)
+      codexModel = line.payload.state.collaboration_mode.model;
+    if (line.type === "token_usage_record" && line.payload?.response_id && line.payload.usage) {
+      const model = line.payload.model || codexModel;
+      if (!model) continue;
+      const usage = line.payload.usage;
+      const read = usage.cached_input_tokens ?? 0;
+      const write5m = usage.cache_write_input_tokens ?? 0;
+      const input = Math.max(0, (usage.input_tokens ?? 0) - read - write5m);
+      const output = usage.output_tokens ?? 0;
+      if (input || output || read || write5m)
+        answers.set(`codex:${line.payload.response_id}`, {
+          model,
+          at: line.timestamp ?? "",
+          tokens: { input, output, write5m, write1h: 0, read },
+        });
       continue;
     }
     if (line.type === "PLANNER_RESPONSE" && line.step_index !== undefined && line.model) {
@@ -168,15 +208,48 @@ function saveAgyLimits(payload: unknown) {
     }
 }
 
-const limits = (provider?: "claude" | "antigravity") => {
+// Keeps what a Codex rollout `rate_limits` object reports, stored under `codex:<window>`.
+function saveCodexLimits(payload: unknown) {
+  const limitsObj = (payload ?? {}) as {
+    primary?: { used_percent?: unknown; window_minutes?: unknown; resets_at?: unknown } | null;
+    secondary?: { used_percent?: unknown; window_minutes?: unknown; resets_at?: unknown } | null;
+  };
+  const save = upsertLimit();
+  const now = new Date().toISOString();
+  for (const bucket of [limitsObj.primary, limitsObj.secondary]) {
+    if (!bucket || typeof bucket.used_percent !== "number" || typeof bucket.window_minutes !== "number") continue;
+    const key =
+      bucket.window_minutes <= 360 ? "five_hour" : bucket.window_minutes <= 10800 ? "weekly" : "monthly";
+    const resets = typeof bucket.resets_at === "number" ? Math.round(bucket.resets_at) : 0;
+    save.run(`codex:${key}`, Math.min(Math.max(bucket.used_percent / 100, 0), 1), resets, now);
+  }
+}
+
+// Reads the newest `rate_limits` entry out of a Codex rollout JSONL and saves it.
+function saveCodexLimitsFromTranscript(transcript: string) {
+  let latest: unknown;
+  for (const row of transcript.split("\n")) {
+    if (!row.includes('"rate_limits"')) continue;
+    try {
+      const parsed = JSON.parse(row) as { type?: string; payload?: { type?: string; rate_limits?: unknown } };
+      if (parsed.type === "event_msg" && parsed.payload?.type === "token_count" && parsed.payload.rate_limits)
+        latest = parsed.payload.rate_limits;
+    } catch {}
+  }
+  if (latest) saveCodexLimits(latest);
+}
+
+const limits = (provider?: "claude" | "antigravity" | "codex") => {
   const all = (db().prepare("SELECT * FROM limits ORDER BY window").all() as Limit[]).map((row) => ({ ...row }));
   if (provider === "claude") return all.filter((row) => !row.window.includes(":"));
-  if (provider === "antigravity")
+  if (provider === "antigravity" || provider === "codex") {
+    const prefix = `${provider}:`;
     return all
-      .filter((row) => row.window.startsWith("antigravity:"))
-      .map((row) => ({ ...row, window: row.window.slice("antigravity:".length) }));
+      .filter((row) => row.window.startsWith(prefix))
+      .map((row) => ({ ...row, window: row.window.slice(prefix.length) }));
+  }
   return all;
 };
 
-export { cost, limits, saveAgyLimits, saveLimits, saveUsage, tally, used };
+export { cost, limits, saveAgyLimits, saveCodexLimits, saveCodexLimitsFromTranscript, saveLimits, saveUsage, tally, used };
 export type { Limit, Tokens, Used };
