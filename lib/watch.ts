@@ -1,5 +1,18 @@
 import "server-only";
-import { due, enqueue, onFree, onward, prune, queued, requeue, running, start, type Queued } from "@/lib/agent";
+import {
+  due,
+  enqueue,
+  onFree,
+  onward,
+  prune,
+  queued,
+  ranIn,
+  requeue,
+  running,
+  start,
+  startTogether,
+  type Queued,
+} from "@/lib/agent";
 import { pullName } from "@/lib/agents";
 import { pullOf, type Target } from "@/lib/agents";
 import { agentLimit, appendLog } from "@/lib/db";
@@ -90,12 +103,68 @@ function planned(request: Request) {
 const failed = new Map<string, number>();
 async function begin(personal: string, target: Target, run: Queued) {
   try {
+    if (!("from" in run) && run.with && run.with.length > 1) {
+      const targets = [
+        ...new Map(
+          [target, ...run.with.map(pullOf).filter((item): item is Target => Boolean(item))].map((item) => [
+            pullName(item).toLowerCase(),
+            item,
+          ]),
+        ).values(),
+      ];
+      if (targets.some(running)) return requeue(target, run);
+      const self = await viewer(personal).then(
+        (who) => who.login,
+        () => "",
+      );
+      const loaded = (
+        await Promise.all(
+          targets.map(async (item) => {
+            const data = await freshPull(personal, item.owner, item.repository, item.number);
+            return data && data.verdict !== "merged" && data.verdict !== "closed" ? { ...item, ...data } : null;
+          }),
+        )
+      ).filter((item) => item !== null);
+      if (targets.some(running)) return requeue(target, run);
+      if (loaded.length > 1)
+        await startTogether(
+          loaded,
+          run,
+          loaded.filter((item) => self && item.author.login === self),
+        );
+      else if (loaded.length === 1)
+        await start(loaded[0], { ...run, with: undefined, mine: Boolean(self && loaded[0].author.login === self) });
+      failed.delete(pullName(target));
+      return;
+    }
     const data = await freshPull(personal, target.owner, target.repository, target.number);
     // Its own session went to work while GitHub was asked: `due` passes it over until that turn ends.
     if (running(target)) return requeue(target, run);
     if (data && data.verdict !== "merged" && data.verdict !== "closed") {
       const pull = { ...target, ...data };
-      await ("from" in run ? onward(pull, run.from) : start(pull, run));
+      if ("from" in run) {
+        const { run: last } = await ranIn(target);
+        let companions: (typeof pull)[] | undefined;
+        if (last?.with && last.with.length > 1) {
+          const self = pullName(target).toLowerCase();
+          const companionTargets = last.with
+            .map(pullOf)
+            .filter((item): item is Target => item !== undefined && pullName(item).toLowerCase() !== self);
+          const others = (
+            await Promise.all(
+              companionTargets.map(async (item) => {
+                const loaded = await freshPull(personal, item.owner, item.repository, item.number).catch(() => null);
+                return loaded ? { ...item, ...loaded } : null;
+              }),
+            )
+          ).filter((item) => item !== null);
+          if ([target, ...companionTargets].some(running)) return requeue(target, run);
+          if (others.length) companions = [pull, ...others];
+        }
+        await onward(pull, run.from, companions);
+      } else {
+        await start(pull, run);
+      }
     }
     failed.delete(pullName(target));
   } catch (error) {

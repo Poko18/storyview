@@ -114,13 +114,33 @@ function LiveList({ kind }: { kind: Kind }) {
           state: row.agent,
         }))
       : kind === "sessions"
-        ? data.sessions.map((row) => ({
-            key: row.pull,
-            to: pullPage(row.pull),
-            title: row.title ?? `Reviewing ${pullShort(row.pull)}`,
-            note: `${row.asks ? "Asks you a question" : row.busy ? "Agent is working" : row.background ? `Waits on ${row.background === 1 ? "a run" : `${row.background} runs`}` : row.sent ? "Review sent" : "Waits for you"}${row.title ? ` · ${pullShort(row.pull)}` : ""}`,
-            state: row.asks ? "asking" : row.busy ? "working" : row.background ? "background" : row.sent ? "sent" : "waiting",
-          }))
+        ? data.sessions.map((row) => {
+            const extra = row.also?.length ? ` + ${row.also.length} more` : "";
+            const stateText = row.asks
+              ? "Asks you a question"
+              : row.busy
+                ? "Agent is working"
+                : row.background
+                  ? `Waits on ${row.background === 1 ? "a run" : `${row.background} runs`}`
+                  : row.sent
+                    ? "Review sent"
+                    : "Waits for you";
+            return {
+              key: row.pull,
+              to: pullPage(row.pull),
+              title: row.title ?? `Reviewing ${pullShort(row.pull)}${extra}`,
+              note: `${stateText}${row.title ? ` · ${pullShort(row.pull)}${extra}` : ""}`,
+              state: row.asks
+                ? "asking"
+                : row.busy
+                  ? "working"
+                  : row.background
+                    ? "background"
+                    : row.sent
+                      ? "sent"
+                      : "waiting",
+            };
+          })
         : data.scans.map((row) => ({
             key: `${row.kind}-${row.id}`,
             to: `/findings/${row.kind}s/${row.id}`,

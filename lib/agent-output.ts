@@ -109,5 +109,28 @@ function fitted(
   };
 }
 
-export { answer, fitted };
+// Multiple reviews in one message (for read-only sessions reviewing related PRs together), keyed by lower-case "owner/repository#number".
+function answerMany(text: string): Map<string, Partial<Review>> {
+  const out = new Map<string, Partial<Review>>();
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = answer(text) as Record<string, unknown>;
+  } catch {
+    return out;
+  }
+  const source =
+    typeof parsed.summary !== "string" &&
+    parsed.reviews &&
+    typeof parsed.reviews === "object" &&
+    !Array.isArray(parsed.reviews)
+      ? (parsed.reviews as Record<string, unknown>)
+      : parsed;
+  for (const [name, value] of Object.entries(source)) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+    out.set(name.trim().replace(/\s+#/, "#").toLowerCase(), value as Partial<Review>);
+  }
+  return out;
+}
+
+export { answer, answerMany, fitted };
 export type { Step };

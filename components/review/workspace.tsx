@@ -368,7 +368,7 @@ function Workspace({
       {fixing && !running && (
         <Start
           fix
-          reuse={Boolean(session?.worktree && (session.live || session.resumable))}
+          reuse={Boolean(session?.worktree && (session.live || session.resumable) && !session.together?.length)}
           pulls={[pull]}
           onStarted={(queued) => {
             setFixing(false);

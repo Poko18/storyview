@@ -21,15 +21,18 @@ register(
 process.env.STORYVIEW_DB = ":memory:";
 const sessions = new Map<
   string,
-  { busy: boolean; ended?: boolean; asks?: boolean; prompting?: boolean; background?: Map<string, string> }
+  { busy: boolean; ended?: boolean; asks?: boolean; prompting?: boolean; background?: Map<string, string>; pulls?: string[] }
 >();
 (globalThis as { reviewSessions?: typeof sessions }).reviewSessions = sessions;
 const {
+  active,
   agentState,
   agyPromptWatcher,
+  agySettings,
   applyAgyRow,
   applyCodexRow,
   codexPromptWatcher,
+  commands,
   due,
   enqueue,
   launch,
@@ -38,7 +41,9 @@ const {
   queued,
   requeue,
   reserve,
+  unqueue,
   wait,
+  waitMany,
 } = await import("../lib/agent.ts");
 const { reviewersOf } = await import("../lib/github.ts");
 
@@ -312,4 +317,91 @@ test("reviewersOf keeps non-author COMMENTED reviewers behind pending and opinio
     { login: "carol", avatar: "c.png", state: "APPROVED" },
     { login: "dave", avatar: "d.png", state: "COMMENTED" },
   ]);
+});
+
+test("a shared multi-PR session takes one concurrency slot and deduplicates in active()", () => {
+  sessions.clear();
+  const shared = { busy: true, pulls: ["Org/api#100", "Org/web#200"] };
+  sessions.set("org/api#100", shared);
+  sessions.set("org/web#200", shared);
+  // Limit 2 still has 1 free place because both PRs share one session.
+  const place = reserve(2);
+  assert.ok(place);
+  assert.equal(reserve(2), undefined);
+  place();
+  const list = active();
+  assert.equal(list.length, 1);
+  assert.equal(list[0].pull, "org/api#100");
+  assert.deepEqual(list[0].also, ["Org/web#200"]);
+  assert.equal(list[0].busy, true);
+  sessions.clear();
+});
+
+test("waitMany queues grouped PRs together, tracks each via queued(), and shrinks cleanly on unqueue()", async () => {
+  sessions.clear();
+  await waitMany([pr(30), pr(31)], choice);
+  assert.ok(queued(pr(30)));
+  assert.ok(queued(pr(31)));
+  // Busy companion holds back the whole grouped review.
+  sessions.set("o/r#31", { busy: true });
+  assert.deepEqual(handOut(3), []);
+  sessions.clear();
+  // Unqueueing one PR keeps the remaining PR queued as a single review.
+  unqueue(pr(30));
+  assert.ok(!queued(pr(30)));
+  assert.ok(queued(pr(31)));
+  const handed = handOut(3);
+  assert.deepEqual(handed.map((entry) => entry.pull.number), [31]);
+  assert.equal("with" in handed[0].run ? handed[0].run.with : undefined, undefined);
+
+  // Queueing a single PR that is already inside a queued group removes it from the group instead of duplicating it.
+  await waitMany([pr(32), pr(33)], choice);
+  await wait(pr(33), choice);
+  const deduped = handOut(5);
+  assert.deepEqual(deduped.map((entry) => entry.pull.number), [32, 33]);
+  assert.equal("with" in deduped[0].run ? deduped[0].run.with : undefined, undefined);
+
+  // requeue does not re-insert a grouped review if any member PR was queued again meanwhile.
+  await wait(pr(34), choice);
+  requeue(pr(35), { ...choice, with: ["o/r#35", "o/r#34"] });
+  assert.deepEqual(handOut(5).map((entry) => entry.pull.number), [34]);
+});
+
+test("multi-PR CLI flags and Antigravity settings grant access to every worktree and review file", async () => {
+  const reviews = ["/tmp/reviews/org/api/1.json", "/tmp/reviews/org/web/2.json"];
+  const extras = ["/tmp/worktrees/org/web/2"];
+
+  const claude = commands["Claude Code"]("opus", "high", true, "/tmp/settings.json", false, false, reviews, extras);
+  const addDirAt = claude.indexOf("--add-dir");
+  const permAt = claude.indexOf("--permission-mode");
+  assert.ok(addDirAt > 0 && addDirAt < permAt);
+  assert.equal(claude[addDirAt + 1], extras[0]);
+  assert.ok(claude.includes("Read(//tmp/reviews/org/api/1.json)"));
+  assert.ok(claude.includes("Edit(//tmp/reviews/org/web/2.json)"));
+
+  const codexAuto = commands.Codex("gpt-6.3-astra", "high", true, "", true, false, reviews, extras);
+  assert.ok(codexAuto.includes("--approve-for-me"));
+  assert.ok(!codexAuto.includes("-s"));
+  const codexDirs = codexAuto.flatMap((arg, index) => (arg === "--add-dir" ? [codexAuto[index + 1]] : []));
+  assert.deepEqual(codexDirs, ["/tmp/reviews/org/api", "/tmp/reviews/org/web", "/tmp/worktrees/org/web/2"]);
+
+  const codexRo = commands.Codex("gpt-6.3-astra", "high", true, "", false, false, reviews, extras);
+  assert.equal(codexRo[codexRo.indexOf("-s") + 1], "read-only");
+  assert.ok(!codexRo.includes("--approve-for-me"));
+
+  const { readFile, rm } = await import("node:fs/promises");
+  const settingsFile = await agySettings("/tmp/worktrees/org/api/1", true, false, false, reviews, extras);
+  try {
+    const parsed = JSON.parse(await readFile(settingsFile, "utf8")) as {
+      trustedWorkspaces: string[];
+      permissions: { allow: string[]; deny: string[] };
+    };
+    assert.deepEqual(parsed.trustedWorkspaces, ["/tmp/worktrees/org/api/1", "/tmp/worktrees/org/web/2"]);
+    assert.ok(parsed.permissions.allow.includes("write_file(/tmp/reviews/org/api/1.json)"));
+    assert.ok(parsed.permissions.allow.includes("write_file(/tmp/reviews/org/web/2.json)"));
+    assert.ok(parsed.permissions.deny.includes("write_file(/tmp/worktrees/org/api/1)"));
+    assert.ok(parsed.permissions.deny.includes("write_file(/tmp/worktrees/org/web/2)"));
+  } finally {
+    await rm(settingsFile, { force: true });
+  }
 });

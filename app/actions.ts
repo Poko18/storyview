@@ -15,16 +15,19 @@ import {
   onward,
   prune,
   queued,
+  ranIn,
   reserve,
   resize,
   resume,
   running,
   start,
+  startTogether,
   status,
   stop,
   type,
   unqueue,
   wait,
+  waitMany,
 } from "@/lib/agent";
 import { agentLimit, reviewed, setAgentLimit } from "@/lib/db";
 import { limits } from "@/lib/usage";
@@ -148,6 +151,51 @@ async function startReview(
   }
 }
 
+async function startReviewTogether(
+  prs: Target[],
+  choice: { agent: string; model: string; effort: string; extra?: string; auto?: boolean },
+) {
+  let release: (() => void) | undefined;
+  try {
+    const personal = token();
+    if (!personal) throw new Error("Run `gh auth login`, or set GITHUB_TOKEN.");
+    const list = (Array.isArray(prs) ? prs : []).map(named);
+    const targets = [...new Map(list.map((target) => [pullName(target).toLowerCase(), target])).values()];
+    if (!targets.length) throw new Error("Pick at least one pull request.");
+    if (targets.length > 10) throw new Error("Review at most 10 pull requests in one session.");
+    if (targets.length === 1) return startReview(targets[0], choice);
+    const full = {
+      ...choice,
+      extra: String(choice.extra ?? "").slice(0, 4000),
+      auto: choice.auto === true,
+      fix: false,
+    };
+    release = reserve(agentLimit());
+    if (!release) {
+      await waitMany(targets, full);
+      return { queued: true };
+    }
+    const self = await viewer(personal).then(
+      (who) => who.login,
+      () => "",
+    );
+    const loaded = await Promise.all(
+      targets.map(async (target) => {
+        updateTag(pullTag(target.owner, target.repository, target.number));
+        const data = await pull(personal, target.owner, target.repository, target.number);
+        if (!data) throw new Error(`Pull request ${target.repository} #${target.number} not found.`);
+        return { ...target, ...data };
+      }),
+    );
+    const mine = loaded.filter((item) => self && item.author.login === self);
+    await startTogether(loaded, full, mine);
+  } catch (error) {
+    return failed(error);
+  } finally {
+    release?.();
+  }
+}
+
 async function cancelQueued(pr: Target) {
   unqueue(named(pr));
 }
@@ -258,13 +306,34 @@ async function keepDraft(
   );
 }
 
+type LoadedPull = Target & NonNullable<Awaited<ReturnType<typeof pull>>>;
+
+async function withCompanions(personal: string, main: LoadedPull): Promise<LoadedPull[]> {
+  const { run } = await ranIn(main);
+  if (!run?.with || run.with.length <= 1) return [main];
+  const self = pullName(main).toLowerCase();
+  const others = (
+    await Promise.all(
+      run.with
+        .map(pullOf)
+        .filter((item): item is Target => item !== undefined && pullName(item).toLowerCase() !== self)
+        .map(async (item): Promise<LoadedPull | null> => {
+          const loaded = await pull(personal, item.owner, item.repository, item.number).catch(() => null);
+          return loaded ? { ...item, ...loaded } : null;
+        }),
+    )
+  ).filter((item): item is LoadedPull => item !== null);
+  return [main, ...others];
+}
+
 // Opens the last session of a pull request again, in a new terminal.
 async function resumeSession(pr: Target) {
   try {
     const { personal, target } = checked(pr);
     const data = await pull(personal, target.owner, target.repository, target.number);
     if (!data) throw new Error("Pull request not found.");
-    await resume({ ...target, ...data });
+    const group = await withCompanions(personal, { ...target, ...data });
+    await resume(group.length > 1 ? group : group[0]);
   } catch (error) {
     return failed(error);
   }
@@ -286,7 +355,9 @@ async function reviewNewCommits(pr: Target, from: string) {
     updateTag(pullTag(target.owner, target.repository, target.number));
     const data = await pull(personal, target.owner, target.repository, target.number);
     if (!data) throw new Error("Pull request not found.");
-    await onward({ ...target, ...data }, String(from));
+    const main = { ...target, ...data };
+    const group = await withCompanions(personal, main);
+    await onward(main, String(from), group.length > 1 ? group : undefined);
   } catch (error) {
     return failed(error);
   } finally {
@@ -306,7 +377,11 @@ async function resizeTerminal(pr: Target, columns: number, rows: number) {
 
 // What waits for your review and you have not dealt with. Asked for by every open page.
 async function reviewRequests() {
-  const sessions = new Map(active().map((session) => [session.pull.toLowerCase(), session]));
+  const sessions = new Map(
+    active().flatMap((session) =>
+      [session.pull, ...(session.also ?? [])].map((name) => [name.toLowerCase(), session] as const),
+    ),
+  );
   return {
     // A request pops up in the browser only where a rule asks for it; all of them are in the bell.
     requests: waiting().map((request) => {
@@ -661,6 +736,7 @@ export {
   reviewStatus,
   cancelQueued,
   startReview,
+  startReviewTogether,
   stopReview,
   submitReview,
   typeInto,
