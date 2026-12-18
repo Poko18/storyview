@@ -671,6 +671,48 @@ function namedAgy(name: string, args?: Record<string, unknown>) {
   return `${name} ${about.split("\n")[0]}`.trim().slice(0, 80);
 }
 
+// Applies one Antigravity transcript row to `session`. Returns the final message text when a turn ends.
+function applyAgyRow(
+  said: AgyRow,
+  session: Pick<Session, "busy" | "asks" | "tools" | "last">,
+  running: Map<string, string>,
+): string | undefined {
+  if (said.type === "USER_INPUT" && said.source === "USER_EXPLICIT") [session.busy, session.asks] = [true, false];
+  if (said.type === "GENERIC" && said.status === "RUNNING" && said.content) {
+    const task = said.content.match(/^Created At:[^\n]*\nTool is running as a background task with task id:\s*(\S+)/);
+    if (task) {
+      const desc = said.content.match(/^Task Description:\s*(.+)$/m)?.[1]?.trim() || session.last || task[1];
+      running.set(task[1], desc.slice(0, 80));
+    }
+    return;
+  }
+  if (said.type === "SYSTEM_MESSAGE" && said.content) {
+    let woke = false;
+    for (const [, sender, head] of said.content.matchAll(
+      /(?:^|\n)(?:\[Message\][^\n]*?)?\bsender=(\S+)[^\n]*?\bcontent=([^\n]*)/g,
+    )) {
+      woke = true;
+      if (sender === "system" && /background tasks have been stopped/i.test(head)) running.clear();
+      else if (!/^(?:Background command|Task id "[^"]+") is still running\b/.test(head)) running.delete(sender);
+    }
+    if (woke) [session.busy, session.asks] = [true, false];
+    return;
+  }
+  if (said.type !== "PLANNER_RESPONSE" || said.status !== "DONE") return;
+  if (said.tool_calls?.length) {
+    session.busy = true;
+    for (const call of said.tool_calls) {
+      session.tools += 1;
+      session.last = namedAgy(call.name ?? "tool", call.args);
+      if (call.name === "ask_question") session.asks = true;
+      if (call.name === "manage_task" && unquote(call.args?.Action) === "kill" && call.args?.TaskId)
+        running.delete(unquote(call.args.TaskId));
+    }
+    return;
+  }
+  return String(said.content ?? "");
+}
+
 // When the saved review was saved, 0 when there is none.
 const savedAt = (pull: Target) =>
   Date.parse((JSON.parse(read(pull, "review") ?? "null") as { createdAt?: string } | null)?.createdAt ?? "") || 0;
@@ -831,17 +873,8 @@ function follow(
         const tag = said.step_index !== undefined ? `${said.step_index}:${said.status ?? ""}` : undefined;
         if (tag && known.has(tag)) continue;
         if (tag) known.add(tag);
-        if (said.type === "USER_INPUT" && said.source === "USER_EXPLICIT") [session.busy, session.asks] = [true, false];
-        if (said.type !== "PLANNER_RESPONSE" || said.status !== "DONE") continue;
-        if (said.tool_calls?.length) {
-          for (const call of said.tool_calls) {
-            session.tools += 1;
-            session.last = namedAgy(call.name ?? "tool", call.args);
-            if (call.name === "ask_question") session.asks = true;
-          }
-          continue;
-        }
-        finishTurn(String(said.content ?? ""), false);
+        const endedText = applyAgyRow(said, session, running);
+        if (endedText !== undefined) finishTurn(endedText, false);
       }
       return;
     }
@@ -1391,16 +1424,22 @@ const active = () => {
 
 // Where a pull request stands with the agent, by `done`, the reviews the agent saved.
 const agentState = (pull: Target, done: Map<string, ReturnType<typeof reviewed>[number]>) => {
+  const session = jobs.get(key(pull));
+  const live = session && !session.ended;
   const last = done.get(key(pull));
-  return running(pull)
+  return live && session.busy
     ? ("working" as const)
-    : queued(pull)
-      ? ("queued" as const)
-      : !last
-        ? undefined
-        : last.sentAt && last.sentAt >= last.reviewedAt
-          ? ("sent" as const)
-          : ("reviewed" as const);
+    : live && session.asks
+      ? ("asking" as const)
+      : live && session.background?.size
+        ? ("background" as const)
+        : queued(pull)
+          ? ("queued" as const)
+          : !last
+            ? undefined
+            : last.sentAt && last.sentAt >= last.reviewedAt
+              ? ("sent" as const)
+              : ("reviewed" as const);
 };
 
 // The agent's part of each pull request. It is local and changes without GitHub knowing, so it is read on
@@ -1609,6 +1648,7 @@ async function heads(): ReturnType<typeof pullHeads> {
 
 export {
   agentState,
+  applyAgyRow,
   due,
   enqueue,
   freed,

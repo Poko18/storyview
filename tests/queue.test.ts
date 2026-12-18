@@ -19,9 +19,14 @@ register(
       }`),
 );
 process.env.STORYVIEW_DB = ":memory:";
-const sessions = new Map<string, { busy: boolean }>();
+const sessions = new Map<
+  string,
+  { busy: boolean; ended?: boolean; asks?: boolean; background?: Map<string, string> }
+>();
 (globalThis as { reviewSessions?: typeof sessions }).reviewSessions = sessions;
-const { due, enqueue, launch, narrate, onFree, queued, requeue, reserve, wait } = await import("../lib/agent.ts");
+const { agentState, applyAgyRow, due, enqueue, launch, narrate, onFree, queued, requeue, reserve, wait } = await import(
+  "../lib/agent.ts"
+);
 
 const pr = (number: number) => ({ owner: "o", repository: "r", number });
 const choice = { agent: "Claude Code", model: "Opus 5.5", effort: "High" };
@@ -98,4 +103,86 @@ test("Antigravity launches with the effort encoded in the model slug and session
   const { rm } = await import("node:fs/promises");
   if (launched.settingsFile) await rm(launched.settingsFile, { force: true });
   await assert.rejects(launch("Gemini 4 Neon", "Max", false, "Antigravity"), /Unknown agent, model or effort/);
+});
+
+test("agentState surfaces background runs and questions for live sessions on PR lists", () => {
+  const done = new Map();
+  sessions.set("o/r#20", { busy: false, background: new Map([["t1", "npm test"]]) });
+  assert.equal(agentState(pr(20), done), "background");
+  sessions.set("o/r#21", { busy: false, asks: true, background: new Map([["t1", "npm test"]]) });
+  assert.equal(agentState(pr(21), done), "asking");
+  sessions.set("o/r#22", { busy: false, ended: true, background: new Map([["t1", "npm test"]]) });
+  assert.equal(agentState(pr(22), done), undefined);
+});
+
+test("Antigravity background tasks track start, completion wakeup, and kill", () => {
+  const session: { busy: boolean; asks?: boolean; tools: number; last?: string } = { busy: true, tools: 0 };
+  const running = new Map<string, string>();
+  applyAgyRow(
+    {
+      type: "GENERIC",
+      status: "DONE",
+      content: "Created At: 2026-12-18\nCompleted At: 2026-12-18\nTool is running as a background task with task id: fake/task-0",
+    },
+    session,
+    running,
+  );
+  assert.equal(running.size, 0);
+  applyAgyRow(
+    {
+      type: "GENERIC",
+      status: "RUNNING",
+      content:
+        "Created At: 2026-12-18T11:00:00+01:00\nTool is running as a background task with task id: conv/task-7\nTask Description: npm test\nTask logs...",
+    },
+    session,
+    running,
+  );
+  assert.deepEqual([...running], [["conv/task-7", "npm test"]]);
+  assert.equal(applyAgyRow({ type: "PLANNER_RESPONSE", status: "DONE", content: "Waiting." }, session, running), "Waiting.");
+  session.busy = false;
+  // A still-running timeout wakeup keeps the task active.
+  applyAgyRow(
+    {
+      type: "SYSTEM_MESSAGE",
+      content: "[Message] timestamp=2026-12-18T11:05:00Z sender=conv/task-7 content=Background command is still running after 300s: npm test",
+    },
+    session,
+    running,
+  );
+  assert.equal(running.size, 1);
+  assert.equal(session.busy, true);
+  // Batched completions clear every finished task, even if output mentions "still running".
+  running.set("conv/task-9", "lint");
+  applyAgyRow(
+    {
+      type: "SYSTEM_MESSAGE",
+      content: [
+        '[Message] sender=conv/task-7 content=Task id "conv/task-7" finished with result:\nserver still running',
+        '[Message] sender=conv/task-9 content=Task id "conv/task-9" finished with result:',
+      ].join("\n"),
+    },
+    session,
+    running,
+  );
+  assert.equal(running.size, 0);
+  // Explicit kill and system stop notice remove running tasks.
+  running.set("conv/task-8", "watch");
+  applyAgyRow(
+    {
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      tool_calls: [{ name: "manage_task", args: { Action: '"kill"', TaskId: '"conv/task-8"' } }],
+    },
+    session,
+    running,
+  );
+  assert.equal(running.size, 0);
+  running.set("conv/task-10", "dev");
+  applyAgyRow(
+    { type: "SYSTEM_MESSAGE", content: "[Message] sender=system content=[Notice] All your subagents and background tasks have been stopped." },
+    session,
+    running,
+  );
+  assert.equal(running.size, 0);
 });
