@@ -230,7 +230,7 @@ function SidebarLimits() {
   return (
     <section
       aria-label="Subscription limits"
-      className="border-t border-border pt-3 group-data-collapsed/sidebar:flex group-data-collapsed/sidebar:flex-col group-data-collapsed/sidebar:items-center group-data-collapsed/sidebar:gap-1.5"
+      className="border-b border-border pb-3 group-data-collapsed/sidebar:flex group-data-collapsed/sidebar:flex-col group-data-collapsed/sidebar:items-center group-data-collapsed/sidebar:gap-1.5"
     >
       <div className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-surface py-1.5 pr-2 pl-3 group-data-collapsed/sidebar:contents">
         <div className="flex min-w-0 flex-col group-data-collapsed/sidebar:hidden">
