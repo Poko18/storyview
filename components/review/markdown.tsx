@@ -1,7 +1,7 @@
 import { memo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { shown } from "@/lib/images";
+import { remarkHtmlImages, shown } from "@/lib/images";
 
 // GitHub-flavored markdown, as text only: HTML inside it is not run. An image GitHub keeps is shown through
 // this app; any other is a link, because loading it tells its host whatever the writer put in its address.
@@ -11,7 +11,7 @@ const Markdown = memo(function Markdown({ text, original }: { text: string; orig
   return (
     <div data-slot="markdown">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, remarkHtmlImages]}
         components={{
           a: ({ href, children }) => (
             <a href={href} target="_blank" rel="noreferrer">
