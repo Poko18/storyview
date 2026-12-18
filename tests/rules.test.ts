@@ -47,3 +47,44 @@ test("a rule that only notifies tells you where its matching rules say", () => {
   assert.deepEqual(notifying({ ...web, repository: "api" }, "bob"), []);
   for (const rule of rules()) removeRule(rule.id);
 });
+
+test("a rule can pick Antigravity with Neon in High or XHigh effort and refuses unsupported combinations", () => {
+  saveRule({
+    name: "Neon High",
+    repositories: ["acme/api"],
+    start: true,
+    agent: "Antigravity",
+    model: "Gemini 4 Neon",
+    effort: "High",
+    auto: true,
+  });
+  assert.deepEqual(starter(api, "ana"), {
+    agent: "Antigravity",
+    model: "Gemini 4 Neon",
+    effort: "High",
+    auto: true,
+  });
+  assert.throws(
+    () =>
+      saveRule({
+        name: "Bad Carbon effort",
+        agent: "Antigravity",
+        model: "Gemini 4 Carbon",
+        effort: "XHigh",
+        instructions: "x",
+      }),
+    /Unknown/,
+  );
+  assert.throws(
+    () =>
+      saveRule({
+        name: "Mismatched model",
+        agent: "Antigravity",
+        model: "Opus 5.5",
+        effort: "High",
+        instructions: "x",
+      }),
+    /Unknown/,
+  );
+  for (const rule of rules()) removeRule(rule.id);
+});

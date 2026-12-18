@@ -31,6 +31,7 @@ import { findings, moveFinding } from "@/lib/findings";
 import { notifying, removeRule, saveRule, type Rule } from "@/lib/rules";
 import { dropNotice, notices } from "@/lib/notify";
 import {
+  checkAgyLimits,
   checkLimits,
   continueScan,
   endScanSession,
@@ -440,6 +441,7 @@ async function scan(ask: {
   branch: string;
   focus: string[];
   extra: string;
+  agent?: string;
   model: string;
   effort: string;
 }) {
@@ -457,6 +459,7 @@ async function scan(ask: {
         extra: String(ask.extra ?? "")
           .trim()
           .slice(0, 4000),
+        agent: ask.agent ? String(ask.agent) : undefined,
         model: String(ask.model),
         effort: String(ask.effort),
       });
@@ -470,6 +473,14 @@ async function askLimits() {
     await checkLimits();
   } catch (error) {
     return { error: error instanceof Error ? error.message.split("\n")[0] : "Claude Code did not answer." };
+  }
+}
+
+async function askAgyLimits() {
+  try {
+    await checkAgyLimits();
+  } catch (error) {
+    return { error: error instanceof Error ? error.message.split("\n")[0] : "Antigravity CLI did not answer." };
   }
 }
 
@@ -502,13 +513,14 @@ async function closeRun(kind: Run, id: number) {
 }
 
 // Repairs of findings, each an agent on a branch of its own: all of them together, or one by one.
-async function repair(ids: number[], together: boolean, model: string, effort: string) {
+async function repair(ids: number[], together: boolean, model: string, effort: string, agent?: string) {
   try {
     startRepairs(
       (Array.isArray(ids) ? ids : []).map(Number).slice(0, 50),
       Boolean(together),
       String(model),
       String(effort),
+      agent ? String(agent) : undefined,
     );
   } catch (error) {
     return failed(error);
@@ -586,6 +598,7 @@ async function deleteWorktree(pr: Target) {
 export {
   activityFeed,
   agentsAtOnce,
+  askAgyLimits,
   askLimits,
   keepAgentsAtOnce,
   closeRun,

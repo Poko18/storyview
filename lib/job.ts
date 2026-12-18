@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { promisify } from "node:util";
 import { clone, narrate, reopen, sessionState } from "@/lib/agent";
-import type { Target } from "@/lib/agents";
+import { defaultAgent, type Target } from "@/lib/agents";
 
 // What a scan and a repair share: a worktree of your local clone at the newest commit of a branch, and an
 // agent that works in the background, beyond the request that started it.
@@ -98,7 +98,7 @@ function jobSession(running: Running, id: number, target: Target, session: strin
 async function continueJob(
   running: Running,
   kind: string,
-  job: { id: number; session: string; model: string; effort: string } | undefined,
+  job: { id: number; session: string; agent?: string; model: string; effort: string } | undefined,
   target: Target,
   place: string,
   label: string,
@@ -107,7 +107,16 @@ async function continueJob(
   if (!job?.session) throw new Error(`This ${kind} has no session to go on with.`);
   if (running.has(job.id)) throw new Error(`The ${kind} is still running.`);
   if (!existsSync(place)) throw new Error(`The worktree of this ${kind} is gone.`);
-  await reopen(target, place, job.session, job.model || "Sonnet 5.5", job.effort || "Medium", label, edits);
+  await reopen(
+    target,
+    place,
+    job.session,
+    job.model || "Sonnet 5.5",
+    job.effort || "Medium",
+    label,
+    edits,
+    job.agent || defaultAgent,
+  );
 }
 
 export { continueJob, cutOff, inBackground, jobSession, localClone, worktreeAt };

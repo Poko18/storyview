@@ -15,6 +15,7 @@ type Scan = {
   // it ran at, they let you go on with the session in its worktree.
   session: string;
   sha: string;
+  agent: string;
   model: string;
   effort: string;
 };
@@ -62,12 +63,19 @@ const findings = () =>
     ...JSON.parse(more),
   }));
 
-function openScan(repository: string, branch: string, focus: string, model: string, effort: string) {
+function openScan(
+  repository: string,
+  branch: string,
+  focus: string,
+  model: string,
+  effort: string,
+  agent = "Claude Code",
+) {
   const { lastInsertRowid } = db()
     .prepare(
-      "INSERT INTO scans (repository, branch, focus, state, note, tools, at, model, effort) VALUES (?, ?, ?, 'running', '', 0, ?, ?, ?)",
+      "INSERT INTO scans (repository, branch, focus, state, note, tools, at, agent, model, effort) VALUES (?, ?, ?, 'running', '', 0, ?, ?, ?, ?)",
     )
-    .run(repository, branch, focus, new Date().toISOString(), model, effort);
+    .run(repository, branch, focus, new Date().toISOString(), agent, model, effort);
   return Number(lastInsertRowid);
 }
 
@@ -169,12 +177,19 @@ const repairs = () =>
     results: JSON.parse(row.results),
   }));
 
-function openRepair(repository: string, branch: string, ids: number[], model: string, effort: string) {
+function openRepair(
+  repository: string,
+  branch: string,
+  ids: number[],
+  model: string,
+  effort: string,
+  agent = "Claude Code",
+) {
   const { lastInsertRowid } = db()
     .prepare(
-      "INSERT INTO repairs (repository, branch, findings, state, note, tools, at, session, sha, model, effort, results) VALUES (?, ?, ?, 'queued', 'Waits for a free place', 0, ?, '', '', ?, ?, '[]')",
+      "INSERT INTO repairs (repository, branch, findings, state, note, tools, at, session, sha, agent, model, effort, results) VALUES (?, ?, ?, 'queued', 'Waits for a free place', 0, ?, '', '', ?, ?, ?, '[]')",
     )
-    .run(repository, branch, JSON.stringify(ids), new Date().toISOString(), model, effort);
+    .run(repository, branch, JSON.stringify(ids), new Date().toISOString(), agent, model, effort);
   return Number(lastInsertRowid);
 }
 

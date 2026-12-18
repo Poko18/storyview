@@ -21,7 +21,7 @@ register(
 process.env.STORYVIEW_DB = ":memory:";
 const sessions = new Map<string, { busy: boolean }>();
 (globalThis as { reviewSessions?: typeof sessions }).reviewSessions = sessions;
-const { due, enqueue, narrate, onFree, queued, requeue, reserve, wait } = await import("../lib/agent.ts");
+const { due, enqueue, launch, narrate, onFree, queued, requeue, reserve, wait } = await import("../lib/agent.ts");
 
 const pr = (number: number) => ({ owner: "o", repository: "r", number });
 const choice = { agent: "Claude Code", model: "Opus 5.5", effort: "High" };
@@ -87,4 +87,15 @@ test("one held back from a drain keeps its place for a later one", () => {
   handed.forEach((entry) => entry.release());
   assert.deepEqual(handed.map((entry) => entry.pull.number), [10]);
   assert.deepEqual(handOut(5).map((entry) => entry.pull.number), [9]);
+});
+
+test("Antigravity launches with the effort encoded in the model slug and session settings", async () => {
+  const launched = await launch("Gemini 4 Neon", "High", false, "Antigravity");
+  assert.equal(launched.command, "agy");
+  assert.ok(launched.flags.includes("--model"));
+  assert.equal(launched.flags[launched.flags.indexOf("--model") + 1], "gemini-4-neon-high");
+  assert.ok(launched.settingsFile);
+  const { rm } = await import("node:fs/promises");
+  if (launched.settingsFile) await rm(launched.settingsFile, { force: true });
+  await assert.rejects(launch("Gemini 4 Neon", "Max", false, "Antigravity"), /Unknown agent, model or effort/);
 });

@@ -8,7 +8,14 @@ import { useState } from "react";
 import type { Limit } from "@/lib/usage";
 import { providers, type Provider } from "./providers";
 
-const names: Record<string, string> = { five_hour: "5-hour window", seven_day: "Week, all models" };
+const names: Record<string, string> = {
+  five_hour: "5-hour window",
+  seven_day: "Week, all models",
+  "gemini-5h": "Gemini · 5-hour window",
+  "gemini-weekly": "Gemini · Week",
+  "3p-5h": "Claude & GPT · 5-hour window",
+  "3p-weekly": "Claude & GPT · Week",
+};
 const name = (window: string) =>
   names[window] ??
   window
@@ -51,7 +58,11 @@ function Limits({
         </h2>
         <Button
           disabled={busy}
-          title={`Asks ${tool} one word, which is how it reports the limits`}
+          title={
+            provider === "claude"
+              ? `Asks ${tool} one word, which is how it reports the limits`
+              : `Checks ${tool} quota usage`
+          }
           onClick={async () => {
             setBusy(true);
             const failed = await check().catch(() => ({ error: "The app did not answer." }));
@@ -70,11 +81,13 @@ function Limits({
         </p>
       )}
       {rows.length === 0 && (
-        <p className="text-muted-foreground">Not known yet. {tool} reports it with every scan, or press Check now.</p>
+        <p className="text-muted-foreground">
+          Not known yet. Press Check now to ask {tool}.
+        </p>
       )}
       <ul className="flex flex-wrap gap-6">
         {rows.map((row) => {
-          const over = row.resets * 1000 < now;
+          const over = row.resets > 0 && row.resets * 1000 < now;
           const used = Math.round(row.used * 100);
           return (
             <li key={row.window} className="min-w-80 flex-1">
@@ -94,7 +107,9 @@ function Limits({
                 <span className="text-sm text-subtle-foreground">
                   {over
                     ? "The window has reset since the last report."
-                    : `${100 - used}% left, resets ${when(row.resets * 1000)}.`}{" "}
+                    : row.resets > 0
+                      ? `${100 - used}% left, resets ${when(row.resets * 1000)}.`
+                      : `${100 - used}% left.`}{" "}
                   Reported {when(row.at)}.
                 </span>
               </Progress>

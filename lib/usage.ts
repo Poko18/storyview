@@ -30,6 +30,13 @@ function cost(model: string, tokens: Tokens) {
 type Line = {
   type?: string;
   timestamp?: string;
+  step_index?: number;
+  status?: string;
+  created_at?: string;
+  model?: string;
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_tokens?: number;
   message?: {
     id?: string;
     model?: string;
@@ -43,8 +50,8 @@ type Line = {
   };
 };
 
-// Adds up a Claude Code transcript per model. One answer is written as several lines that repeat its
-// usage, so each answer counts once, with the numbers of its last line.
+// Adds up a Claude Code or Antigravity transcript per model. In Claude Code one answer can be written as
+// several lines that repeat its usage, so each answer counts once, with the numbers of its last line.
 function tally(transcript: string) {
   const answers = new Map<string, { model: string; at: string; tokens: Tokens }>();
   for (const row of transcript.split("\n")) {
@@ -52,6 +59,18 @@ function tally(transcript: string) {
     try {
       line = JSON.parse(row);
     } catch {
+      continue;
+    }
+    if (line.type === "PLANNER_RESPONSE" && line.step_index !== undefined && line.model) {
+      const input = line.input_tokens ?? 0;
+      const output = line.output_tokens ?? 0;
+      const read = line.cache_read_tokens ?? 0;
+      if (input || output || read)
+        answers.set(`agy:${line.step_index}`, {
+          model: line.model,
+          at: line.created_at ?? "",
+          tokens: { input, output, write5m: 0, write1h: 0, read },
+        });
       continue;
     }
     const { id, model, usage } = line.message ?? {};
@@ -109,26 +128,52 @@ const used = () =>
 
 type Limit = { window: string; used: number; resets: number; at: string };
 
-// Keeps what a `rate_limit_event` of Claude Code says: every window it names, or the one the event is about.
-function saveLimits(info: unknown) {
-  const said = (info ?? {}) as { rateLimitType?: string; unifiedWindows?: Record<string, unknown> };
-  const save = db().prepare(
+const upsertLimit = () =>
+  db().prepare(
     `INSERT INTO limits (window, used, resets, at) VALUES (?, ?, ?, ?)
      ON CONFLICT (window) DO UPDATE SET used = excluded.used, resets = excluded.resets, at = excluded.at`,
   );
+
+// Keeps what a `rate_limit_event` of Claude Code says: every window it names, or the one the event is about.
+function saveLimits(info: unknown) {
+  const said = (info ?? {}) as { rateLimitType?: string; unifiedWindows?: Record<string, unknown> };
+  const save = upsertLimit();
+  const now = new Date().toISOString();
   for (const [window, value] of Object.entries(said.unifiedWindows ?? { [said.rateLimitType ?? ""]: said })) {
     const { utilization, resetsAt } = (value ?? {}) as { utilization?: unknown; resetsAt?: unknown };
     if (window && typeof utilization === "number" && typeof resetsAt === "number")
-      save.run(
-        window.slice(0, 100),
-        Math.min(Math.max(utilization, 0), 1),
-        Math.round(resetsAt),
-        new Date().toISOString(),
-      );
+      save.run(window.slice(0, 100), Math.min(Math.max(utilization, 0), 1), Math.round(resetsAt), now);
   }
 }
 
-const limits = () => (db().prepare("SELECT * FROM limits ORDER BY window").all() as Limit[]).map((row) => ({ ...row }));
+// Keeps what `agy usage --json` reports, stored under `antigravity:<bucket-id>`.
+function saveAgyLimits(payload: unknown) {
+  const groups = (payload as { command?: { data?: { groups?: { buckets?: unknown[] }[] } } })?.command?.data?.groups;
+  if (!Array.isArray(groups)) return;
+  const save = upsertLimit();
+  const now = new Date().toISOString();
+  for (const group of groups)
+    for (const raw of group.buckets ?? []) {
+      const { id, remaining_fraction, reset_time } = (raw ?? {}) as {
+        id?: unknown;
+        remaining_fraction?: unknown;
+        reset_time?: unknown;
+      };
+      if (typeof id !== "string" || !id || typeof remaining_fraction !== "number") continue;
+      const resets = typeof reset_time === "string" && reset_time ? Math.round(Date.parse(reset_time) / 1000) || 0 : 0;
+      save.run(`antigravity:${id.slice(0, 80)}`, Math.min(Math.max(1 - remaining_fraction, 0), 1), resets, now);
+    }
+}
 
-export { cost, limits, saveLimits, saveUsage, tally, used };
+const limits = (provider?: "claude" | "antigravity") => {
+  const all = (db().prepare("SELECT * FROM limits ORDER BY window").all() as Limit[]).map((row) => ({ ...row }));
+  if (provider === "claude") return all.filter((row) => !row.window.includes(":"));
+  if (provider === "antigravity")
+    return all
+      .filter((row) => row.window.startsWith("antigravity:"))
+      .map((row) => ({ ...row, window: row.window.slice("antigravity:".length) }));
+  return all;
+};
+
+export { cost, limits, saveAgyLimits, saveLimits, saveUsage, tally, used };
 export type { Limit, Tokens, Used };

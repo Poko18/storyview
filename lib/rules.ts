@@ -1,4 +1,4 @@
-import { agents, efforts, type Target } from "./agents.ts";
+import { defaultAgent, validChoice, type Target } from "./agents.ts";
 import { db } from "./db.ts";
 
 // Where a rule tells you: in the app (the bell, and the browser's notifications) and as a notification of macOS.
@@ -19,6 +19,7 @@ type Rule = {
   instructions: string;
   // Start a review by itself when your review is requested, with the choices below.
   start: boolean;
+  agent?: string;
   model: string;
   effort: string;
   auto: boolean;
@@ -26,8 +27,6 @@ type Rule = {
   // or the agent asks you something. Empty for never.
   notify: Channel[];
 };
-
-const AGENT = "Claude Code";
 
 const names = (value: unknown) => [...new Set((Array.isArray(value) ? value : []).map((item) => String(item).trim()))];
 
@@ -41,6 +40,7 @@ function clean(input: Partial<Rule>): Omit<Rule, "id"> {
     requested: input.requested === true,
     instructions: String(input.instructions ?? "").trim(),
     start: input.start === true,
+    agent: String(input.agent || defaultAgent),
     model: String(input.model ?? ""),
     effort: String(input.effort ?? ""),
     auto: input.auto === true,
@@ -53,8 +53,7 @@ function clean(input: Partial<Rule>): Omit<Rule, "id"> {
   if (rule.instructions.length > 4000) throw new Error("Instructions can be up to 4000 characters.");
   if (!rule.instructions && !rule.start && !rule.notify.length)
     throw new Error("Add instructions, or turn on the automatic review or a notification.");
-  if (!Object.hasOwn(agents[AGENT], rule.model) || !efforts.includes(rule.effort))
-    throw new Error("Unknown model or effort.");
+  if (!validChoice(rule.agent, rule.model, rule.effort)) throw new Error("Unknown agent, model or effort.");
   return rule;
 }
 
@@ -64,6 +63,7 @@ const rules = () =>
     authors: [],
     requested: false,
     notify: [],
+    agent: defaultAgent,
     ...JSON.parse(row.rule),
     id: row.id,
   }));
@@ -99,7 +99,7 @@ const standing = (pull: Target, author: string, requested: boolean) =>
 // does. The first one wins.
 function starter(pull: Target, author: string) {
   const rule = applying(pull, author).find((item) => item.start);
-  return rule && { agent: AGENT, model: rule.model, effort: rule.effort, auto: rule.auto };
+  return rule && { agent: rule.agent || defaultAgent, model: rule.model, effort: rule.effort, auto: rule.auto };
 }
 
 // Where to tell you about this pull request, from every rule that is on and matches it. Until a rule of
