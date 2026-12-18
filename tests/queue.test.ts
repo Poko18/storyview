@@ -21,12 +21,11 @@ register(
 process.env.STORYVIEW_DB = ":memory:";
 const sessions = new Map<
   string,
-  { busy: boolean; ended?: boolean; asks?: boolean; background?: Map<string, string> }
+  { busy: boolean; ended?: boolean; asks?: boolean; prompting?: boolean; background?: Map<string, string> }
 >();
 (globalThis as { reviewSessions?: typeof sessions }).reviewSessions = sessions;
-const { agentState, applyAgyRow, due, enqueue, launch, narrate, onFree, queued, requeue, reserve, wait } = await import(
-  "../lib/agent.ts"
-);
+const { agentState, agyPromptWatcher, applyAgyRow, due, enqueue, launch, narrate, onFree, queued, requeue, reserve, wait } =
+  await import("../lib/agent.ts");
 const { reviewersOf } = await import("../lib/github.ts");
 
 const pr = (number: number) => ({ owner: "o", repository: "r", number });
@@ -112,8 +111,38 @@ test("agentState surfaces background runs and questions for live sessions on PR 
   assert.equal(agentState(pr(20), done), "background");
   sessions.set("o/r#21", { busy: false, asks: true, background: new Map([["t1", "npm test"]]) });
   assert.equal(agentState(pr(21), done), "asking");
-  sessions.set("o/r#22", { busy: false, ended: true, background: new Map([["t1", "npm test"]]) });
+  sessions.set("o/r#23", { busy: true, prompting: true });
+  assert.equal(agentState(pr(23), done), "asking");
+  sessions.set("o/r#22", { busy: false, ended: true, prompting: true, background: new Map([["t1", "npm test"]]) });
   assert.equal(agentState(pr(22), done), undefined);
+});
+
+test("agyPromptWatcher detects Antigravity permission prompts across split PTY chunks and clears them", () => {
+  const events: boolean[] = [];
+  let state = false;
+  const feed = agyPromptWatcher(
+    (prompting) => {
+      state = prompting;
+      events.push(prompting);
+    },
+    () => state,
+  );
+  // Split OSC 2 sequence across two PTY chunks
+  feed("noise\x1b]2;⚑ 1 needs ");
+  feed("you · Antigravity CLI · Review PR\x07");
+  // Duplicate prompt title does not refire
+  feed("\x1b]2;⚑ 1 needs you · Antigravity CLI · Review PR\x07");
+  // Unrelated window title is ignored
+  feed("\x1b]2;pytest\x07");
+  // Cleared Antigravity title ends prompting
+  feed("\x1b]2;Antigravity CLI · Review PR\x07");
+  // Open and close inside one chunk cancels out cleanly
+  feed("\x1b]2;⚑ 1 needs you · Antigravity CLI\x07\x1b]2;Antigravity CLI\x07");
+  // External reset (e.g. finishTurn) still lets a new prompt fire on the next turn
+  feed("\x1b]2;⚑ 1 needs you · Antigravity CLI\x07");
+  state = false;
+  feed("\x1b]2;⚑ 1 needs you · Antigravity CLI\x07");
+  assert.deepEqual(events, [true, false, true, true]);
 });
 
 test("Antigravity background tasks track start, completion wakeup, and kill", () => {
