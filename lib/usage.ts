@@ -3,19 +3,22 @@ import { db } from "./db.ts";
 type Tokens = { input: number; output: number; write5m: number; write1h: number; read: number };
 type Used = Tokens & { session: string; pull: string; model: string; at: string };
 
-// Dollars per million tokens on the Claude API, as of November 2026: input, output and a cache read. A cache
-// write costs 1.25 times the input price when kept five minutes, and twice when kept an hour.
+// Dollars per million tokens on the provider APIs, as of December 2026: input, output and a cache read.
+// On Claude, a cache write costs 1.25x input (5m) or 2x input (1h); Gemini uses implicit caching (no write fee).
 // ponytail: a table in the code. Read it from a setting when prices change often or other agents are added.
 const prices: Record<string, { input: number; output: number; read: number }> = {
   "claude-fable-5-2": { input: 8, output: 40, read: 0.2 },
   "claude-opus-5-5": { input: 4, output: 20, read: 0.2 },
   "claude-sonnet-5-5": { input: 2, output: 10, read: 0.1 },
   "claude-haiku-5-5": { input: 0.1, output: 0.5, read: 0.01 },
+  "gemini-4-carbon": { input: 4, output: 20, read: 0.2 },
+  "gemini-4-neon": { input: 3, output: 15, read: 0.15 },
+  "gemini-4-hydrogen": { input: 1.5, output: 7.5, read: 0.075 },
 };
 
 // What the tokens would cost through the API, or nothing for a model with no known price.
 function cost(model: string, tokens: Tokens) {
-  const price = prices[model];
+  const price = prices[model] ?? prices[model.replace(/-(?:low|medium|high|xhigh)$/, "")];
   if (!price) return null;
   return (
     (tokens.input * price.input +

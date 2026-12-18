@@ -26,10 +26,12 @@ function ProviderMark({ provider, className = "size-4" }: { provider: Provider; 
     <svg aria-hidden="true" viewBox={viewBox} className={`shrink-0 ${className} ${color}`}>
       {gradient && (
         <defs>
-          <linearGradient id={id} x1="0%" y1="100%" x2="80%" y2="0%">
+          <linearGradient id={id} x1="0.08" y1="1" x2="0.88" y2="0" gradientUnits="objectBoundingBox">
             <stop offset="0%" data-slot="antigravity-stop-1" />
-            <stop offset="65%" data-slot="antigravity-stop-2" />
-            <stop offset="100%" data-slot="antigravity-stop-3" />
+            <stop offset="55%" data-slot="antigravity-stop-1" />
+            <stop offset="72%" data-slot="antigravity-stop-2" />
+            <stop offset="86%" data-slot="antigravity-stop-3" />
+            <stop offset="100%" data-slot="antigravity-stop-4" />
           </linearGradient>
         </defs>
       )}

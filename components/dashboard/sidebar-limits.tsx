@@ -16,11 +16,20 @@ type Snapshot = Awaited<ReturnType<typeof usageLimits>>;
 const labels: Record<string, string> = {
   five_hour: "Session (5h)",
   seven_day: "Weekly",
-  "gemini-5h": "Gemini (5h)",
-  "gemini-weekly": "Gemini · Weekly",
-  "3p-5h": "3P (5h)",
-  "3p-weekly": "3P · Weekly",
+  "gemini-5h": "Session · Gemini",
+  "gemini-weekly": "Weekly · Gemini",
+  "3p-5h": "Session · Claude/GPT",
+  "3p-weekly": "Weekly · Claude/GPT",
 };
+
+const order = Object.keys(labels);
+const ordered = (rows: Limit[]) =>
+  rows.toSorted((a, b) => {
+    const ai = order.indexOf(a.window);
+    const bi = order.indexOf(b.window);
+    if (ai !== -1 || bi !== -1) return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
+    return a.window.localeCompare(b.window);
+  });
 
 const shortName = (window: string) =>
   labels[window] ??
@@ -37,12 +46,14 @@ const resetIn = (ms: number) => {
     const rest = minutes % 60;
     return rest ? `${hours}h ${rest}m` : `${hours}h`;
   }
-  return `${Math.round(hours / 24)}d`;
+  const days = Math.floor(hours / 24);
+  const rest = hours % 24;
+  return rest ? `${days}d ${rest}h` : `${days}d`;
 };
 
 const tone = (used: number) => (used >= 0.9 ? "text-coral" : used >= 0.7 ? "text-amber" : "text-ink-200");
 
-// Picks the two primary windows (inner 5h, outer weekly) for the concentric rings.
+// Picks the two primary windows (outer 5h session, inner weekly) for the concentric rings.
 function primary(provider: Provider, rows: Limit[], now: number) {
   const pct = (window: string) => {
     const row = rows.find((item) => item.window === window);
@@ -50,8 +61,8 @@ function primary(provider: Provider, rows: Limit[], now: number) {
     return row.resets > 0 && row.resets * 1000 < now ? 0 : row.used;
   };
   return provider === "claude"
-    ? { inner: pct("five_hour"), outer: pct("seven_day") }
-    : { inner: pct("gemini-5h"), outer: pct("gemini-weekly") };
+    ? { outer: pct("five_hour"), inner: pct("seven_day") }
+    : { outer: pct("gemini-5h"), inner: pct("gemini-weekly") };
 }
 
 function Arc({ r, used }: { r: number; used: number }) {
@@ -97,11 +108,13 @@ function ProviderRing({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const { name, tool } = providers[provider];
+  const heading = provider === "claude" ? tool : name;
   const { inner, outer } = primary(provider, rows, now);
+  const items = ordered(rows);
 
   return (
     <Popover>
-      <PopoverTrigger data-variant="ring" aria-label={`${name} subscription limits`} title={`${tool} limits`}>
+      <PopoverTrigger data-variant="ring" aria-label={`${heading} subscription limits`} title={`${heading} limits`}>
         <svg aria-hidden="true" viewBox="0 0 40 40" className="size-10">
           <Arc r={17} used={outer} />
           <Arc r={12.5} used={inner} />
@@ -114,12 +127,12 @@ function ProviderRing({
         <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
           <span className="flex items-center gap-2">
             <ProviderMark provider={provider} className="size-4" />
-            <PopoverTitle>{tool}</PopoverTitle>
+            <PopoverTitle>{heading}</PopoverTitle>
           </span>
           <Button
             data-variant="quiet"
             disabled={busy}
-            aria-label={`Refresh ${tool} limits`}
+            aria-label={`Refresh ${heading} limits`}
             onClick={async () => {
               setBusy(true);
               const failed = await checks[provider]().catch(() => ({ error: "The app did not answer." }));
@@ -137,11 +150,11 @@ function ProviderRing({
               {error}
             </p>
           )}
-          {rows.length === 0 ? (
+          {items.length === 0 ? (
             <p className="text-sm text-muted-foreground">Not checked yet. Press refresh to ask {tool}.</p>
           ) : (
             <ul className="flex flex-col gap-2.5">
-              {rows.map((row) => {
+              {items.map((row) => {
                 const over = row.resets > 0 && row.resets * 1000 < now;
                 const pct = over ? 0 : Math.round(row.used * 100);
                 return (
@@ -151,14 +164,14 @@ function ProviderRing({
                       data-variant="meter"
                       value={pct}
                       aria-label={shortName(row.window)}
-                      className={`w-16 shrink-0 ${tone(over ? 0 : row.used)}`}
+                      className={tone(over ? 0 : row.used)}
                     >
                       <ProgressTrack>
                         <ProgressIndicator />
                       </ProgressTrack>
                     </Progress>
-                    <span className="w-9 shrink-0 text-right tabular-nums">{pct}%</span>
-                    <span className="flex w-18 shrink-0 items-center justify-end gap-1 whitespace-nowrap text-xs text-subtle-foreground tabular-nums">
+                    <span className="w-10 shrink-0 text-right tabular-nums">{pct}%</span>
+                    <span className="flex w-20 shrink-0 items-center justify-end gap-1 whitespace-nowrap text-xs text-subtle-foreground tabular-nums">
                       {!over && row.resets > 0 && (
                         <>
                           <RotateCcwIcon aria-hidden="true" className="size-3 shrink-0" />

@@ -33,6 +33,7 @@
   --color-antigravity-blue: #4285f4;
   --color-antigravity-green: #34a853;
   --color-antigravity-yellow: #fbbc04;
+  --color-antigravity-red: #ea4335;
 
   --color-background: var(--color-ink-900);
   --color-sidebar: var(--color-ink-950);
@@ -567,10 +568,17 @@
   }
 
   [data-slot="popover-content"][data-variant="limits"] {
-    width: min(21rem, calc(100vw - 2rem));
+    width: min(27rem, calc(100vw - 2rem));
     max-width: none;
     padding: 0;
     gap: 0;
+    overflow-x: hidden;
+  }
+
+  [data-slot="popover-content"][data-variant="limits"] [data-slot="progress"] {
+    width: 5rem;
+    min-width: 0;
+    flex-shrink: 0;
   }
 
   [data-slot="antigravity-stop-1"] {
@@ -583,6 +591,10 @@
 
   [data-slot="antigravity-stop-3"] {
     stop-color: var(--color-antigravity-yellow);
+  }
+
+  [data-slot="antigravity-stop-4"] {
+    stop-color: var(--color-antigravity-red);
   }
 
   /* An event of a feed: its icon on a line that runs down to the next one, what happened beside it, the
