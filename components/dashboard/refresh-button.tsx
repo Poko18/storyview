@@ -27,7 +27,7 @@ function RefreshButton() {
       // A newer answer is in than the one the page was drawn from.
       if (now && stamp !== undefined && now.stamp > stamp) router.refresh();
       stamp = now?.stamp ?? stamp;
-      timer = setTimeout(ask, now?.refreshing ? 1500 : 5000);
+      timer = setTimeout(ask, now?.refreshing ? 750 : 5000);
     };
     timer = setTimeout(ask, 400);
     return () => {

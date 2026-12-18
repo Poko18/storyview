@@ -100,3 +100,15 @@ test("a read that is not a visit is not kept fresh behind the pages", async () =
   await new Promise((done) => setTimeout(done, 10));
   assert.equal(calls, 2, "a visit counts");
 });
+
+test("expire with a prefix only invalidates matching keys and forces their next full fetch", async () => {
+  let viewsCalls = 0;
+  let otherCalls = 0;
+  const newest = async () => "same";
+  assert.equal(await kept("views:abc", 60, async () => ++viewsCalls, true, newest), 1);
+  assert.equal(await kept("other:abc", 60, async () => ++otherCalls, true, newest), 1);
+  expire("views:");
+  // Matching key refetches even when `newest` reports the same version; unrelated key stays cached.
+  assert.equal(await kept("views:abc", 60, async () => ++viewsCalls, true, newest), 2);
+  assert.equal(await kept("other:abc", 60, async () => ++otherCalls, true, newest), 1);
+});
