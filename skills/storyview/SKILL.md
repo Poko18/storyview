@@ -34,6 +34,22 @@ leave. You never post to GitHub. The human edits your suggestions in the app and
    link. Later in the conversation, whenever something changes the review, write the whole object again and
    run step 5 again.
 
+## Multiple related pull requests
+
+When asked to review two or more connected pull requests together in one session (for example, an API change and
+its frontend consumer, or stacked changes):
+
+- Check how the pull requests fit together as well as each one on its own: shared contracts, types, payload shapes,
+  edge cases across boundaries, and merge or deploy order. Call out cross-PR dependencies, mismatches, or ordering
+  requirements in each review's `summary`, `reason`, and `check`.
+- Write a separate review JSON file for each pull request to its own
+  `~/.storyview/reviews/<owner>/<repository>/<number>.json` (lower case). Every `path`, `line`, `start`, and `end`
+  in a file must belong to that pull request's own diff.
+- Run step 5 (`save.mts`) once per pull request. In a session the Storyview app opened, skip step 5: the app reads
+  and saves every pull request's review file at the end of your turn.
+- Answer the reviewer in plain words summarizing findings across all pull requests, how they fit together, and the
+  verdict for each.
+
 ## Content
 
 ### Story

@@ -6,11 +6,12 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { ChevronsUpDownIcon, SparklesIcon } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useEffectEvent, useState } from "react";
-import { deleteWorktree, resumeSession, reviewStatus, startReview, stopReview } from "@/app/actions";
+import { deleteWorktree, resumeSession, reviewStatus, startReview, startReviewTogether, stopReview } from "@/app/actions";
 import { Checklist } from "@/components/dashboard/checklist";
 import { AgentIcon, AgentMark } from "@/components/dashboard/swatch";
-import { agents, defaultAgent, defaultModel, effortsOf, fitEffort, type Target } from "@/lib/agents";
+import { agents, defaultAgent, defaultModel, effortsOf, fitEffort, pullPage, pullShort, type Target } from "@/lib/agents";
 
 // A call to the app itself that got no answer: a restarted server, a new build, a dropped connection.
 const lost = () => ({ error: "The app did not answer. Reload the page and try again." });
@@ -126,6 +127,19 @@ function Run({ pull, state, onChange }: { pull: Target; state: Status | null; on
                   ? "Session ended"
                   : "No session yet"}
       </p>
+      {state?.together?.length ? (
+        <p className="text-muted-foreground">
+          Shared with{" "}
+          {state.together.map((name, index) => (
+            <span key={name}>
+              {index > 0 && ", "}
+              <Link href={pullPage(name)} className="text-lilac hover:underline">
+                {pullShort(name)}
+              </Link>
+            </span>
+          ))}
+        </p>
+      ) : null}
       {state?.running && !state?.asks && (
         <Progress aria-label="Agent at work">
           <ProgressTrack>
@@ -191,8 +205,8 @@ function Start({
   reuse?: boolean;
   // What the extra instructions start as.
   ask?: string;
-  // `queued` when none started yet: each waits for an agent to be free.
-  onStarted: (queued: boolean) => void;
+  // `queued` when none started yet: each waits for an agent to be free. `together` when one shared session started.
+  onStarted: (queued: boolean, together?: boolean) => void;
 }) {
   const [agent, setAgent] = useState(defaultAgent);
   const [model, setModel] = useState(defaultModel(defaultAgent));
@@ -201,7 +215,9 @@ function Start({
   const [starting, setStarting] = useState(false);
   const [extra, setExtra] = useState(ask ?? "");
   const [permissions, setPermissions] = useState("Auto");
+  const [together, setTogether] = useState(true);
   const modes = fix ? ["Ask me", "Auto"] : ["Read only", "Auto"];
+  const shared = pulls.length > 1 && !fix && together;
   const agentEfforts = effortsOf(agent, model);
 
   return (
@@ -224,9 +240,19 @@ function Start({
           <span className="text-sm text-muted-foreground">
             {fix
               ? `${reuse ? "It goes on in the session that reviewed this pull request: it" : "It"} changes the code in a worktree of your local clone, commits each fix and drafts the replies. You push and post.`
-              : "It reads the code in a worktree of your local clone, writes the story and suggests comments. Nothing is sent to GitHub."}
+              : shared
+                ? `One agent reviews all ${pulls.length} pull requests together, checks how they fit, and writes each review to its own page. Nothing is sent to GitHub.`
+                : "It reads the code in a worktree of your local clone, writes the story and suggests comments. Nothing is sent to GitHub."}
           </span>
         </p>
+        {pulls.length > 1 && !fix && (
+          <Pick
+            label="Sessions"
+            value={together ? "One session" : "Separate"}
+            options={["One session", "Separate"]}
+            onChange={(next) => setTogether(next === "One session")}
+          />
+        )}
         <Pick
           label="Agent"
           value={agent}
@@ -263,6 +289,17 @@ function Start({
           onClick={async () => {
             setStarting(true);
             const choice = { agent, model, effort, extra, auto: permissions === "Auto", fix };
+            if (shared) {
+              const answer = await startReviewTogether(pulls, choice).catch(lost);
+              setStarting(false);
+              if (answer && "error" in answer) {
+                setError(answer.error);
+                return;
+              }
+              setError("");
+              onStarted(Boolean(answer && "queued" in answer), true);
+              return;
+            }
             const answers = await Promise.all(pulls.map((pull) => startReview(pull, choice).catch(lost)));
             const problems = answers.flatMap((answer, at) =>
               answer && "error" in answer ? [`${pulls[at].repository} #${pulls[at].number}: ${answer.error}`] : [],
@@ -271,7 +308,7 @@ function Start({
             setError(problems.join("\n"));
             // The ones that started are running, whatever happened to the others.
             const started = answers.filter((answer) => !answer || "queued" in answer);
-            if (started.length) onStarted(started.every((answer) => answer && "queued" in answer));
+            if (started.length) onStarted(started.every((answer) => answer && "queued" in answer), false);
           }}
         >
           {fix ? "Start" : "Start review"}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answer, fitted } from "../lib/agent-output.ts";
+import { answer, answerMany, fitted } from "../lib/agent-output.ts";
 import { parse } from "../lib/diff.ts";
 import { described, remarkHtmlImages } from "../lib/images.ts";
 
@@ -216,4 +216,17 @@ test("remarkHtmlImages turns raw HTML <img> tags into markdown image nodes witho
     type: "code",
     value: '<img src="https://github.com/o/r/blob/sha/shot.png?raw=true">',
   });
+});
+
+test("answerMany extracts per-PR review objects keyed case-insensitively, bare or under reviews", () => {
+  const direct = answerMany(
+    'Looks good overall.\n```json\n{"Org/Api#10": {"summary": "API change"}, "Org/Web #20": {"summary": "UI change"}}\n```',
+  );
+  assert.deepEqual(direct.get("org/api#10"), { summary: "API change" });
+  assert.deepEqual(direct.get("org/web#20"), { summary: "UI change" });
+
+  const wrapped = answerMany(JSON.stringify({ reviews: { "Org/Api#10": { summary: "Wrapped" } } }));
+  assert.deepEqual(wrapped.get("org/api#10"), { summary: "Wrapped" });
+
+  assert.equal(answerMany("No JSON here.").size, 0);
 });

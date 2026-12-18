@@ -288,9 +288,10 @@ function ReviewRows({ rows, me, sort, onSort, picked, onToggle }: { rows: PullRe
               repository: row.repository.split("/")[1],
               number: row.number,
             }))}
-            onStarted={() => {
-              // One review is followed in its session. Several show as "Agent at work" in the list.
-              if (asked.length === 1) router.push(`/pulls/${asked[0].repository}/${asked[0].number}`);
+            onStarted={(queued, together) => {
+              // One review or one shared session is followed in its session. Separate runs show as "Agent at work" in the list.
+              if (asked.length === 1 || (together && !queued))
+                router.push(`/pulls/${asked[0].repository}/${asked[0].number}`);
               else router.refresh();
               setAsked([]);
               setChecked([]);
