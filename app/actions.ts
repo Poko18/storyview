@@ -8,6 +8,7 @@ import { pullName, pullOf, type Target } from "@/lib/agents";
 import {
   active,
   agentState,
+  availableProviders,
   cleanup,
   freed,
   heads,
@@ -495,12 +496,16 @@ async function askCodexLimits() {
 }
 
 async function usageLimits() {
-  return {
-    now: Date.now(),
-    claude: limits("claude"),
-    antigravity: limits("antigravity"),
-    codex: limits("codex"),
-  };
+  const claude = limits("claude");
+  const antigravity = limits("antigravity");
+  const codex = limits("codex");
+  const installed = new Set(availableProviders());
+  const providers = (["claude", "antigravity", "codex"] as const).filter(
+    (name) =>
+      installed.has(name) ||
+      (name === "claude" ? claude : name === "antigravity" ? antigravity : codex).length > 0,
+  );
+  return { now: Date.now(), providers, claude, antigravity, codex };
 }
 
 async function endScan(id: number) {

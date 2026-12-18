@@ -549,14 +549,14 @@
     max-width: none;
   }
 
-  /* Compact concentric subscription limit rings in the sidebar rail. */
+  /* Compact concentric subscription limit rings in the sidebar dock and collapsed rail. */
   [data-slot="popover-trigger"][data-variant="ring"] {
     position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: calc(var(--ui-spacing) * 10);
-    height: calc(var(--ui-spacing) * 10);
+    width: calc(var(--ui-spacing) * 8.5);
+    height: calc(var(--ui-spacing) * 8.5);
     padding: 0;
     border: none;
     border-radius: 9999px;
@@ -564,7 +564,7 @@
   }
 
   [data-slot="popover-trigger"][data-variant="ring"]:hover {
-    background: var(--color-surface);
+    background: var(--color-raised);
   }
 
   [data-slot="popover-content"][data-variant="limits"] {
