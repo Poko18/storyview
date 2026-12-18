@@ -53,4 +53,52 @@ function described(text: string) {
   );
 }
 
-export { GITHUB_IMAGE, SHOT, described, fetchImage, imageHeaders, shown };
+const unescapeHtml = (value: string) =>
+  value
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">");
+
+type MdNode = { type: string; value?: string; url?: string; alt?: string; children?: MdNode[] };
+
+// Turns raw HTML `<img>` tags in GitHub markdown (resized screenshots, images inside tables) into standard
+// markdown image nodes without enabling arbitrary HTML rendering.
+function remarkHtmlImages() {
+  const blockParents = new Set(["root", "blockquote", "listItem"]);
+  const walk = (node: MdNode) => {
+    if (!node.children) return;
+    const next: MdNode[] = [];
+    for (const child of node.children) {
+      if (child.type === "html" && child.value) {
+        const stripped = child.value
+          .replace(/<img\b[^>]*>/gi, "")
+          .replace(/<\/?p(?:\s[^>]*)?>/gi, "")
+          .replace(/<br\s*\/?>/gi, "")
+          .trim();
+        if (!stripped) {
+          const imgs: MdNode[] = [];
+          for (const [, attrs] of child.value.matchAll(/<img\b([^>]*)>/gi)) {
+            const src = attrs.match(/\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))/i);
+            const url = unescapeHtml(src?.[1] ?? src?.[2] ?? src?.[3] ?? "");
+            if (!url) continue;
+            const altMatch = attrs.match(/\balt\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+            imgs.push({ type: "image", url, alt: unescapeHtml(altMatch?.[1] ?? altMatch?.[2] ?? "") });
+          }
+          if (imgs.length) {
+            if (blockParents.has(node.type)) next.push({ type: "paragraph", children: imgs });
+            else next.push(...imgs);
+            continue;
+          }
+        }
+      }
+      walk(child);
+      next.push(child);
+    }
+    node.children = next;
+  };
+  return walk;
+}
+
+export { GITHUB_IMAGE, SHOT, described, fetchImage, imageHeaders, remarkHtmlImages, shown };

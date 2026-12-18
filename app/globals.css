@@ -330,6 +330,28 @@
       font-size: 0.875rem;
       line-height: 1.5rem;
     }
+
+    & table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    & :is(th, td) {
+      border-bottom: 1px solid var(--color-border);
+      padding: calc(var(--ui-spacing) * 2.5) calc(var(--ui-spacing) * 3);
+      text-align: left;
+      vertical-align: top;
+    }
+
+    & th {
+      color: var(--color-foreground);
+      font-weight: 500;
+    }
+
+    & td img {
+      max-width: min(100%, 26rem);
+      height: auto;
+    }
   }
 
   /* A proposed replacement of one line, as GitHub shows it. */

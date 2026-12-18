@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { answer, fitted } from "../lib/agent-output.ts";
 import { parse } from "../lib/diff.ts";
-import { described } from "../lib/images.ts";
+import { described, remarkHtmlImages } from "../lib/images.ts";
 
 const lines = { "app/job.py": parse("@@ -1,3 +1,3 @@\n a\n-old\n+b\n c") };
 
@@ -173,4 +173,47 @@ test("the images GitHub keeps are found in a description, once each", () => {
     { src: "https://github.com/o/r/blob/a/p.png?raw=true", alt: "plot" },
     { src: "https://github.com/user-attachments/assets/abc-1", alt: "the form" },
   ]);
+});
+
+test("remarkHtmlImages turns raw HTML <img> tags into markdown image nodes without touching other HTML", () => {
+  const tree = {
+    type: "root",
+    children: [
+      {
+        type: "tableCell",
+        children: [
+          {
+            type: "html",
+            value:
+              '<img src="https://github.com/o/r/blob/sha/shot.png?raw=true&amp;v=1" alt="Clone &amp; run" width="420">',
+          },
+        ],
+      },
+      {
+        type: "html",
+        value: '<p align="center"><img src="https://github.com/user-attachments/assets/abc" alt="Centered" /></p>',
+      },
+      {
+        type: "html",
+        value: "<script>alert(1)</script>",
+      },
+      {
+        type: "code",
+        value: '<img src="https://github.com/o/r/blob/sha/shot.png?raw=true">',
+      },
+    ],
+  };
+  remarkHtmlImages()(tree);
+  assert.deepEqual(tree.children[0].children, [
+    { type: "image", url: "https://github.com/o/r/blob/sha/shot.png?raw=true&v=1", alt: "Clone & run" },
+  ]);
+  assert.deepEqual(tree.children[1], {
+    type: "paragraph",
+    children: [{ type: "image", url: "https://github.com/user-attachments/assets/abc", alt: "Centered" }],
+  });
+  assert.deepEqual(tree.children[2], { type: "html", value: "<script>alert(1)</script>" });
+  assert.deepEqual(tree.children[3], {
+    type: "code",
+    value: '<img src="https://github.com/o/r/blob/sha/shot.png?raw=true">',
+  });
 });
