@@ -43,6 +43,10 @@ test("the cost follows the price of each kind of token", () => {
   const million = { input: 1e6, output: 1e6, write5m: 1e6, write1h: 1e6, read: 1e6 };
   // Opus 5.5: 4 in, 20 out, 5 for a short write, 8 for a long one, 0.2 for a read.
   assert.equal(cost("claude-opus-5-5", million), 37.2);
+  // Gemini 4 Neon (effort-suffixed slug): 3 in, 15 out, 0.15 cache read, no cache writes.
+  assert.equal(cost("gemini-4-neon-medium", { input: 1e6, output: 1e6, write5m: 0, write1h: 0, read: 1e6 }), 18.15);
+  assert.equal(cost("gemini-4-carbon-high", { input: 1e6, output: 1e6, write5m: 0, write1h: 0, read: 1e6 }), 24.2);
+  assert.equal(cost("gemini-4-hydrogen-xhigh", { input: 1e6, output: 1e6, write5m: 0, write1h: 0, read: 1e6 }), 9.075);
   assert.equal(cost("some-other-model", million), null);
 });
 
