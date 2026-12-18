@@ -64,7 +64,7 @@ type PullNode = {
   reviewRequests: Requests;
   latestOpinionatedReviews: Opinions;
   writers: Opinions;
-  reviews: { totalCount: number };
+  reviews: { totalCount: number; nodes?: Opinions["nodes"] };
   reviewThreads: { totalCount: number; nodes: { isResolved: boolean }[] };
   commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
 };
@@ -239,9 +239,14 @@ const verdictOf = (node: {
           ? (reviewStates[node.reviewDecision] ?? "none")
           : decided(node.writers);
 
-// Who was asked and has not answered, then the latest answer of each who has. A team GitHub hides from this token
-// comes back as null.
-const reviewersOf = (node: { reviewRequests: Requests; latestOpinionatedReviews: Opinions }): Reviewer[] =>
+// Who was asked and has not answered, then the latest answer of each who has (including comments-only reviews
+// by non-authors). A team GitHub hides from this token comes back as null.
+const reviewersOf = (node: {
+  author?: { login: string } | null;
+  reviewRequests: Requests;
+  latestOpinionatedReviews: Opinions;
+  reviews?: { nodes?: Opinions["nodes"] };
+}): Reviewer[] =>
   [
     ...node.reviewRequests.nodes.flatMap(({ requestedReviewer: reviewer }) =>
       reviewer
@@ -253,6 +258,14 @@ const reviewersOf = (node: { reviewRequests: Requests; latestOpinionatedReviews:
       avatar: review.author?.avatarUrl ?? "",
       state: review.state,
     })),
+    ...(node.reviews?.nodes ?? [])
+      .toReversed()
+      .filter((review) => review.state === "COMMENTED" && review.author?.login && review.author.login !== node.author?.login)
+      .map((review) => ({
+        login: review.author!.login,
+        avatar: review.author!.avatarUrl ?? "",
+        state: "COMMENTED",
+      })),
   ].filter((reviewer, index, all) => all.findIndex((other) => other.login === reviewer.login) === index);
 
 async function list(token: string, filter: string, first: number) {
@@ -278,7 +291,7 @@ async function list(token: string, filter: string, first: number) {
             }
             latestOpinionatedReviews(first: 20) { nodes { state author { login avatarUrl } } }
             writers: latestOpinionatedReviews(first: 20, writersOnly: true) { nodes { state } }
-            reviews(first: 1) { totalCount }
+            reviews(last: 30) { totalCount nodes { state author { login avatarUrl } } }
             reviewThreads(first: 100) { totalCount nodes { isResolved } }
             commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
           }
@@ -1169,6 +1182,7 @@ export {
   openedOn,
   people,
   pullViews,
+  reviewersOf,
   since,
   token,
   viewer,

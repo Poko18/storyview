@@ -9,6 +9,7 @@ import { NavLink } from "./home-link";
 import { LiveCount, LiveList, LiveNav, type Kind } from "./live";
 import { Bone } from "./skeletons";
 import { OrgSwitcher } from "./org-switcher";
+import { SidebarLimits } from "./sidebar-limits";
 
 const collapsedHidden = "group-data-collapsed/sidebar:hidden";
 // The pages that list something under themselves.
@@ -104,6 +105,8 @@ function Sidebar() {
           </div>
         ))}
       </LiveNav>
+
+      <SidebarLimits />
 
       <Suspense fallback={<Bone className="h-10 shrink-0" />}>
         <Footer />

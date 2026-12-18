@@ -9,7 +9,7 @@ import { ChevronsUpDownIcon, SparklesIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { deleteWorktree, resumeSession, reviewStatus, startReview, stopReview } from "@/app/actions";
 import { Checklist } from "@/components/dashboard/checklist";
-import { AgentMark } from "@/components/dashboard/swatch";
+import { AgentIcon, AgentMark } from "@/components/dashboard/swatch";
 import { agents, defaultAgent, defaultModel, effortsOf, fitEffort, type Target } from "@/lib/agents";
 
 // A call to the app itself that got no answer: a restarted server, a new build, a dropped connection.
@@ -19,24 +19,34 @@ function Pick({
   label,
   value,
   options,
+  icon,
   onChange,
 }: {
   label: string;
   value: string;
   options: string[];
+  icon?: (option: string) => React.ReactNode;
   onChange: (next: string) => void;
 }) {
   return (
     <Select value={value} onValueChange={(next) => onChange(next as string)} items={options}>
       <SelectTrigger aria-label={label} className="w-auto">
         <span className="text-muted-foreground">{label}</span>
+        {icon?.(value)}
         <SelectValue />
         <ChevronsUpDownIcon aria-hidden="true" className="size-4 text-subtle-foreground" />
       </SelectTrigger>
       <SelectContent>
         {options.map((option) => (
           <SelectItem key={option} value={option}>
-            {option}
+            {icon ? (
+              <span className="flex items-center gap-2">
+                {icon(option)}
+                {option}
+              </span>
+            ) : (
+              option
+            )}
           </SelectItem>
         ))}
       </SelectContent>
@@ -217,6 +227,7 @@ function Start({
           label="Agent"
           value={agent}
           options={Object.keys(agents)}
+          icon={(option) => <AgentIcon agent={option} className="size-4" />}
           onChange={(next) => {
             const nextModel = defaultModel(next);
             setAgent(next);

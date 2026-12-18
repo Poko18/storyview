@@ -2,6 +2,7 @@
 
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { agents, defaultAgent, defaultModel, effortsOf, fitEffort } from "@/lib/agents";
+import { AgentIcon } from "./swatch";
 
 type Row = readonly [label: string, options: readonly string[], value: string, change: (next: string) => void];
 
@@ -40,7 +41,14 @@ function Choices({ rows }: { rows: Row[] }) {
         <SegmentedControlIndicator />
         {options.map((option) => (
           <SegmentedControlItem key={option} value={option}>
-            {option}
+            {label === "Agent" ? (
+              <span className="flex items-center gap-1.5">
+                <AgentIcon agent={option} className="size-3.5" />
+                {option}
+              </span>
+            ) : (
+              option
+            )}
           </SegmentedControlItem>
         ))}
       </SegmentedControl>

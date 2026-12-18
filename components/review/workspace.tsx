@@ -5,7 +5,7 @@ import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Input } from "@ui-sdk/react/input";
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
-import { BotIcon, ChevronDownIcon, ChevronRightIcon, FileIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, FileIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import {
@@ -22,7 +22,7 @@ import { ChangedFile } from "@/components/dashboard/changed-file";
 import { Diff } from "@/components/dashboard/diff";
 import type { Target } from "@/lib/agents";
 import { parse } from "@/lib/diff";
-import { Swatch } from "@/components/dashboard/swatch";
+import { AgentIcon, Swatch } from "@/components/dashboard/swatch";
 import type { ChangedFile as File } from "@/lib/github";
 import type { Draft, Review, Risk, Sent, Verdict } from "@/lib/review";
 import { Feedback } from "./feedback";
@@ -382,7 +382,7 @@ function Workspace({
       {review ? (
         <section aria-label="Agent review" className="flex flex-col rounded-2xl border border-border bg-surface">
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 text-sm text-muted-foreground">
-            <BotIcon aria-hidden="true" className="size-4 shrink-0" />
+            <AgentIcon agent={review.agent} className="size-4" />
             <span>
               Reviewed by <span className="text-foreground">{review.agent}</span> · {review.model} · {review.effort}{" "}
               effort · at <code className="font-mono">{review.head}</code>

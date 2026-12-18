@@ -1,5 +1,7 @@
-import { HourglassIcon, LoaderCircleIcon, MessageCircleQuestionIcon } from "lucide-react";
+import { BotIcon, HourglassIcon, LoaderCircleIcon, MessageCircleQuestionIcon } from "lucide-react";
+import { useId } from "react";
 import { agentStates } from "./data";
+import { providerOf, providers, type Provider } from "./providers";
 
 function Swatch({ className, square }: { className: string; square?: boolean }) {
   return (
@@ -17,4 +19,29 @@ function AgentMark({ state }: { state: string }) {
   return <Swatch className={agentStates[state].swatch} />;
 }
 
-export { AgentMark, Swatch };
+function ProviderMark({ provider, className = "size-4" }: { provider: Provider; className?: string }) {
+  const id = useId();
+  const { viewBox, mark, color, gradient } = providers[provider];
+  return (
+    <svg aria-hidden="true" viewBox={viewBox} className={`shrink-0 ${className} ${color}`}>
+      {gradient && (
+        <defs>
+          <linearGradient id={id} x1="0%" y1="100%" x2="80%" y2="0%">
+            <stop offset="0%" data-slot="antigravity-stop-1" />
+            <stop offset="65%" data-slot="antigravity-stop-2" />
+            <stop offset="100%" data-slot="antigravity-stop-3" />
+          </linearGradient>
+        </defs>
+      )}
+      <path d={mark} fill={gradient ? `url(#${id})` : "currentColor"} />
+    </svg>
+  );
+}
+
+function AgentIcon({ agent, className = "size-4" }: { agent?: string; className?: string }) {
+  const provider = providerOf(agent);
+  if (!provider) return <BotIcon aria-hidden="true" className={`shrink-0 ${className}`} />;
+  return <ProviderMark provider={provider} className={className} />;
+}
+
+export { AgentIcon, AgentMark, ProviderMark, Swatch };

@@ -22,6 +22,7 @@ import { Listing } from "./use-param";
 const answers: Record<string, { label: string; border: string }> = {
   APPROVED: { label: "approved", border: "border-mint" },
   CHANGES_REQUESTED: { label: "requested changes", border: "border-coral" },
+  COMMENTED: { label: "commented", border: "border-ink-500" },
 };
 
 type Group = {

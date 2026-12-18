@@ -27,6 +27,7 @@ const sessions = new Map<
 const { agentState, applyAgyRow, due, enqueue, launch, narrate, onFree, queued, requeue, reserve, wait } = await import(
   "../lib/agent.ts"
 );
+const { reviewersOf } = await import("../lib/github.ts");
 
 const pr = (number: number) => ({ owner: "o", repository: "r", number });
 const choice = { agent: "Claude Code", model: "Opus 5.5", effort: "High" };
@@ -185,4 +186,26 @@ test("Antigravity background tasks track start, completion wakeup, and kill", ()
     running,
   );
   assert.equal(running.size, 0);
+});
+
+test("reviewersOf keeps non-author COMMENTED reviewers behind pending and opinionated reviews", () => {
+  const reviewers = reviewersOf({
+    author: { login: "alice" },
+    reviewRequests: { nodes: [{ requestedReviewer: { login: "bob", avatarUrl: "b.png" } }] },
+    latestOpinionatedReviews: {
+      nodes: [{ state: "APPROVED", author: { login: "carol", avatarUrl: "c.png" } }],
+    },
+    reviews: {
+      nodes: [
+        { state: "COMMENTED", author: { login: "alice", avatarUrl: "a.png" } },
+        { state: "COMMENTED", author: { login: "carol", avatarUrl: "c.png" } },
+        { state: "COMMENTED", author: { login: "dave", avatarUrl: "d.png" } },
+      ],
+    },
+  });
+  assert.deepEqual(reviewers, [
+    { login: "bob", avatar: "b.png", state: "PENDING" },
+    { login: "carol", avatar: "c.png", state: "APPROVED" },
+    { login: "dave", avatar: "d.png", state: "COMMENTED" },
+  ]);
 });
