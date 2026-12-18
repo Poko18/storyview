@@ -121,12 +121,12 @@ function ProviderRing({
   return (
     <Popover>
       <PopoverTrigger data-variant="ring" aria-label={`${heading} subscription limits`} title={`${heading} limits`}>
-        <svg aria-hidden="true" viewBox="0 0 40 40" className="size-10">
+        <svg aria-hidden="true" viewBox="0 0 40 40" className="size-8">
           <Arc r={17} used={outer} />
           <Arc r={12.5} used={inner} />
         </svg>
         <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <ProviderMark provider={provider} className="size-4" />
+          <ProviderMark provider={provider} className="size-3.5" />
         </span>
       </PopoverTrigger>
       <PopoverContent data-variant="limits" side="right" align="end" sideOffset={10}>
@@ -224,21 +224,33 @@ function SidebarLimits() {
   }, []);
 
   const now = data?.now ?? 0;
+  const visible = data?.providers ?? [];
+  if (!visible.length) return null;
 
   return (
     <section
       aria-label="Subscription limits"
-      className="flex items-center gap-2 border-t border-border pt-3 group-data-collapsed/sidebar:flex-col group-data-collapsed/sidebar:items-center"
+      className="border-t border-border pt-3 group-data-collapsed/sidebar:flex group-data-collapsed/sidebar:flex-col group-data-collapsed/sidebar:items-center group-data-collapsed/sidebar:gap-1.5"
     >
-      {(["claude", "antigravity", "codex"] as const).map((provider) => (
-        <ProviderRing
-          key={provider}
-          provider={provider}
-          rows={data?.[provider] ?? []}
-          now={now}
-          onRefresh={load}
-        />
-      ))}
+      <div className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-surface py-1.5 pr-2 pl-3 group-data-collapsed/sidebar:contents">
+        <div className="flex min-w-0 flex-col group-data-collapsed/sidebar:hidden">
+          <span className="text-xs font-medium tracking-widest text-subtle-foreground uppercase">Limits</span>
+          <span className="text-xs text-muted-foreground">
+            {visible.length === 1 ? "1 agent" : `${visible.length} agents`}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-1 group-data-collapsed/sidebar:flex-col group-data-collapsed/sidebar:gap-1.5">
+          {visible.map((provider) => (
+            <ProviderRing
+              key={provider}
+              provider={provider}
+              rows={data?.[provider] ?? []}
+              now={now}
+              onRefresh={load}
+            />
+          ))}
+        </div>
+      </div>
     </section>
   );
 }

@@ -1,7 +1,7 @@
 import "server-only";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, closeSync, constants, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { accessSync, chmodSync, closeSync, constants, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { cp, lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -1895,11 +1895,28 @@ async function heads(): ReturnType<typeof pullHeads> {
   return personal ? pullHeads(personal, pulls).catch(() => ({})) : {};
 }
 
+// Whether an executable `name` exists on PATH, checked without spawning a shell.
+function onPath(name: string) {
+  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+    if (!dir) continue;
+    try {
+      accessSync(path.join(dir, name), constants.X_OK);
+      return true;
+    } catch {}
+  }
+  return false;
+}
+
+const providerBin = { claude: "claude", antigravity: "agy", codex: "codex" } as const;
+const availableProviders = () =>
+  (Object.keys(providerBin) as (keyof typeof providerBin)[]).filter((key) => onPath(providerBin[key]));
+
 export {
   agentState,
   agyPromptWatcher,
   applyAgyRow,
   applyCodexRow,
+  availableProviders,
   codexPromptWatcher,
   due,
   enqueue,
