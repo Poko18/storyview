@@ -6,7 +6,7 @@ import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progre
 import { ChevronRightIcon, RefreshCwIcon, RotateCcwIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { askAgyLimits, askLimits, usageLimits } from "@/app/actions";
+import { askAgyLimits, askCodexLimits, askLimits, usageLimits } from "@/app/actions";
 import type { Limit } from "@/lib/usage";
 import { providers, type Provider } from "./providers";
 import { ProviderMark } from "./swatch";
@@ -16,6 +16,8 @@ type Snapshot = Awaited<ReturnType<typeof usageLimits>>;
 const labels: Record<string, string> = {
   five_hour: "Session (5h)",
   seven_day: "Weekly",
+  weekly: "Weekly",
+  monthly: "Monthly",
   "gemini-5h": "Session · Gemini",
   "gemini-weekly": "Weekly · Gemini",
   "3p-5h": "Session · Claude/GPT",
@@ -60,9 +62,12 @@ function primary(provider: Provider, rows: Limit[], now: number) {
     if (!row) return 0;
     return row.resets > 0 && row.resets * 1000 < now ? 0 : row.used;
   };
-  return provider === "claude"
-    ? { outer: pct("five_hour"), inner: pct("seven_day") }
-    : { outer: pct("gemini-5h"), inner: pct("gemini-weekly") };
+  if (provider === "claude") return { outer: pct("five_hour"), inner: pct("seven_day") };
+  if (provider === "antigravity") return { outer: pct("gemini-5h"), inner: pct("gemini-weekly") };
+  const items = ordered(rows);
+  const first = items[0] ? pct(items[0].window) : 0;
+  const second = items[1] ? pct(items[1].window) : 0;
+  return { outer: first, inner: second };
 }
 
 function Arc({ r, used }: { r: number; used: number }) {
@@ -92,6 +97,7 @@ function Arc({ r, used }: { r: number; used: number }) {
 const checks: Record<Provider, () => Promise<{ error: string } | undefined>> = {
   claude: askLimits,
   antigravity: askAgyLimits,
+  codex: askCodexLimits,
 };
 
 function ProviderRing({
@@ -224,7 +230,7 @@ function SidebarLimits() {
       aria-label="Subscription limits"
       className="flex items-center gap-2 border-t border-border pt-3 group-data-collapsed/sidebar:flex-col group-data-collapsed/sidebar:items-center"
     >
-      {(["claude", "antigravity"] as const).map((provider) => (
+      {(["claude", "antigravity", "codex"] as const).map((provider) => (
         <ProviderRing
           key={provider}
           provider={provider}

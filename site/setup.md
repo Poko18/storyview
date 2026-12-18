@@ -22,8 +22,7 @@ gh auth status      # the GitHub CLI, signed in
 - `gh` missing: ask them to install the GitHub CLI from https://cli.github.com.
 - `gh` not signed in: ask them to run `gh auth login` themselves. Do not run it for them.
 
-For agent reviews inside the app, Storyview also needs Claude Code installed and signed in (`claude --version`). If it
-is missing, say so: the app still works for reading pull requests, and the review skill works from your own session.
+For agent reviews inside the app, Storyview uses any signed-in coding CLI you already have: Claude Code (`claude`), Antigravity (`agy`), or Codex (`codex`). If none is installed, say so: the app still works for reading pull requests, and the review skill works from your own session.
 
 ## 2. Get the code
 

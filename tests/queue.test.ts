@@ -24,8 +24,22 @@ const sessions = new Map<
   { busy: boolean; ended?: boolean; asks?: boolean; prompting?: boolean; background?: Map<string, string> }
 >();
 (globalThis as { reviewSessions?: typeof sessions }).reviewSessions = sessions;
-const { agentState, agyPromptWatcher, applyAgyRow, due, enqueue, launch, narrate, onFree, queued, requeue, reserve, wait } =
-  await import("../lib/agent.ts");
+const {
+  agentState,
+  agyPromptWatcher,
+  applyAgyRow,
+  applyCodexRow,
+  codexPromptWatcher,
+  due,
+  enqueue,
+  launch,
+  narrate,
+  onFree,
+  queued,
+  requeue,
+  reserve,
+  wait,
+} = await import("../lib/agent.ts");
 const { reviewersOf } = await import("../lib/github.ts");
 
 const pr = (number: number) => ({ owner: "o", repository: "r", number });
@@ -143,6 +157,67 @@ test("agyPromptWatcher detects Antigravity permission prompts across split PTY c
   state = false;
   feed("\x1b]2;⚑ 1 needs you · Antigravity CLI\x07");
   assert.deepEqual(events, [true, false, true, true]);
+});
+
+test("Codex launches with model, reasoning effort, and read-only or auto sandbox flags", async () => {
+  const ro = await launch("GPT-6.3 Astra", "XHigh", false, "Codex");
+  assert.equal(ro.command, "codex");
+  assert.equal(ro.flags[ro.flags.indexOf("-m") + 1], "gpt-6.3-astra");
+  assert.ok(ro.flags.includes("model_reasoning_effort=xhigh"));
+  assert.equal(ro.flags[ro.flags.indexOf("-s") + 1], "read-only");
+  assert.ok(!ro.flags.includes("--approve-for-me"));
+  assert.equal(ro.settingsFile, undefined);
+  const edits = await launch("GPT-6 Luna", "High", true, "Codex");
+  assert.ok(edits.flags.includes("--approve-for-me"));
+  assert.ok(!edits.flags.includes("-s"));
+  await assert.rejects(launch("GPT-6 Luna", "Ultra", false, "Codex"), /Unknown agent, model or effort/);
+});
+
+test("Codex rollout rows and OSC 7501 status track tool calls, turns, and permission prompts", () => {
+  const session: { busy: boolean; asks?: boolean; prompting?: boolean; tools: number; last?: string } = {
+    busy: false,
+    tools: 0,
+  };
+  applyCodexRow({ type: "event_msg", payload: { type: "task_started" } }, session);
+  assert.equal(session.busy, true);
+  applyCodexRow(
+    {
+      type: "response_item",
+      payload: { type: "function_call", name: "shell", arguments: '{"cmd":"git diff --stat"}' },
+    },
+    session,
+  );
+  assert.equal(session.tools, 1);
+  assert.equal(session.last, "shell git diff --stat");
+  assert.deepEqual(
+    applyCodexRow({ type: "event_msg", payload: { type: "task_complete", last_agent_message: "All good." } }, session),
+    { done: "All good." },
+  );
+  session.busy = true;
+  session.prompting = true;
+  assert.deepEqual(applyCodexRow({ type: "event_msg", payload: { type: "turn_aborted" } }, session), {
+    aborted: true,
+  });
+  assert.equal(session.busy, false);
+  assert.equal(session.prompting, false);
+
+  const events: boolean[] = [];
+  let state = false;
+  const feed = codexPromptWatcher(
+    (prompting) => {
+      state = prompting;
+      events.push(prompting);
+    },
+    () => state,
+  );
+  feed("\x1b]7501;state=working:app=codex\x1b\\");
+  feed("chunk\x1b]7501;state=blocked:app=cod");
+  feed("ex:kind=permission\x1b\\");
+  feed("\x1b]7501;state=blocked:app=other\x1b\\");
+  feed("\x1b]7501;state=clear\x1b\\");
+  feed("\x1b]7501;state=blocked:app=codex:kind=permission\x1b\\");
+  feed("\x1b]7501;state=working:app=codex\x1b\\");
+  assert.deepEqual(events, [true, false, true, false]);
 });
 
 test("Antigravity background tasks track start, completion wakeup, and kill", () => {

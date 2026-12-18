@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 process.env.STORYVIEW_DB = ":memory:";
-const { cost, limits, saveAgyLimits, saveLimits, saveUsage, tally, used } = await import("../lib/usage.ts");
+const { cost, limits, saveAgyLimits, saveCodexLimitsFromTranscript, saveLimits, saveUsage, tally, used } = await import(
+  "../lib/usage.ts"
+);
 
 const answer = (id: string, model: string, usage: object, timestamp = "2026-12-09T10:00:00Z") =>
   JSON.stringify({ type: "assistant", timestamp, message: { id, model, usage } });
@@ -47,6 +49,8 @@ test("the cost follows the price of each kind of token", () => {
   assert.equal(cost("gemini-4-neon-medium", { input: 1e6, output: 1e6, write5m: 0, write1h: 0, read: 1e6 }), 18.15);
   assert.equal(cost("gemini-4-carbon-high", { input: 1e6, output: 1e6, write5m: 0, write1h: 0, read: 1e6 }), 24.2);
   assert.equal(cost("gemini-4-hydrogen-xhigh", { input: 1e6, output: 1e6, write5m: 0, write1h: 0, read: 1e6 }), 9.075);
+  assert.equal(cost("gpt-6.3-astra", { input: 1e6, output: 1e6, write5m: 0, write1h: 0, read: 1e6 }), 48.4);
+  assert.equal(cost("gpt-6-luna", { input: 1e6, output: 1e6, write5m: 0, write1h: 0, read: 1e6 }), 0.61);
   assert.equal(cost("some-other-model", million), null);
 });
 
@@ -125,4 +129,53 @@ test("Claude and Antigravity subscription limits stay separated by provider", ()
   assert.equal(agy[1].window, "gemini-weekly");
   assert.equal(agy[1].used, 0);
   assert.equal(agy[1].resets, 0);
+
+  const codexRollout = [
+    JSON.stringify({ type: "turn_context", payload: { model: "gpt-6-luna" } }),
+    JSON.stringify({
+      type: "token_usage_record",
+      timestamp: "2026-12-18T12:00:00Z",
+      payload: {
+        response_id: "resp_1",
+        usage: { input_tokens: 10000, cached_input_tokens: 6000, cache_write_input_tokens: 0, output_tokens: 200 },
+      },
+    }),
+    // Duplicate response_id is counted once.
+    JSON.stringify({
+      type: "token_usage_record",
+      timestamp: "2026-12-18T12:00:01Z",
+      payload: {
+        response_id: "resp_1",
+        usage: { input_tokens: 10000, cached_input_tokens: 6000, cache_write_input_tokens: 0, output_tokens: 200 },
+      },
+    }),
+    JSON.stringify({
+      type: "event_msg",
+      payload: {
+        type: "token_count",
+        rate_limits: {
+          primary: { used_percent: 12, window_minutes: 300, resets_at: 1800001000 },
+          secondary: { used_percent: 45, window_minutes: 10080, resets_at: 1800500000 },
+        },
+      },
+    }),
+  ].join("\n");
+  assert.deepEqual(tally(codexRollout), [
+    {
+      model: "gpt-6-luna",
+      input: 4000,
+      output: 200,
+      write5m: 0,
+      write1h: 0,
+      read: 6000,
+      at: "2026-12-18T12:00:01Z",
+    },
+  ]);
+  saveCodexLimitsFromTranscript(codexRollout);
+  const codexLimits = limits("codex");
+  assert.equal(codexLimits.length, 2);
+  assert.equal(codexLimits[0].window, "five_hour");
+  assert.ok(Math.abs(codexLimits[0].used - 0.12) < 1e-9);
+  assert.equal(codexLimits[1].window, "weekly");
+  assert.ok(Math.abs(codexLimits[1].used - 0.45) < 1e-9);
 });

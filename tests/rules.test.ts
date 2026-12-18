@@ -87,4 +87,20 @@ test("a rule can pick Antigravity with Neon in High or XHigh effort and refuses 
     /Unknown/,
   );
   for (const rule of rules()) removeRule(rule.id);
+  saveRule({
+    name: "Codex Astra",
+    repositories: ["acme/api"],
+    start: true,
+    agent: "Codex",
+    model: "GPT-6.3 Astra",
+    effort: "XHigh",
+    auto: false,
+  });
+  assert.deepEqual(starter(api, "ana"), {
+    agent: "Codex",
+    model: "GPT-6.3 Astra",
+    effort: "XHigh",
+    auto: false,
+  });
+  for (const rule of rules()) removeRule(rule.id);
 });

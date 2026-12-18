@@ -33,6 +33,7 @@ import { notifying, removeRule, saveRule, type Rule } from "@/lib/rules";
 import { dropNotice, notices } from "@/lib/notify";
 import {
   checkAgyLimits,
+  checkCodexLimits,
   checkLimits,
   continueScan,
   endScanSession,
@@ -485,8 +486,21 @@ async function askAgyLimits() {
   }
 }
 
+async function askCodexLimits() {
+  try {
+    await checkCodexLimits();
+  } catch (error) {
+    return { error: error instanceof Error ? error.message.split("\n")[0] : "Codex did not answer." };
+  }
+}
+
 async function usageLimits() {
-  return { now: Date.now(), claude: limits("claude"), antigravity: limits("antigravity") };
+  return {
+    now: Date.now(),
+    claude: limits("claude"),
+    antigravity: limits("antigravity"),
+    codex: limits("codex"),
+  };
 }
 
 async function endScan(id: number) {
@@ -604,6 +618,7 @@ export {
   activityFeed,
   agentsAtOnce,
   askAgyLimits,
+  askCodexLimits,
   askLimits,
   keepAgentsAtOnce,
   closeRun,

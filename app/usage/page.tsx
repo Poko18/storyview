@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { askAgyLimits, askLimits } from "@/app/actions";
+import { askAgyLimits, askCodexLimits, askLimits } from "@/app/actions";
 import { Limits } from "@/components/dashboard/limits";
 import { Shell } from "@/components/dashboard/shell";
 import { TopBar } from "@/components/dashboard/top-bar";
@@ -106,6 +106,7 @@ async function Usage() {
     <div className="@container flex flex-col gap-6">
       <Limits provider="claude" rows={limits("claude")} now={now} check={askLimits} />
       <Limits provider="antigravity" rows={limits("antigravity")} now={now} check={askAgyLimits} />
+      <Limits provider="codex" rows={limits("codex")} now={now} check={askCodexLimits} />
     </div>
   );
   if (!rows.length)

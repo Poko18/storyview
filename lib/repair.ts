@@ -66,7 +66,7 @@ async function run(repair: Repair, signal: AbortSignal, told: ReturnType<typeof 
     const sha = await worktreeAt(found, repair.branch, ref, place, ["-B", branchOf(repair.id)], signal);
     await installed(found.repository, place);
     const agent = repair.agent || defaultAgent;
-    const session = agent === "Antigravity" ? "" : randomUUID();
+    const session = agent === "Claude Code" ? randomUUID() : "";
     noteRepair(repair.id, { note: "The agent starts", session, sha });
     told.say(
       `# ${agent} starts with ${repair.model}, ${repair.effort.toLowerCase()} effort, auto permissions, on ${branchOf(repair.id)} from ${sha.slice(0, 7)}`,

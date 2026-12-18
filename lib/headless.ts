@@ -1,9 +1,9 @@
 import "server-only";
 import { spawn } from "node:child_process";
 import { readFile, rm } from "node:fs/promises";
-import { launch, named, namedAgy, type narrate, transcript } from "@/lib/agent";
+import { launch, named, namedAgy, namedCodex, type narrate, transcript } from "@/lib/agent";
 import { defaultAgent } from "@/lib/agents";
-import { saveLimits, saveUsage } from "@/lib/usage";
+import { saveCodexLimitsFromTranscript, saveLimits, saveUsage } from "@/lib/usage";
 
 // Runs an agent outside a terminal, in `place`, so its session can be continued later. What it does is told
 // as it goes and each tool call counted; its last message is returned.
@@ -23,10 +23,13 @@ async function headless(run: {
 }) {
   const agent = run.agent ?? defaultAgent;
   const agy = agent === "Antigravity";
+  const codex = agent === "Codex";
   const { command, flags, env, settingsFile } = await launch(run.model, run.effort, run.edits, agent, run.place);
   const args = agy
     ? [...flags, "--output-format", "stream-json", "-p", run.prompt]
-    : [...flags, "--session-id", run.session, "--output-format", "stream-json", "--verbose", "-p", run.prompt];
+    : codex
+      ? ["exec", "--json", "--skip-git-repo-check", "--ignore-user-config", ...flags, run.prompt]
+      : [...flags, "--session-id", run.session, "--output-format", "stream-json", "--verbose", "-p", run.prompt];
   const child = spawn(command, args, {
     cwd: run.place,
     env,
@@ -39,7 +42,7 @@ async function headless(run: {
   let rest = "";
   let result = "";
   let complaint = "";
-  let sessionId = agy ? "" : run.session;
+  let sessionId = agy || codex ? "" : run.session;
   // Antigravity streams response text across multiple ACTIVE deltas before DONE; collect per step to narrate cleanly.
   const buffered = new Map<number, string>();
   child.stdout!.setEncoding("utf8");
@@ -86,6 +89,34 @@ async function headless(run: {
         }
         continue;
       }
+      if (codex) {
+        if (said.type === "thread.started" && said.thread_id) {
+          sessionId = String(said.thread_id);
+          run.onSession?.(sessionId);
+        }
+        if (said.type === "item.completed" && said.item) {
+          const item = said.item;
+          if (item.type === "agent_message" && item.text) {
+            result = String(item.text);
+            if (result.trim()) run.told.say(result.trimEnd());
+          } else if (item.type === "command_execution") {
+            const label = namedCodex("shell", item.command);
+            run.used(++tools, label);
+            run.told.say(`> ${label}`, true);
+          } else if (item.type === "file_change") {
+            const label = namedCodex("edit", item.changes?.[0]?.path);
+            run.used(++tools, label);
+            run.told.say(`> ${label}`, true);
+          } else if (item.type === "mcp_tool_call" || item.type === "web_search") {
+            const label = namedCodex(item.tool ?? item.type, item.query ?? item.arguments);
+            run.used(++tools, label);
+            run.told.say(`> ${label}`, true);
+          }
+        }
+        if ((said.type === "error" || said.type === "turn.failed") && (said.message || said.error?.message))
+          complaint = String(said.message ?? said.error?.message);
+        continue;
+      }
       if (said.type === "result") result = String(said.result ?? "");
       if (said.type === "rate_limit_event") saveLimits(said.rate_limit_info);
       for (const block of said.type === "assistant" ? (said.message?.content ?? []) : [])
@@ -98,7 +129,11 @@ async function headless(run: {
   const code = await new Promise((done) => child.on("close", done));
   if (settingsFile) void rm(settingsFile, { force: true }).catch(() => {});
   const file = sessionId ? await transcript(sessionId, agent) : undefined;
-  if (file) saveUsage(run.label, sessionId, await readFile(file, "utf8"));
+  if (file) {
+    const all = await readFile(file, "utf8");
+    saveUsage(run.label, sessionId, all);
+    if (codex) saveCodexLimitsFromTranscript(all);
+  }
   if (code !== 0) throw new Error(complaint.trim().split("\n").at(-1) || `${command} exited with ${code}.`);
   return result;
 }
