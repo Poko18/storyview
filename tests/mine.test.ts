@@ -40,9 +40,9 @@ test("each review submitted since, and a merge that opens up, are news", () => {
   assert.equal(news(pull(first), pull({ ...first, unresolved: 1 })), "");
   const approvedBy = { said: { ana: by("10:00", "APPROVED") } };
   assert.equal(news(pull(approvedBy), pull({ said: { ana: by("11:00", "APPROVED") } })), "ana approved");
-  // An approval with a comment after it in the same minute is told as the approval; one comment alone as a comment.
+  // An approval and a comment in the same minute are both told, so a rule for either hears it.
   const both = { said: { ana: { APPROVED: "10:00", COMMENTED: "10:01" } } };
-  assert.equal(news(pull(), pull(both)), "ana approved");
+  assert.equal(news(pull(), pull(both)), "ana approved, ana commented");
   assert.equal(news(pull(approvedBy), pull(both)), "ana commented");
   assert.equal(news(pull({ ...approvedBy }), pull({ ...approvedBy, verdict: "approved" })), "Ready to merge");
   // A look saved before review times were kept tells no reviews.
