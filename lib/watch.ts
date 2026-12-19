@@ -232,14 +232,18 @@ async function begin(personal: string, target: Target, run: Queued) {
 // Checks once a minute for as long as the server runs. Started once, also across reloads in development.
 function watch() {
   adopt();
-  const store = globalThis as { storyviewWatch?: NodeJS.Timeout };
+  const store = globalThis as { storyviewWatch?: NodeJS.Timeout; storyviewMine?: Promise<void> };
   clearInterval(store.storyviewWatch);
   const round = () => {
     void check()
       .catch(() => {})
       .then(() => drain(true));
     const personal = token();
-    if (personal) void checkMine(personal).catch(() => {});
+    // One look at a time: two would both compare with the same last look and tell its news twice.
+    if (personal && !store.storyviewMine)
+      store.storyviewMine = checkMine(personal)
+        .catch(() => {})
+        .finally(() => (store.storyviewMine = undefined));
     warm();
   };
   store.storyviewWatch = setInterval(round, 60_000);
