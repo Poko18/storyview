@@ -28,9 +28,9 @@ type PullRequest = {
   checks: Checks;
   threads: number;
   unresolved: number;
-  // When each reviewer other than the author last submitted a review: a second comment leaves their verdict as it
-  // was, and a review drafted first can be submitted after newer ones.
-  said?: Record<string, string>;
+  // The last review each reviewer other than the author submitted, and when: a second comment or approval leaves
+  // their verdict as it was, and a review drafted first can be submitted after newer ones.
+  said?: Record<string, { at: string; state: string }>;
   // GitHub cannot merge it as it is.
   conflict: boolean;
   // GitHub has not worked out yet whether it merges, as after a push to either branch: `conflict` says nothing.
@@ -320,10 +320,10 @@ async function list(token: string, filter: string, first: number) {
       threads: node.reviewThreads.totalCount,
       // ponytail: counted in the first 100 threads. Page through them when a pull request has more.
       unresolved: node.reviewThreads.nodes.filter((thread) => !thread.isResolved).length,
-      said: (node.reviews.nodes ?? []).reduce<Record<string, string>>((last, review) => {
+      said: (node.reviews.nodes ?? []).reduce<NonNullable<PullRequest["said"]>>((last, review) => {
         const by = review.author?.login ?? "ghost";
-        if (review.submittedAt && by !== node.author?.login && review.submittedAt > (last[by] ?? ""))
-          last[by] = review.submittedAt;
+        if (review.submittedAt && by !== node.author?.login && review.submittedAt > (last[by]?.at ?? ""))
+          last[by] = { at: review.submittedAt, state: review.state };
         return last;
       }, {}),
       conflict: node.mergeable === "CONFLICTING",

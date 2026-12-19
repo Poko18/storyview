@@ -31,17 +31,23 @@ test("a review, a change of mind and a merge that opens up are news", () => {
     ),
     "ana approved, bo commented, ready to merge",
   );
-  // A second comment by the same reviewer is news, also beside another's verdict; a thread of your own is not.
-  const first = { said: { ana: "2026-12-01T10:00:00Z" }, reviewers: { ana: "COMMENTED" } };
-  assert.equal(news(pull(first), pull({ ...first, said: { ana: "2026-12-01T11:00:00Z" } })), "ana commented");
+  // A second comment or approval by the same reviewer is news, also beside another's verdict; your own thread is not.
+  const at = (time: string, state = "COMMENTED") => ({ at: time, state });
+  const first = { said: { ana: at("10:00") }, reviewers: { ana: "COMMENTED" } };
+  assert.equal(news(pull(first), pull({ ...first, said: { ana: at("11:00") } })), "ana commented");
   assert.equal(news(pull(first), pull({ ...first, unresolved: 1 })), "");
   assert.equal(
     news(
-      pull({ said: { ana: "10:00", bo: "10:00" }, reviewers: { ana: "COMMENTED", bo: "COMMENTED" } }),
-      pull({ said: { ana: "11:00", bo: "11:00" }, reviewers: { ana: "APPROVED", bo: "COMMENTED" } }),
+      pull({ said: { ana: at("10:00"), bo: at("10:00") }, reviewers: { ana: "COMMENTED", bo: "COMMENTED" } }),
+      pull({
+        said: { ana: at("11:00", "APPROVED"), bo: at("11:00") },
+        reviewers: { ana: "APPROVED", bo: "COMMENTED" },
+      }),
     ),
     "ana approved, bo commented",
   );
+  const approvedBy = { said: { ana: at("10:00", "APPROVED") }, reviewers: { ana: "APPROVED" } };
+  assert.equal(news(pull(approvedBy), pull({ ...approvedBy, said: { ana: at("11:00", "APPROVED") } })), "ana approved");
   // A look saved before review times were kept tells no comments.
   assert.equal(news(pull({ reviewers: { ana: "COMMENTED" } }), pull(first)), "");
   assert.equal(

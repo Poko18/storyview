@@ -9,8 +9,8 @@ type Mine = {
   verdict: string;
   checks: string;
   unresolved: number;
-  // When each reviewer other than you last submitted a review: a newer one is a comment for you.
-  said?: Record<string, string>;
+  // The last review each reviewer other than you submitted, and when: a newer one is news, also of the same kind.
+  said?: Record<string, { at: string; state: string }>;
   // GitHub's last word on a conflict, and whether it has said one yet.
   conflict: boolean;
   settled: boolean;
@@ -22,7 +22,7 @@ type Mine = {
 const ready = (row: Mine) =>
   row.verdict === "approved" && row.checks === "passing" && row.settled && !row.conflict && row.unresolved === 0;
 
-const said: Record<string, [Happening, string]> = {
+const words: Record<string, [Happening, string]> = {
   APPROVED: ["approved", "approved"],
   CHANGES_REQUESTED: ["changes", "requested changes"],
   COMMENTED: ["commented", "commented"],
@@ -33,16 +33,16 @@ const said: Record<string, [Happening, string]> = {
 function news(before: Mine | undefined, now: Mine): { event: Happening; text: string }[] {
   if (!before) return [];
   const parts = Object.entries(now.reviewers).flatMap(([login, state]) =>
-    said[state] && before.reviewers[login] !== state
-      ? [{ event: said[state][0], text: `${login} ${said[state][1]}` }]
+    words[state] && before.reviewers[login] !== state
+      ? [{ event: words[state][0], text: `${login} ${words[state][1]}` }]
       : [],
   );
-  // A second comment by the same reviewer leaves their state as it was. Its review is still new. A look saved before
-  // these times were kept has none to compare with.
+  // A second comment or approval by the same reviewer leaves their state as it was. Its review is still new. A look
+  // saved before these were kept has none to compare with.
   if (before.said)
-    for (const [by, at] of Object.entries(now.said ?? {}))
-      if (at > (before.said[by] ?? "") && !parts.some((part) => part.text.startsWith(`${by} `)))
-        parts.push({ event: "commented", text: `${by} commented` });
+    for (const [by, { at, state }] of Object.entries(now.said ?? {}))
+      if (words[state] && at > (before.said[by]?.at ?? "") && !parts.some((part) => part.text.startsWith(`${by} `)))
+        parts.push({ event: words[state][0], text: `${by} ${words[state][1]}` });
   if (now.checks === "failing" && before.checks !== "failing") parts.push({ event: "failing", text: "checks failing" });
   if (now.conflict && !before.conflict) parts.push({ event: "conflict", text: "merge conflict" });
   if (ready(now) && !ready(before)) parts.push({ event: "ready", text: "ready to merge" });
