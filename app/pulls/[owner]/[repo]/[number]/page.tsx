@@ -20,7 +20,7 @@ import { PinnedBar } from "@/components/review/pinned-bar";
 import { Workspace } from "@/components/review/workspace";
 import { explain, pull, token, viewer, type Owner } from "@/lib/github";
 import { ranIn, running, status } from "@/lib/agent";
-import { ready } from "@/lib/mine";
+import { readyPull } from "@/lib/mine";
 import { savedDraft, savedSent, savedReview } from "@/lib/review";
 
 const GitHubIcon = () => (
@@ -202,15 +202,7 @@ async function Detail({ params }: { params: Params }) {
               <PullState
                 pulls={[{ owner, repository: repo, number: Number(number), draft: data.verdict === "draft" }]}
                 merge={
-                  ready({
-                    ...data,
-                    pull: "",
-                    unresolved: data.threads.filter((thread) => !thread.resolved).length,
-                    conflict: data.conflict === true,
-                    settled: data.conflict !== null,
-                  })
-                    ? data.sha
-                    : undefined
+                  readyPull(data) ? data.sha : undefined
                 }
               />
             )}

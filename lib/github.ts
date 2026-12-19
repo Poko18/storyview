@@ -1247,6 +1247,7 @@ export {
   choices,
   explain,
   freshPull,
+  list,
   pull,
   pullTag,
   setState,

@@ -17,7 +17,7 @@ import { pullName } from "@/lib/agents";
 import { pullOf, type Target } from "@/lib/agents";
 import { agentLimit, appendLog } from "@/lib/db";
 import { adopt, expire, unread, warm } from "@/lib/kept";
-import { freshPull, orgActivity, pullViews, token, viewer } from "@/lib/github";
+import { freshPull, list, orgActivity, pullViews, token, viewer } from "@/lib/github";
 import { notifyingMine, starter } from "@/lib/rules";
 import { lastSeen, news, ready, saveSeen, sentence, type Mine } from "@/lib/mine";
 import { tell } from "@/lib/notify";
@@ -30,12 +30,10 @@ async function warmViews(personal: string) {
 }
 
 // Your own open pull requests, compared with the last look. What changed is told where your rules for your own
-// pull requests ask. The lists are fetched anyway for the Reviews page.
+// pull requests ask.
 async function checkMine(personal: string) {
   const me = await unread(() => viewer(personal));
-  const views = await unread(() => pullViews(personal, me.owners.map((owner) => owner.login), true));
-  const rows = views.find((view) => view.id === "mine")?.rows;
-  if (!rows) return;
+  const { rows } = await list(personal, "is:open author:@me", 100);
   const before = lastSeen();
   const seen = new Map(before?.map((row) => [row.pull.toLowerCase(), row]));
   const now = rows.map((row): Mine => {

@@ -2,7 +2,7 @@
 
 import { updateTag } from "next/cache";
 import { expire, freshness } from "@/lib/kept";
-import { lastSeen, ready, type Mine } from "@/lib/mine";
+import { lastSeen, ready, readyPull, type Mine } from "@/lib/mine";
 import { outgoing } from "@/lib/review-check";
 import { markSent, saveDraft, savedSent, type Draft } from "@/lib/review";
 import { pullName, pullOf, type Target } from "@/lib/agents";
@@ -64,6 +64,7 @@ import {
   amend,
   explain,
   fileLines,
+  freshPull,
   orgActivity,
   people,
   pull,
@@ -244,6 +245,10 @@ async function mergePull(pr: Target, sha: string) {
   try {
     const { personal, target } = checked(pr);
     if (!/^[0-9a-f]{40}$/.test(String(sha))) throw new Error("Not a commit.");
+    // The page may be older than a new review or a red check.
+    const now = await freshPull(personal, target.owner, target.repository, target.number);
+    if (!now || now.sha !== sha || !readyPull(now))
+      throw new Error("It is no longer ready to merge. Reload to see why.");
     await merge(personal, target, sha);
     unqueue(target);
     updateTag(TAG);

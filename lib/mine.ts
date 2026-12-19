@@ -21,6 +21,18 @@ type Mine = {
 const ready = (row: Mine) =>
   row.verdict === "approved" && row.checks === "passing" && row.settled && !row.conflict && row.unresolved === 0;
 
+// The same, for one pull request as its page fetches it.
+type Page = { verdict: string; checks: string; conflict: boolean | null; threads: { resolved: boolean }[] };
+const readyPull = (pull: Page) =>
+  ready({
+    ...pull,
+    pull: "",
+    title: "",
+    unresolved: pull.threads.filter((thread) => !thread.resolved).length,
+    conflict: pull.conflict === true,
+    settled: pull.conflict !== null,
+  });
+
 const words: Record<string, [Happening, string]> = {
   APPROVED: ["approved", "approved"],
   CHANGES_REQUESTED: ["changes", "requested changes"],
@@ -59,5 +71,5 @@ const lastSeen = () => {
 const saveSeen = (rows: Mine[]) =>
   db().prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('mine', ?)").run(JSON.stringify(rows));
 
-export { lastSeen, news, ready, saveSeen, sentence };
+export { lastSeen, news, ready, readyPull, saveSeen, sentence };
 export type { Mine };
