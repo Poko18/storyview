@@ -666,10 +666,35 @@ figcaption {
   font-size: clamp(56px, 8.2vw, 136px);
   text-wrap: balance;
 }
+.paste-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
 .paste {
-  margin: 0 0 4px;
+  margin: 0;
   font-size: 15px;
   color: var(--ink-300);
+}
+.works-with {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgb(20 20 21 / 0.85);
+  border: 1px solid var(--ink-700);
+  backdrop-filter: blur(8px);
+  font-size: 12.5px;
+  color: var(--ink-400);
+}
+.works-with svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--ink-50);
 }
 .split .run {
   width: 100%;
