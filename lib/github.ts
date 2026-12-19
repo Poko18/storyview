@@ -28,9 +28,9 @@ type PullRequest = {
   checks: Checks;
   threads: number;
   unresolved: number;
-  // The last review each reviewer other than the author submitted, and when: a second comment or approval leaves
-  // their verdict as it was, and a review drafted first can be submitted after newer ones.
-  said?: Record<string, { at: string; state: string }>;
+  // When each reviewer or commenter other than the author last approved, asked for changes or commented: a second
+  // comment or approval leaves their verdict as it was, and a review drafted first can be submitted after newer ones.
+  said?: Record<string, Record<string, string>>;
   // GitHub cannot merge it as it is.
   conflict: boolean;
   // GitHub has not worked out yet whether it merges, as after a push to either branch: `conflict` says nothing.
@@ -71,6 +71,7 @@ type PullNode = {
   writers: Opinions;
   reviews: { totalCount: number; nodes?: (Opinions["nodes"][number] & { submittedAt?: string })[] };
   reviewThreads: { totalCount: number; nodes: { isResolved: boolean }[] };
+  comments: { nodes: { createdAt: string; author: { login: string } | null }[] };
   commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
 };
 
@@ -298,6 +299,7 @@ async function list(token: string, filter: string, first: number) {
             writers: latestOpinionatedReviews(first: 20, writersOnly: true) { nodes { state } }
             reviews(last: 30) { totalCount nodes { state submittedAt author { login avatarUrl } } }
             reviewThreads(first: 100) { totalCount nodes { isResolved } }
+            comments(last: 30) { nodes { createdAt author { login } } }
             commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
           }
         }
@@ -320,10 +322,19 @@ async function list(token: string, filter: string, first: number) {
       threads: node.reviewThreads.totalCount,
       // ponytail: counted in the first 100 threads. Page through them when a pull request has more.
       unresolved: node.reviewThreads.nodes.filter((thread) => !thread.isResolved).length,
-      said: (node.reviews.nodes ?? []).reduce<NonNullable<PullRequest["said"]>>((last, review) => {
-        const by = review.author?.login ?? "ghost";
-        if (review.submittedAt && by !== node.author?.login && review.submittedAt > (last[by]?.at ?? ""))
-          last[by] = { at: review.submittedAt, state: review.state };
+      said: [
+        ...(node.reviews.nodes ?? []).map((review) => ({
+          by: review.author?.login,
+          at: review.submittedAt,
+          state: review.state,
+        })),
+        ...node.comments.nodes.map((comment) => ({
+          by: comment.author?.login,
+          at: comment.createdAt,
+          state: "COMMENTED",
+        })),
+      ].reduce<NonNullable<PullRequest["said"]>>((last, { by = "ghost", at, state }) => {
+        if (at && by !== node.author?.login && at > (last[by]?.[state] ?? "")) (last[by] ??= {})[state] = at;
         return last;
       }, {}),
       conflict: node.mergeable === "CONFLICTING",
@@ -1041,17 +1052,21 @@ async function merge(token: string, pull: { owner: string; repository: string; n
     graphql(
       token,
       `{ repository(owner: ${JSON.stringify(pull.owner)}, name: ${JSON.stringify(pull.repository)}) {
-        squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed } }`,
+        squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed viewerDefaultMergeMethod } }`,
     ),
   ]);
   if (now.user.login !== (await viewer(token)).login) throw new Error("This pull request is not yours.");
+  const preferred = repository.viewerDefaultMergeMethod.toLowerCase();
   const methods = (
     [
       ["squash", repository.squashMergeAllowed],
       ["merge", repository.mergeCommitAllowed],
       ["rebase", repository.rebaseMergeAllowed],
     ] as const
-  ).flatMap(([method, allowed]) => (allowed ? [method] : []));
+  )
+    .flatMap(([method, allowed]) => (allowed ? [method] : []))
+    // The one GitHub's own button would offer you first: the last you used there, or the repository's default.
+    .toSorted((a, b) => Number(b === preferred) - Number(a === preferred));
   // A branch rule can allow fewer methods than the repository: the next one is tried when GitHub refuses one.
   for (const [index, method] of methods.entries())
     try {

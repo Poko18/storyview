@@ -9,8 +9,8 @@ type Mine = {
   verdict: string;
   checks: string;
   unresolved: number;
-  // The last review each reviewer other than you submitted, and when: a newer one is news, also of the same kind.
-  said?: Record<string, { at: string; state: string }>;
+  // When each reviewer or commenter other than you last approved, asked for changes or commented: a newer one is news.
+  said?: Record<string, Record<string, string>>;
   // GitHub's last word on a conflict, and whether it has said one yet.
   conflict: boolean;
   settled: boolean;
@@ -33,11 +33,15 @@ function news(before: Mine | undefined, now: Mine): { event: Happening; text: st
   if (!before) return [];
   // Reviews submitted since: GitHub's list of verdicts also changes when a review is requested or the request
   // dropped, with nothing new said. A look saved before these were kept has none to compare with.
-  const parts = Object.entries(before.said ? (now.said ?? {}) : {}).flatMap(([by, { at, state }]) =>
-    words[state] && at > (before.said?.[by]?.at ?? "")
-      ? [{ event: words[state][0], text: `${by} ${words[state][1]}` }]
-      : [],
-  );
+  const parts = Object.entries(before.said ? (now.said ?? {}) : {}).flatMap(([by, times]) => {
+    // A verdict outweighs the comments around it, and the newest verdict the one before.
+    const [state] =
+      Object.entries(times)
+        .filter(([state, at]) => words[state] && at > (before.said?.[by]?.[state] ?? ""))
+        .toSorted(([a, x], [b, y]) => Number(a === "COMMENTED") - Number(b === "COMMENTED") || y.localeCompare(x))[0] ??
+      [];
+    return state ? [{ event: words[state][0], text: `${by} ${words[state][1]}` }] : [];
+  });
   if (now.checks === "failing" && before.checks !== "failing") parts.push({ event: "failing", text: "checks failing" });
   if (now.conflict && !before.conflict) parts.push({ event: "conflict", text: "merge conflict" });
   if (ready(now) && !ready(before)) parts.push({ event: "ready", text: "ready to merge" });
