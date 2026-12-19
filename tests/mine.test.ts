@@ -31,17 +31,19 @@ test("a review, a change of mind and a merge that opens up are news", () => {
     ),
     "ana approved, bo commented, ready to merge",
   );
-  // A second comment by the same reviewer is news; a thread of your own, with no review by anyone else, is not.
-  const first = { latest: { by: "ana", at: "2026-12-01T10:00:00Z" }, reviewers: { ana: "COMMENTED" } };
-  assert.equal(news(pull(first), pull({ ...first, latest: { by: "ana", at: "2026-12-01T11:00:00Z" } })), "ana commented");
+  // A second comment by the same reviewer is news, also beside another's verdict; a thread of your own is not.
+  const first = { said: { ana: "2026-12-01T10:00:00Z" }, reviewers: { ana: "COMMENTED" } };
+  assert.equal(news(pull(first), pull({ ...first, said: { ana: "2026-12-01T11:00:00Z" } })), "ana commented");
   assert.equal(news(pull(first), pull({ ...first, unresolved: 1 })), "");
   assert.equal(
     news(
-      pull({ ...first, reviewers: { ana: "COMMENTED", bo: "COMMENTED" } }),
-      pull({ latest: { by: "bo", at: "2026-12-01T11:00:00Z" }, reviewers: { ana: "APPROVED", bo: "COMMENTED" } }),
+      pull({ said: { ana: "10:00", bo: "10:00" }, reviewers: { ana: "COMMENTED", bo: "COMMENTED" } }),
+      pull({ said: { ana: "11:00", bo: "11:00" }, reviewers: { ana: "APPROVED", bo: "COMMENTED" } }),
     ),
     "ana approved, bo commented",
   );
+  // A look saved before review times were kept tells no comments.
+  assert.equal(news(pull({ reviewers: { ana: "COMMENTED" } }), pull(first)), "");
   assert.equal(
     news(pull({ verdict: "approved", checks: "pending" }), pull({ verdict: "approved" })),
     "Ready to merge",
@@ -50,7 +52,8 @@ test("a review, a change of mind and a merge that opens up are news", () => {
   assert.equal(news(pull(), pull({ checks: "failing", conflict: true })), "Checks failing, merge conflict");
   // Not yet known to merge, or no checks (as right after a push): not ready.
   assert.equal(news(pull(), pull({ verdict: "approved", settled: false })), "");
-  assert.equal(news(pull({ verdict: "approved", checks: "pending" }), pull({ verdict: "approved", checks: "none" })), "");
+  const approved = { verdict: "approved" };
+  assert.equal(news(pull({ ...approved, checks: "pending" }), pull({ ...approved, checks: "none" })), "");
   assert.deepEqual(
     parts(pull(), pull({ verdict: "approved", reviewers: { ana: "APPROVED" } })).map((part) => part.event),
     ["approved", "ready"],

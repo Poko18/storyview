@@ -9,8 +9,8 @@ type Mine = {
   verdict: string;
   checks: string;
   unresolved: number;
-  // The newest review someone else left: a newer one is a comment for you.
-  latest?: { by: string; at: string };
+  // When each reviewer other than you last submitted a review: a newer one is a comment for you.
+  said?: Record<string, string>;
   // GitHub's last word on a conflict, and whether it has said one yet.
   conflict: boolean;
   settled: boolean;
@@ -37,10 +37,12 @@ function news(before: Mine | undefined, now: Mine): { event: Happening; text: st
       ? [{ event: said[state][0], text: `${login} ${said[state][1]}` }]
       : [],
   );
-  // A second comment by the same reviewer leaves their state as it was. Its review is still new.
-  const by = now.latest?.by;
-  if (by && now.latest!.at > (before.latest?.at ?? "") && !parts.some((part) => part.text.startsWith(`${by} `)))
-    parts.push({ event: "commented", text: `${by} commented` });
+  // A second comment by the same reviewer leaves their state as it was. Its review is still new. A look saved before
+  // these times were kept has none to compare with.
+  if (before.said)
+    for (const [by, at] of Object.entries(now.said ?? {}))
+      if (at > (before.said[by] ?? "") && !parts.some((part) => part.text.startsWith(`${by} `)))
+        parts.push({ event: "commented", text: `${by} commented` });
   if (now.checks === "failing" && before.checks !== "failing") parts.push({ event: "failing", text: "checks failing" });
   if (now.conflict && !before.conflict) parts.push({ event: "conflict", text: "merge conflict" });
   if (ready(now) && !ready(before)) parts.push({ event: "ready", text: "ready to merge" });

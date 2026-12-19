@@ -46,7 +46,7 @@ async function checkMine(personal: string) {
       verdict: row.verdict,
       checks: row.checks,
       unresolved: row.unresolved,
-      latest: row.latest,
+      said: row.said,
       // While GitHub works it out again (after any push to either branch), a conflict it told stays told, and
       // one ready to merge stays ready, so neither is told twice. Anything else waits for its word.
       conflict: row.unsettled ? (last?.conflict ?? false) : row.conflict,
