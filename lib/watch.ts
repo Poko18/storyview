@@ -45,11 +45,14 @@ async function checkMine(personal: string) {
     checks: row.checks,
     unresolved: row.unresolved,
     latest: row.latest,
-    // While GitHub works it out again, what it last said stands, so a conflict is not told twice.
-    conflict: row.unsettled
-      ? (seen.get(`${row.repository}#${row.number}`.toLowerCase())?.conflict ?? false)
-      : row.conflict,
-    settled: !row.unsettled,
+    // While GitHub works it out again (after any push to either branch), what it last said stands: a conflict
+    // or a pull request ready to merge is not told twice.
+    ...(row.unsettled
+      ? {
+          conflict: seen.get(`${row.repository}#${row.number}`.toLowerCase())?.conflict ?? false,
+          settled: seen.get(`${row.repository}#${row.number}`.toLowerCase())?.settled ?? false,
+        }
+      : { conflict: row.conflict, settled: true }),
     reviewers: Object.fromEntries(
       row.reviewers
         .filter((reviewer) => reviewer.state !== "PENDING")

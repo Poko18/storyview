@@ -11,7 +11,7 @@ type Mine = {
   unresolved: number;
   // The newest review someone else left: a newer one is a comment for you.
   latest?: { by: string; at: string };
-  // GitHub's last word on a conflict, and whether it still stands: after a push GitHub works it out again.
+  // GitHub's last word on a conflict, and whether it has said one yet.
   conflict: boolean;
   settled: boolean;
   reviewers: Record<string, string>;
