@@ -36,6 +36,13 @@ test("a review, a change of mind and a merge that opens up are news", () => {
   assert.equal(news(pull(first), pull({ ...first, latest: { by: "ana", at: "2026-12-01T11:00:00Z" } })), "ana commented");
   assert.equal(news(pull(first), pull({ ...first, unresolved: 1 })), "");
   assert.equal(
+    news(
+      pull({ ...first, reviewers: { ana: "COMMENTED", bo: "COMMENTED" } }),
+      pull({ latest: { by: "bo", at: "2026-12-01T11:00:00Z" }, reviewers: { ana: "APPROVED", bo: "COMMENTED" } }),
+    ),
+    "ana approved, bo commented",
+  );
+  assert.equal(
     news(pull({ verdict: "approved", checks: "pending" }), pull({ verdict: "approved" })),
     "Ready to merge",
   );

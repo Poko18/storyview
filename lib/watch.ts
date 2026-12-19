@@ -19,7 +19,7 @@ import { agentLimit, appendLog } from "@/lib/db";
 import { adopt, expire, unread, warm } from "@/lib/kept";
 import { freshPull, orgActivity, pullViews, token, viewer } from "@/lib/github";
 import { notifyingMine, starter } from "@/lib/rules";
-import { lastSeen, news, saveSeen, sentence, type Mine } from "@/lib/mine";
+import { lastSeen, news, ready, saveSeen, sentence, type Mine } from "@/lib/mine";
 import { tell } from "@/lib/notify";
 import { record, type Request } from "@/lib/requests";
 
@@ -38,36 +38,39 @@ async function checkMine(personal: string) {
   if (!rows) return;
   const before = lastSeen();
   const seen = new Map(before?.map((row) => [row.pull.toLowerCase(), row]));
-  const now: Mine[] = rows.map((row) => ({
-    pull: `${row.repository}#${row.number}`,
-    title: row.title,
-    verdict: row.verdict,
-    checks: row.checks,
-    unresolved: row.unresolved,
-    latest: row.latest,
-    // While GitHub works it out again (after any push to either branch), what it last said stands: a conflict
-    // or a pull request ready to merge is not told twice.
-    ...(row.unsettled
-      ? {
-          conflict: seen.get(`${row.repository}#${row.number}`.toLowerCase())?.conflict ?? false,
-          settled: seen.get(`${row.repository}#${row.number}`.toLowerCase())?.settled ?? false,
-        }
-      : { conflict: row.conflict, settled: true }),
-    reviewers: Object.fromEntries(
-      row.reviewers
-        .filter((reviewer) => reviewer.state !== "PENDING")
-        .map((reviewer) => [reviewer.login, reviewer.state]),
-    ),
-  }));
+  const now = rows.map((row): Mine => {
+    const last = seen.get(`${row.repository}#${row.number}`.toLowerCase());
+    return {
+      pull: `${row.repository}#${row.number}`,
+      title: row.title,
+      verdict: row.verdict,
+      checks: row.checks,
+      unresolved: row.unresolved,
+      latest: row.latest,
+      // While GitHub works it out again (after any push to either branch), a conflict it told stays told, and
+      // one ready to merge stays ready, so neither is told twice. Anything else waits for its word.
+      conflict: row.unsettled ? (last?.conflict ?? false) : row.conflict,
+      settled: row.unsettled ? Boolean(last && ready(last)) : true,
+      reviewers: Object.fromEntries(
+        row.reviewers
+          .filter((reviewer) => reviewer.state !== "PENDING")
+          .map((reviewer) => [reviewer.login, reviewer.state]),
+      ),
+    };
+  });
   if (before)
     for (const row of now) {
       const target = pullOf(row.pull);
       if (!target) continue;
-      const told = news(seen.get(row.pull.toLowerCase()), row)
-        .map((part) => ({ ...part, where: notifyingMine(target, part.event) }))
-        .filter((part) => part.where.length);
-      if (told.length)
-        tell(target, me.login, row.title, sentence(told), true, [...new Set(told.flatMap((part) => part.where))]);
+      const parts = news(seen.get(row.pull.toLowerCase()), row).map((part) => ({
+        ...part,
+        where: notifyingMine(target, part.event),
+      }));
+      // Each channel hears only what its rules asked for.
+      for (const channel of ["mac", "app"] as const) {
+        const told = parts.filter((part) => part.where.includes(channel));
+        if (told.length) tell(target, me.login, row.title, sentence(told), true, [channel]);
+      }
     }
   saveSeen(now);
 }

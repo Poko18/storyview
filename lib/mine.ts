@@ -38,8 +38,9 @@ function news(before: Mine | undefined, now: Mine): { event: Happening; text: st
       : [],
   );
   // A second comment by the same reviewer leaves their state as it was. Its review is still new.
-  if (!parts.length && now.latest && now.latest.at > (before.latest?.at ?? ""))
-    parts.push({ event: "commented", text: `${now.latest.by} commented` });
+  const by = now.latest?.by;
+  if (by && now.latest!.at > (before.latest?.at ?? "") && !parts.some((part) => part.text.startsWith(`${by} `)))
+    parts.push({ event: "commented", text: `${by} commented` });
   if (now.checks === "failing" && before.checks !== "failing") parts.push({ event: "failing", text: "checks failing" });
   if (now.conflict && !before.conflict) parts.push({ event: "conflict", text: "merge conflict" });
   if (ready(now) && !ready(before)) parts.push({ event: "ready", text: "ready to merge" });

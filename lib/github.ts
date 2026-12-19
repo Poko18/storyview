@@ -1038,12 +1038,26 @@ async function merge(token: string, pull: { owner: string; repository: string; n
     graphql(
       token,
       `{ repository(owner: ${JSON.stringify(pull.owner)}, name: ${JSON.stringify(pull.repository)}) {
-        squashMergeAllowed mergeCommitAllowed } }`,
+        squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed } }`,
     ),
   ]);
   if (now.user.login !== (await viewer(token)).login) throw new Error("This pull request is not yours.");
-  const method = repository.squashMergeAllowed ? "squash" : repository.mergeCommitAllowed ? "merge" : "rebase";
-  await rest(token, `${path}/merge`, { method: "PUT", body: JSON.stringify({ merge_method: method, sha }) });
+  const methods = (
+    [
+      ["squash", repository.squashMergeAllowed],
+      ["merge", repository.mergeCommitAllowed],
+      ["rebase", repository.rebaseMergeAllowed],
+    ] as const
+  ).flatMap(([method, allowed]) => (allowed ? [method] : []));
+  // A branch rule can allow fewer methods than the repository: the next one is tried when GitHub refuses one.
+  for (const [index, method] of methods.entries())
+    try {
+      const body = JSON.stringify({ merge_method: method, sha });
+      return void (await rest(token, `${path}/merge`, { method: "PUT", body }));
+    } catch (error) {
+      if (index === methods.length - 1 || !/merge method|not allowed/i.test(String(error))) throw error;
+    }
+  throw new Error("The repository allows no way to merge.");
 }
 
 async function submit(
