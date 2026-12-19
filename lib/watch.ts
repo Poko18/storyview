@@ -36,21 +36,24 @@ async function checkMine(personal: string) {
   const views = await unread(() => pullViews(personal, me.owners.map((owner) => owner.login), true));
   const rows = views.find((view) => view.id === "mine")?.rows;
   if (!rows) return;
+  const before = lastSeen();
+  const seen = new Map(before?.map((row) => [row.pull.toLowerCase(), row]));
   const now: Mine[] = rows.map((row) => ({
     pull: `${row.repository}#${row.number}`,
     title: row.title,
     verdict: row.verdict,
     checks: row.checks,
     unresolved: row.unresolved,
-    conflict: row.conflict,
+    // While GitHub works it out again, what it last said stands.
+    conflict: row.unsettled
+      ? (seen.get(`${row.repository}#${row.number}`.toLowerCase())?.conflict ?? null)
+      : row.conflict,
     reviewers: Object.fromEntries(
       row.reviewers
         .filter((reviewer) => reviewer.state !== "PENDING")
         .map((reviewer) => [reviewer.login, reviewer.state]),
     ),
   }));
-  const before = lastSeen();
-  const seen = new Map(before?.map((row) => [row.pull.toLowerCase(), row]));
   if (before)
     for (const row of now) {
       const target = pullOf(row.pull);

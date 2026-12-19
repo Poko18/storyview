@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 process.env.STORYVIEW_DB = ":memory:";
-const { notifying, removeRule, rules, saveRule, standing, starter } = await import("../lib/rules.ts");
+const { notifying, notifyingMine, removeRule, rules, saveRule, standing, starter } = await import("../lib/rules.ts");
 
 const base = { model: "Opus 5.5", effort: "High" };
 const api = { owner: "Acme", repository: "api", number: 1 };
@@ -103,4 +103,18 @@ test("a rule can pick Antigravity with Neon in High or XHigh effort and refuses 
     auto: false,
   });
   for (const rule of rules()) removeRule(rule.id);
+});
+
+test("your own pull requests are told as their rules say, and as usual while none is on", () => {
+  for (const rule of rules()) removeRule(rule.id);
+  assert.deepEqual(notifyingMine(api, "approved"), ["app", "mac"]);
+  assert.deepEqual(notifyingMine(api, "failing"), []);
+  saveRule({ ...base, kind: "mine", name: "Mine", repositories: ["acme/web"], events: ["failing"], notify: ["mac"] });
+  assert.deepEqual(notifyingMine(api, "approved"), []);
+  assert.deepEqual(notifyingMine(web, "failing"), ["mac"]);
+  // It does not count as a rule about review requests.
+  assert.deepEqual(notifying(api, "ana"), ["app", "mac"]);
+  saveRule({ ...rules()[0], on: false });
+  assert.deepEqual(notifyingMine(api, "approved"), ["app", "mac"]);
+  assert.throws(() => saveRule({ ...base, kind: "mine", name: "Empty", events: [], notify: ["app"] }));
 });

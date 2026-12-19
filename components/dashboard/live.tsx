@@ -105,7 +105,7 @@ function standing(row: Data["mine"][number]): [string, string] {
   if (row.checks === "failing") return ["Checks failing", "bg-coral"];
   if (row.verdict === "changes") return ["Changes requested", "bg-amber"];
   if (row.unresolved) return [`${row.unresolved} open thread${row.unresolved > 1 ? "s" : ""}`, "bg-amber"];
-  if (row.verdict === "approved") return ["Approved, checks running", "bg-mint"];
+  if (row.verdict === "approved") return [row.checks === "pending" ? "Approved, checks running" : "Approved", "bg-mint"];
   if (row.verdict === "draft") return ["Draft", "bg-sun"];
   return ["Waiting for review", "bg-lilac"];
 }

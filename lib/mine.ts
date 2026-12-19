@@ -9,15 +9,16 @@ type Mine = {
   verdict: string;
   checks: string;
   unresolved: number;
-  conflict: boolean;
+  // Null while GitHub has not worked out whether it merges.
+  conflict: boolean | null;
   reviewers: Record<string, string>;
 };
 
-// Nothing stands between it and the merge button: approved, checks green or none, no conflict, no open thread.
+// Nothing stands between it and the merge button: approved, checks green or none, known to merge, no open thread.
 const ready = (row: Mine) =>
   row.verdict === "approved" &&
   (row.checks === "passing" || row.checks === "none") &&
-  !row.conflict &&
+  row.conflict === false &&
   row.unresolved === 0;
 
 const said: Record<string, [Happening, string]> = {
@@ -41,7 +42,9 @@ function news(before: Mine | undefined, now: Mine): { event: Happening; text: st
     parts.push({ event: "commented", text: `${opened} new open thread${opened > 1 ? "s" : ""}` });
   if (now.checks === "failing" && before.checks !== "failing") parts.push({ event: "failing", text: "checks failing" });
   if (now.conflict && !before.conflict) parts.push({ event: "conflict", text: "merge conflict" });
-  if (ready(now) && !ready(before)) parts.push({ event: "ready", text: "ready to merge" });
+  // Right after a push a commit has no checks yet, which reads the same as a repository without any.
+  const unchecked = now.checks === "none" && before.checks !== "none";
+  if (ready(now) && !ready(before) && !unchecked) parts.push({ event: "ready", text: "ready to merge" });
   return parts;
 }
 

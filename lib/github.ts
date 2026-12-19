@@ -30,6 +30,8 @@ type PullRequest = {
   unresolved: number;
   // GitHub cannot merge it as it is.
   conflict: boolean;
+  // GitHub has not worked out yet whether it merges, as after a push to either branch: `conflict` says nothing.
+  unsettled?: boolean;
   updated: string;
   updatedAt: string;
   createdAt: string;
@@ -316,6 +318,7 @@ async function list(token: string, filter: string, first: number) {
       // ponytail: counted in the first 100 threads. Page through them when a pull request has more.
       unresolved: node.reviewThreads.nodes.filter((thread) => !thread.isResolved).length,
       conflict: node.mergeable === "CONFLICTING",
+      unsettled: node.mergeable === "UNKNOWN",
       reviewed: node.reviews.totalCount > 0,
       updated: ago(node.updatedAt),
       updatedAt: node.updatedAt,
@@ -841,7 +844,8 @@ async function freshPull(token: string, owner: string, repository: string, numbe
     body: node.body as string,
     verdict: verdictOf(node),
     checks: checkStates[node.commits.nodes[0]?.commit.statusCheckRollup?.state ?? ""] ?? "none",
-    conflict: node.mergeable === "CONFLICTING",
+    // Unknown until GitHub has worked it out, as after a push to either branch.
+    conflict: node.mergeable === "MERGEABLE" ? false : node.mergeable === "CONFLICTING" ? true : null,
     author: person(node.author),
     base: node.baseRefName as string,
     head: node.headRefName as string,
@@ -1022,13 +1026,17 @@ async function setState(
 // merge commit, then rebase. GitHub refuses one its rules hold back, and says why.
 async function merge(token: string, pull: { owner: string; repository: string; number: number }, sha: string) {
   const path = `${pull.owner}/${pull.repository}/pulls/${pull.number}`;
-  const [now, repository] = await Promise.all([
+  // GraphQL tells every reader which methods are allowed. REST tells only those who may change the settings.
+  const [now, { repository }] = await Promise.all([
     rest(token, path, { cache: "no-store" }) as Promise<{ user: { login: string } }>,
-    rest(token, `${pull.owner}/${pull.repository}`, { cache: "no-store" }) as Promise<Record<string, unknown>>,
+    graphql(
+      token,
+      `{ repository(owner: ${JSON.stringify(pull.owner)}, name: ${JSON.stringify(pull.repository)}) {
+        squashMergeAllowed mergeCommitAllowed } }`,
+    ),
   ]);
   if (now.user.login !== (await viewer(token)).login) throw new Error("This pull request is not yours.");
-  const method =
-    repository.allow_squash_merge !== false ? "squash" : repository.allow_merge_commit !== false ? "merge" : "rebase";
+  const method = repository.squashMergeAllowed ? "squash" : repository.mergeCommitAllowed ? "merge" : "rebase";
   await rest(token, `${path}/merge`, { method: "PUT", body: JSON.stringify({ merge_method: method, sha }) });
 }
 

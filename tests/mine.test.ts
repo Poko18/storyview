@@ -37,6 +37,9 @@ test("a review, a change of mind and a merge that opens up are news", () => {
   );
   assert.equal(news(pull({ reviewers: { ana: "COMMENTED" } }), pull({ reviewers: { ana: "COMMENTED" } })), "");
   assert.equal(news(pull(), pull({ checks: "failing", conflict: true })), "Checks failing, merge conflict");
+  // Not known to merge, or just pushed with no checks yet: not ready.
+  assert.equal(news(pull(), pull({ verdict: "approved", conflict: null })), "");
+  assert.equal(news(pull({ verdict: "approved", checks: "pending" }), pull({ verdict: "approved", checks: "none" })), "");
   assert.deepEqual(
     parts(pull(), pull({ verdict: "approved", reviewers: { ana: "APPROVED" } })).map((part) => part.event),
     ["approved", "ready"],

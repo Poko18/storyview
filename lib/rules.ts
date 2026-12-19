@@ -123,16 +123,14 @@ const notifying = (pull: Target, author: string): Channel[] =>
     ? [...new Set(applying(pull, author).flatMap((rule) => rule.notify))]
     : [...channels];
 
-// Where to tell you that `event` happened to your own pull request. Until you have a rule for your own pull
-// requests, the usual ones are told everywhere.
+// Where to tell you that `event` happened to your own pull request. Until a rule for your own pull requests is
+// on, the usual ones are told everywhere.
 function notifyingMine(pull: Target, event: Happening): Channel[] {
-  const mine = rules().filter((rule) => rule.kind === "mine");
+  const mine = rules().filter((rule) => rule.on && rule.kind === "mine");
   if (!mine.length) return usual.includes(event) ? [...channels] : [];
   return [
     ...new Set(
-      mine
-        .filter((rule) => rule.on && rule.events.includes(event) && matches(rule, pull, ""))
-        .flatMap((rule) => rule.notify),
+      mine.filter((rule) => rule.events.includes(event) && matches(rule, pull, "")).flatMap((rule) => rule.notify),
     ),
   ];
 }

@@ -218,8 +218,8 @@ function Rules({ rules, repositories, people }: { rules: Rule[]; repositories: O
                       ))}
                     </CheckboxGroup>
                     <FieldDescription>
-                      Checked once a minute. Without a rule like this you hear about reviews and when a pull request
-                      is ready to merge.
+                      Checked once a minute. While no rule like this is on, you hear about reviews and when a pull
+                      request is ready to merge.
                     </FieldDescription>
                   </Field>
                   <Field>
