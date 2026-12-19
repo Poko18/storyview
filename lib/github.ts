@@ -778,7 +778,7 @@ async function freshPull(token: string, owner: string, repository: string, numbe
     graphql(
       token,
       `{ repository(owner: "${owner}", name: "${repository}") { pullRequest(number: ${number}) {
-        title url body state isDraft createdAt reviewDecision additions deletions changedFiles
+        title url body state isDraft createdAt reviewDecision mergeable additions deletions changedFiles
         baseRefName headRefName headRefOid
         reviewRequests(first: 20) { nodes { requestedReviewer {
           ... on User { login avatarUrl } ... on Bot { login avatarUrl } ... on Team { name avatarUrl }
@@ -841,6 +841,7 @@ async function freshPull(token: string, owner: string, repository: string, numbe
     body: node.body as string,
     verdict: verdictOf(node),
     checks: checkStates[node.commits.nodes[0]?.commit.statusCheckRollup?.state ?? ""] ?? "none",
+    conflict: node.mergeable === "CONFLICTING",
     author: person(node.author),
     base: node.baseRefName as string,
     head: node.headRefName as string,
@@ -1017,6 +1018,20 @@ async function setState(
   await graphql(token, `mutation { ${change}(input: { pullRequestId: "${now.node_id}" }) { clientMutationId } }`);
 }
 
+// Your own pull request, merged at the commit you saw, the way its repository allows: squash first, then a
+// merge commit, then rebase. GitHub refuses one its rules hold back, and says why.
+async function merge(token: string, pull: { owner: string; repository: string; number: number }, sha: string) {
+  const path = `${pull.owner}/${pull.repository}/pulls/${pull.number}`;
+  const [now, repository] = await Promise.all([
+    rest(token, path, { cache: "no-store" }) as Promise<{ user: { login: string } }>,
+    rest(token, `${pull.owner}/${pull.repository}`, { cache: "no-store" }) as Promise<Record<string, unknown>>,
+  ]);
+  if (now.user.login !== (await viewer(token)).login) throw new Error("This pull request is not yours.");
+  const method =
+    repository.allow_squash_merge !== false ? "squash" : repository.allow_merge_commit !== false ? "merge" : "rebase";
+  await rest(token, `${path}/merge`, { method: "PUT", body: JSON.stringify({ merge_method: method, sha }) });
+}
+
 async function submit(
   token: string,
   pull: { owner: string; repository: string; number: number },
@@ -1169,6 +1184,7 @@ export {
   fileLines,
   TAG,
   amend,
+  merge,
   calendar,
   choices,
   explain,

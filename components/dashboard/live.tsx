@@ -5,11 +5,11 @@ import { usePathname } from "next/navigation";
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from "react";
 import { live } from "@/app/actions";
 import { pullPage, pullShort } from "@/lib/agents";
-import { AgentMark } from "./swatch";
+import { AgentMark, Swatch } from "./swatch";
 
 type Data = Awaited<ReturnType<typeof live>>;
-type Kind = "reviews" | "sessions" | "scans";
-const kinds: Kind[] = ["reviews", "sessions", "scans"];
+type Kind = "reviews" | "mine" | "sessions" | "scans";
+const kinds: Kind[] = ["reviews", "mine", "sessions", "scans"];
 // The most one page lists under itself. A sidebar too short for that lists fewer.
 const MOST = 8;
 // A row is about 48px tall. Rows come back only when there is clearly room, so the count does not flicker.
@@ -18,7 +18,7 @@ const SPARE = 96;
 
 const Live = createContext<{ data: Data | null; shown: Record<Kind, number> }>({
   data: null,
-  shown: { reviews: 0, sessions: 0, scans: 0 },
+  shown: { reviews: 0, mine: 0, sessions: 0, scans: 0 },
 });
 
 const age = (from: string, now: number) => {
@@ -64,7 +64,7 @@ function LiveNav({ children, ...props }: { children: ReactNode; "aria-label": st
   }, []);
 
   const want = (kind: Kind) => Math.min(MOST, data?.[kind].length ?? 0);
-  const shown = { reviews: 0, sessions: 0, scans: 0 };
+  const shown = { reviews: 0, mine: 0, sessions: 0, scans: 0 };
   // The rows that fit go round the pages in turn, so a long list of reviews does not hide a running agent.
   for (let room = kinds.reduce((sum, kind) => sum + want(kind), 0) - cut, gave = true; room > 0 && gave;) {
     gave = false;
@@ -96,7 +96,19 @@ function LiveCount({ kind }: { kind: Kind }) {
   );
 }
 
-const more: Record<Kind, string> = { reviews: "/", sessions: "/sessions", scans: "/findings" };
+const more: Record<Kind, string> = { reviews: "/", mine: "/?show=mine", sessions: "/sessions", scans: "/findings" };
+
+// Where one of your own pull requests stands, in the words and color of what you do next.
+function standing(row: Data["mine"][number]): [string, string] {
+  if (row.ready) return ["Ready to merge", "bg-mint"];
+  if (row.conflict) return ["Merge conflict", "bg-coral"];
+  if (row.checks === "failing") return ["Checks failing", "bg-coral"];
+  if (row.verdict === "changes") return ["Changes requested", "bg-amber"];
+  if (row.unresolved) return [`${row.unresolved} open thread${row.unresolved > 1 ? "s" : ""}`, "bg-amber"];
+  if (row.verdict === "approved") return ["Approved, checks running", "bg-mint"];
+  if (row.verdict === "draft") return ["Draft", "bg-sun"];
+  return ["Waiting for review", "bg-lilac"];
+}
 
 // What a page lists under itself. Past what fits, one line leads to the page with all of them.
 function LiveList({ kind }: { kind: Kind }) {
@@ -104,7 +116,7 @@ function LiveList({ kind }: { kind: Kind }) {
   const path = usePathname();
   const all = data?.[kind] ?? [];
   if (!all.length || !data) return null;
-  const rows =
+  const rows: { key: string; to: string; title: string; note: string; state: string; swatch?: string }[] =
     kind === "reviews"
       ? data.reviews.map((row) => ({
           key: row.pull,
@@ -113,7 +125,19 @@ function LiveList({ kind }: { kind: Kind }) {
           note: `${pullShort(row.pull)} · ${row.author} · ${age(row.at, data.now)}`,
           state: row.agent,
         }))
-      : kind === "sessions"
+      : kind === "mine"
+        ? data.mine.map((row) => {
+            const [text, swatch] = standing(row);
+            return {
+              key: row.pull,
+              to: pullPage(row.pull),
+              title: row.title,
+              note: `${text} · ${pullShort(row.pull)}`,
+              state: "",
+              swatch,
+            };
+          })
+        : kind === "sessions"
         ? data.sessions.map((row) => {
             const extra = row.also?.length ? ` + ${row.also.length} more` : "";
             const stateText = row.asks
@@ -151,6 +175,7 @@ function LiveList({ kind }: { kind: Kind }) {
 
   return (
     <ul className="mb-1 ml-5.5 flex flex-col border-l border-border-strong pl-2.5 group-data-collapsed/sidebar:hidden">
+      {kind === "mine" && <li className="px-2.5 pt-2 pb-1 text-xs text-subtle-foreground">Your pull requests</li>}
       {rows.slice(0, shown[kind]).map((row) => (
         <li key={row.key}>
           <Link
@@ -159,7 +184,7 @@ function LiveList({ kind }: { kind: Kind }) {
             className="flex flex-col rounded-lg px-2.5 py-1.5 text-sm text-muted-foreground hover:bg-surface hover:text-foreground aria-[current=page]:bg-raised aria-[current=page]:text-foreground"
           >
             <span className="flex items-center gap-1.5">
-              <AgentMark state={row.state} />
+              {row.swatch ? <Swatch className={row.swatch} /> : <AgentMark state={row.state} />}
               <span className="truncate">{row.title}</span>
             </span>
             <span className="truncate text-xs text-subtle-foreground">{row.note}</span>

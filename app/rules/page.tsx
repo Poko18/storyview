@@ -34,7 +34,7 @@ export default function RulesPage() {
         <div className="flex flex-col gap-2">
           <h1 className="text-4xl font-medium tracking-tight">Automations</h1>
           <p className="text-lg text-muted-foreground">
-            What the agent always does in a repository, and which review requests it picks up by itself.
+            What the agent always does in a repository, which review requests it picks up by itself, and what you hear about your own pull requests.
           </p>
         </div>
       </div>

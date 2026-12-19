@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+process.env.STORYVIEW_DB = ":memory:";
+const { lastSeen, news: parts, saveSeen, sentence } = await import("../lib/mine.ts");
+const news = (before: Parameters<typeof parts>[0], now: Parameters<typeof parts>[1]) => sentence(parts(before, now));
+
+const pull = (change: object = {}) => ({
+  pull: "acme/api#1",
+  title: "Fix it",
+  verdict: "required",
+  checks: "passing",
+  unresolved: 0,
+  conflict: false,
+  reviewers: {},
+  ...change,
+});
+
+test("a review, a change of mind and a merge that opens up are news", () => {
+  assert.equal(news(undefined, pull({ verdict: "approved", reviewers: { ana: "APPROVED" } })), "");
+  assert.equal(news(pull(), pull()), "");
+  assert.equal(
+    news(pull(), pull({ verdict: "changes", unresolved: 2, reviewers: { ana: "CHANGES_REQUESTED" } })),
+    "ana requested changes",
+  );
+  assert.equal(
+    news(
+      pull({ verdict: "changes", reviewers: { ana: "CHANGES_REQUESTED" } }),
+      pull({ verdict: "approved", reviewers: { ana: "APPROVED", bo: "COMMENTED" } }),
+    ),
+    "ana approved, bo commented, ready to merge",
+  );
+  assert.equal(news(pull({ unresolved: 1 }), pull({ unresolved: 3 })), "2 new open threads");
+  assert.equal(
+    news(pull({ verdict: "approved", checks: "pending" }), pull({ verdict: "approved" })),
+    "Ready to merge",
+  );
+  assert.equal(news(pull({ reviewers: { ana: "COMMENTED" } }), pull({ reviewers: { ana: "COMMENTED" } })), "");
+  assert.equal(news(pull(), pull({ checks: "failing", conflict: true })), "Checks failing, merge conflict");
+  assert.deepEqual(
+    parts(pull(), pull({ verdict: "approved", reviewers: { ana: "APPROVED" } })).map((part) => part.event),
+    ["approved", "ready"],
+  );
+});
+
+test("the last look is kept", () => {
+  assert.equal(lastSeen(), null);
+  saveSeen([pull()]);
+  assert.deepEqual(lastSeen(), [pull()]);
+});

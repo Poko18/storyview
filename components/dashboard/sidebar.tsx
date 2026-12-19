@@ -13,7 +13,7 @@ import { SidebarLimits } from "./sidebar-limits";
 
 const collapsedHidden = "group-data-collapsed/sidebar:hidden";
 // The pages that list something under themselves.
-const lists: Record<string, Kind> = { "/": "reviews", "/sessions": "sessions", "/findings": "scans" };
+const lists: Record<string, Kind[]> = { "/": ["reviews", "mine"], "/sessions": ["sessions"], "/findings": ["scans"] };
 
 type Account = {
   user?: { name: string; login: string; avatar: string };
@@ -91,14 +91,14 @@ function Sidebar() {
                   >
                     <item.icon aria-hidden="true" className="size-4.5 shrink-0" />
                     <span className={collapsedHidden}>{item.label}</span>
-                    {list && <LiveCount kind={list} />}
+                    {list && <LiveCount kind={list[0]} />}
                   </Item>
                   {/* It reads the address, which is known only at request time. */}
-                  {list && (
-                    <Suspense>
-                      <LiveList kind={list} />
+                  {list?.map((kind) => (
+                    <Suspense key={kind}>
+                      <LiveList kind={kind} />
                     </Suspense>
-                  )}
+                  ))}
                 </Fragment>
               );
             })}

@@ -18,7 +18,8 @@ import { pullOf, type Target } from "@/lib/agents";
 import { agentLimit, appendLog } from "@/lib/db";
 import { adopt, expire, unread, warm } from "@/lib/kept";
 import { freshPull, orgActivity, pullViews, token, viewer } from "@/lib/github";
-import { starter } from "@/lib/rules";
+import { notifyingMine, starter } from "@/lib/rules";
+import { lastSeen, news, saveSeen, sentence, type Mine } from "@/lib/mine";
 import { tell } from "@/lib/notify";
 import { record, type Request } from "@/lib/requests";
 
@@ -26,6 +27,41 @@ import { record, type Request } from "@/lib/requests";
 async function warmViews(personal: string) {
   const me = await unread(() => viewer(personal));
   await unread(() => pullViews(personal, me.owners.map((owner) => owner.login), true));
+}
+
+// Your own open pull requests, compared with the last look. What changed is told where your rules for your own
+// pull requests ask. The lists are fetched anyway for the Reviews page.
+async function checkMine(personal: string) {
+  const me = await unread(() => viewer(personal));
+  const views = await unread(() => pullViews(personal, me.owners.map((owner) => owner.login), true));
+  const rows = views.find((view) => view.id === "mine")?.rows;
+  if (!rows) return;
+  const now: Mine[] = rows.map((row) => ({
+    pull: `${row.repository}#${row.number}`,
+    title: row.title,
+    verdict: row.verdict,
+    checks: row.checks,
+    unresolved: row.unresolved,
+    conflict: row.conflict,
+    reviewers: Object.fromEntries(
+      row.reviewers
+        .filter((reviewer) => reviewer.state !== "PENDING")
+        .map((reviewer) => [reviewer.login, reviewer.state]),
+    ),
+  }));
+  const before = lastSeen();
+  const seen = new Map(before?.map((row) => [row.pull.toLowerCase(), row]));
+  if (before)
+    for (const row of now) {
+      const target = pullOf(row.pull);
+      if (!target) continue;
+      const told = news(seen.get(row.pull.toLowerCase()), row)
+        .map((part) => ({ ...part, where: notifyingMine(target, part.event) }))
+        .filter((part) => part.where.length);
+      if (told.length)
+        tell(target, me.login, row.title, sentence(told), true, [...new Set(told.flatMap((part) => part.where))]);
+    }
+  saveSeen(now);
 }
 
 let lastAsked: string | undefined;
@@ -196,6 +232,8 @@ function watch() {
     void check()
       .catch(() => {})
       .then(() => drain(true));
+    const personal = token();
+    if (personal) void checkMine(personal).catch(() => {});
     warm();
   };
   store.storyviewWatch = setInterval(round, 60_000);

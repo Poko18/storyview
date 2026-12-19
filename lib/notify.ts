@@ -8,7 +8,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { pullName, type Target } from "@/lib/agents";
 import { db } from "@/lib/db";
-import { notifying } from "@/lib/rules";
+import { notifying, type Channel } from "@/lib/rules";
 
 type Notice = { id: number; pull: string; title: string; text: string; at: string };
 
@@ -118,15 +118,16 @@ function desktop(title: string, text: string) {
 }
 
 // Tells you about a pull request where the rules that match it ask. A request for your review is in the
-// bell anyway, so `bell: false` leaves it out of the notices there.
-function tell(pull: Target, author: string, title: string, text: string, bell = true) {
+// bell anyway, so `bell: false` leaves it out of the notices there. `where` goes past the rules, which are
+// about pull requests others ask you to review.
+function tell(pull: Target, author: string, title: string, text: string, bell = true, where?: Channel[]) {
   // Scans and repairs run under a stand-in owner "-", and are no pull request.
   if (pull.owner === "-") return;
   // A notice is never worth a failed review: a busy database leaves it out.
   try {
-    const where = notifying(pull, author);
-    if (where.includes("mac")) desktop(title, text);
-    if (!where.includes("app") || !bell) return;
+    const to = where ?? notifying(pull, author);
+    if (to.includes("mac")) desktop(title, text);
+    if (!to.includes("app") || !bell) return;
     const name = pullName(pull);
     const now = new Date();
     // The newest notice of a pull request stands for it, and a week-old one is old news.

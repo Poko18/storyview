@@ -3,15 +3,17 @@
 import { Button } from "@ui-sdk/react/button";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { setPullState } from "@/app/actions";
+import { mergePull, setPullState } from "@/app/actions";
 
 type Mine = { owner: string; repository: string; number: number; draft: boolean };
 
-// For your own open pull requests: to draft, back to ready, or closed. Closing asks once more.
-function PullState({ pulls }: { pulls: Mine[] }) {
+// For your own open pull requests: to draft, back to ready, or closed. Closing asks once more. `merge` is the
+// commit one that is ready to merge is at: merging it asks once more too.
+function PullState({ pulls, merge }: { pulls: Mine[]; merge?: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [sure, setSure] = useState(false);
+  const [merging, setMerging] = useState(false);
   const [problem, setProblem] = useState("");
   const many = pulls.length > 1 ? ` ${pulls.length}` : "";
   const run = async (to: "draft" | "ready" | "closed", which: Mine[]) => {
@@ -29,6 +31,24 @@ function PullState({ pulls }: { pulls: Mine[] }) {
 
   return (
     <>
+      {merge && pulls.length === 1 && (
+        <Button
+          data-variant="primary"
+          disabled={busy}
+          onBlur={() => setMerging(false)}
+          onClick={async () => {
+            if (!merging) return setMerging(true);
+            setBusy(true);
+            const answer = await mergePull(pulls[0], merge).catch(() => ({ error: "The app did not answer." }));
+            setProblem(answer?.error ?? "");
+            setMerging(false);
+            setBusy(false);
+            router.refresh();
+          }}
+        >
+          {merging ? "Really merge?" : "Merge"}
+        </Button>
+      )}
       {ready.length > 0 && (
         <Button disabled={busy} onClick={() => run("draft", ready)}>
           {many ? `Convert ${ready.length} to draft` : "Convert to draft"}
