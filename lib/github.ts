@@ -69,7 +69,10 @@ type PullNode = {
   reviewRequests: Requests;
   latestOpinionatedReviews: Opinions;
   writers: Opinions;
-  reviews: { totalCount: number; nodes?: (Opinions["nodes"][number] & { submittedAt?: string })[] };
+  reviews: {
+    totalCount: number;
+    nodes?: (Opinions["nodes"][number] & { submittedAt?: string; author?: { __typename?: string } | null })[];
+  };
   reviewThreads: { totalCount: number; nodes: { isResolved: boolean }[] };
   comments: { nodes: { createdAt: string; author: { login: string; __typename: string } | null }[] };
   commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
@@ -297,7 +300,7 @@ async function list(token: string, filter: string, first: number) {
             }
             latestOpinionatedReviews(first: 20) { nodes { state author { login avatarUrl } } }
             writers: latestOpinionatedReviews(first: 20, writersOnly: true) { nodes { state } }
-            reviews(last: 30) { totalCount nodes { state submittedAt author { login avatarUrl } } }
+            reviews(last: 30) { totalCount nodes { state submittedAt author { login avatarUrl __typename } } }
             reviewThreads(first: 100) { totalCount nodes { isResolved } }
             comments(last: 30) { nodes { createdAt author { login __typename } } }
             commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
@@ -325,19 +328,23 @@ async function list(token: string, filter: string, first: number) {
       said: [
         ...(node.reviews.nodes ?? []).map((review) => ({
           by: review.author?.login,
+          bot: review.author?.__typename === "Bot",
           at: review.submittedAt,
           state: review.state,
         })),
-        // Not a bot's: deploy previews and build reports are posted again on every push.
-        ...node.comments.nodes.filter((comment) => comment.author?.__typename !== "Bot").map((comment) => ({
+        ...node.comments.nodes.map((comment) => ({
           by: comment.author?.login,
+          bot: comment.author?.__typename === "Bot",
           at: comment.createdAt,
           state: "COMMENTED",
         })),
-      ].reduce<NonNullable<PullRequest["said"]>>((last, { by = "ghost", at, state }) => {
-        if (at && by !== node.author?.login && at > (last[by]?.[state] ?? "")) (last[by] ??= {})[state] = at;
-        return last;
-      }, {}),
+      ]
+        // A bot's verdict counts, its comments not: deploy previews, build reports and bot reviews come on every push.
+        .filter(({ bot, state }) => !(bot && state === "COMMENTED"))
+        .reduce<NonNullable<PullRequest["said"]>>((last, { by = "ghost", at, state }) => {
+          if (at && by !== node.author?.login && at > (last[by]?.[state] ?? "")) (last[by] ??= {})[state] = at;
+          return last;
+        }, {}),
       conflict: node.mergeable === "CONFLICTING",
       unsettled: node.mergeable === "UNKNOWN",
       reviewed: node.reviews.totalCount > 0,
@@ -1068,15 +1075,17 @@ async function merge(token: string, pull: { owner: string; repository: string; n
     .flatMap(([method, allowed]) => (allowed ? [method] : []))
     // The one GitHub's own button would offer you first: the last you used there, or the repository's default.
     .toSorted((a, b) => Number(b === preferred) - Number(a === preferred));
-  // A branch rule can allow fewer methods than the repository: the next one is tried when GitHub refuses one.
-  for (const [index, method] of methods.entries())
+  // A branch rule can allow fewer methods than the repository: the next one is tried when GitHub refuses one, and
+  // its first answer shown when it refuses them all.
+  let refused: unknown;
+  for (const method of methods)
     try {
       const body = JSON.stringify({ merge_method: method, sha });
       return void (await rest(token, `${path}/merge`, { method: "PUT", body }));
     } catch (error) {
-      if (index === methods.length - 1 || !/merge method|not allowed/i.test(String(error))) throw error;
+      refused ??= error;
     }
-  throw new Error("The repository allows no way to merge.");
+  throw refused ?? new Error("The repository allows no way to merge.");
 }
 
 async function submit(
