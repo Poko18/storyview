@@ -71,7 +71,7 @@ type PullNode = {
   writers: Opinions;
   reviews: { totalCount: number; nodes?: (Opinions["nodes"][number] & { submittedAt?: string })[] };
   reviewThreads: { totalCount: number; nodes: { isResolved: boolean }[] };
-  comments: { nodes: { createdAt: string; author: { login: string } | null }[] };
+  comments: { nodes: { createdAt: string; author: { login: string; __typename: string } | null }[] };
   commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
 };
 
@@ -299,7 +299,7 @@ async function list(token: string, filter: string, first: number) {
             writers: latestOpinionatedReviews(first: 20, writersOnly: true) { nodes { state } }
             reviews(last: 30) { totalCount nodes { state submittedAt author { login avatarUrl } } }
             reviewThreads(first: 100) { totalCount nodes { isResolved } }
-            comments(last: 30) { nodes { createdAt author { login } } }
+            comments(last: 30) { nodes { createdAt author { login __typename } } }
             commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
           }
         }
@@ -328,7 +328,8 @@ async function list(token: string, filter: string, first: number) {
           at: review.submittedAt,
           state: review.state,
         })),
-        ...node.comments.nodes.map((comment) => ({
+        // Not a bot's: deploy previews and build reports are posted again on every push.
+        ...node.comments.nodes.filter((comment) => comment.author?.__typename !== "Bot").map((comment) => ({
           by: comment.author?.login,
           at: comment.createdAt,
           state: "COMMENTED",
