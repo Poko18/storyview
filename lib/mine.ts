@@ -9,17 +9,18 @@ type Mine = {
   verdict: string;
   checks: string;
   unresolved: number;
-  // Null while GitHub has not worked out whether it merges.
-  conflict: boolean | null;
+  // The newest review someone else left: a newer one is a comment for you.
+  latest?: { by: string; at: string };
+  // GitHub's last word on a conflict, and whether it still stands: after a push GitHub works it out again.
+  conflict: boolean;
+  settled: boolean;
   reviewers: Record<string, string>;
 };
 
-// Nothing stands between it and the merge button: approved, checks green or none, known to merge, no open thread.
+// Nothing stands between it and the merge button: approved, checks green, known to merge, no open thread. No
+// checks is not enough: right after a push a commit has none yet.
 const ready = (row: Mine) =>
-  row.verdict === "approved" &&
-  (row.checks === "passing" || row.checks === "none") &&
-  row.conflict === false &&
-  row.unresolved === 0;
+  row.verdict === "approved" && row.checks === "passing" && row.settled && !row.conflict && row.unresolved === 0;
 
 const said: Record<string, [Happening, string]> = {
   APPROVED: ["approved", "approved"],
@@ -36,15 +37,12 @@ function news(before: Mine | undefined, now: Mine): { event: Happening; text: st
       ? [{ event: said[state][0], text: `${login} ${said[state][1]}` }]
       : [],
   );
-  // A second comment by the same reviewer leaves their state as it was. The threads it opened still count.
-  const opened = now.unresolved - before.unresolved;
-  if (opened > 0 && !parts.length)
-    parts.push({ event: "commented", text: `${opened} new open thread${opened > 1 ? "s" : ""}` });
+  // A second comment by the same reviewer leaves their state as it was. Its review is still new.
+  if (!parts.length && now.latest && now.latest.at > (before.latest?.at ?? ""))
+    parts.push({ event: "commented", text: `${now.latest.by} commented` });
   if (now.checks === "failing" && before.checks !== "failing") parts.push({ event: "failing", text: "checks failing" });
   if (now.conflict && !before.conflict) parts.push({ event: "conflict", text: "merge conflict" });
-  // Right after a push a commit has no checks yet, which reads the same as a repository without any.
-  const unchecked = now.checks === "none" && before.checks !== "none";
-  if (ready(now) && !ready(before) && !unchecked) parts.push({ event: "ready", text: "ready to merge" });
+  if (ready(now) && !ready(before)) parts.push({ event: "ready", text: "ready to merge" });
   return parts;
 }
 

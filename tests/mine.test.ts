@@ -12,6 +12,7 @@ const pull = (change: object = {}) => ({
   checks: "passing",
   unresolved: 0,
   conflict: false,
+  settled: true,
   reviewers: {},
   ...change,
 });
@@ -30,15 +31,18 @@ test("a review, a change of mind and a merge that opens up are news", () => {
     ),
     "ana approved, bo commented, ready to merge",
   );
-  assert.equal(news(pull({ unresolved: 1 }), pull({ unresolved: 3 })), "2 new open threads");
+  // A second comment by the same reviewer is news; a thread of your own, with no review by anyone else, is not.
+  const first = { latest: { by: "ana", at: "2026-12-01T10:00:00Z" }, reviewers: { ana: "COMMENTED" } };
+  assert.equal(news(pull(first), pull({ ...first, latest: { by: "ana", at: "2026-12-01T11:00:00Z" } })), "ana commented");
+  assert.equal(news(pull(first), pull({ ...first, unresolved: 1 })), "");
   assert.equal(
     news(pull({ verdict: "approved", checks: "pending" }), pull({ verdict: "approved" })),
     "Ready to merge",
   );
   assert.equal(news(pull({ reviewers: { ana: "COMMENTED" } }), pull({ reviewers: { ana: "COMMENTED" } })), "");
   assert.equal(news(pull(), pull({ checks: "failing", conflict: true })), "Checks failing, merge conflict");
-  // Not known to merge, or just pushed with no checks yet: not ready.
-  assert.equal(news(pull(), pull({ verdict: "approved", conflict: null })), "");
+  // Not yet known to merge, or no checks (as right after a push): not ready.
+  assert.equal(news(pull(), pull({ verdict: "approved", settled: false })), "");
   assert.equal(news(pull({ verdict: "approved", checks: "pending" }), pull({ verdict: "approved", checks: "none" })), "");
   assert.deepEqual(
     parts(pull(), pull({ verdict: "approved", reviewers: { ana: "APPROVED" } })).map((part) => part.event),

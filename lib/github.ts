@@ -28,6 +28,8 @@ type PullRequest = {
   checks: Checks;
   threads: number;
   unresolved: number;
+  // The newest review by someone other than the author: a second comment leaves their verdict as it was.
+  latest?: { by: string; at: string };
   // GitHub cannot merge it as it is.
   conflict: boolean;
   // GitHub has not worked out yet whether it merges, as after a push to either branch: `conflict` says nothing.
@@ -66,7 +68,7 @@ type PullNode = {
   reviewRequests: Requests;
   latestOpinionatedReviews: Opinions;
   writers: Opinions;
-  reviews: { totalCount: number; nodes?: Opinions["nodes"] };
+  reviews: { totalCount: number; nodes?: (Opinions["nodes"][number] & { submittedAt?: string })[] };
   reviewThreads: { totalCount: number; nodes: { isResolved: boolean }[] };
   commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
 };
@@ -293,7 +295,7 @@ async function list(token: string, filter: string, first: number) {
             }
             latestOpinionatedReviews(first: 20) { nodes { state author { login avatarUrl } } }
             writers: latestOpinionatedReviews(first: 20, writersOnly: true) { nodes { state } }
-            reviews(last: 30) { totalCount nodes { state author { login avatarUrl } } }
+            reviews(last: 30) { totalCount nodes { state submittedAt author { login avatarUrl } } }
             reviewThreads(first: 100) { totalCount nodes { isResolved } }
             commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
           }
@@ -317,6 +319,10 @@ async function list(token: string, filter: string, first: number) {
       threads: node.reviewThreads.totalCount,
       // ponytail: counted in the first 100 threads. Page through them when a pull request has more.
       unresolved: node.reviewThreads.nodes.filter((thread) => !thread.isResolved).length,
+      latest: (node.reviews.nodes ?? [])
+        .filter((review) => review.submittedAt && review.author?.login !== node.author?.login)
+        .map((review) => ({ by: review.author?.login ?? "ghost", at: review.submittedAt! }))
+        .at(-1),
       conflict: node.mergeable === "CONFLICTING",
       unsettled: node.mergeable === "UNKNOWN",
       reviewed: node.reviews.totalCount > 0,

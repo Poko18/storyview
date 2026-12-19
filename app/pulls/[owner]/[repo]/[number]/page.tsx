@@ -206,6 +206,8 @@ async function Detail({ params }: { params: Params }) {
                     ...data,
                     pull: "",
                     unresolved: data.threads.filter((thread) => !thread.resolved).length,
+                    conflict: data.conflict === true,
+                    settled: data.conflict !== null,
                     reviewers: {},
                   })
                     ? data.sha
