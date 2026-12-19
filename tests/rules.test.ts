@@ -116,5 +116,7 @@ test("your own pull requests are told as their rules say, and as usual while non
   assert.deepEqual(notifying(api, "ana"), ["app", "mac"]);
   saveRule({ ...rules()[0], on: false });
   assert.deepEqual(notifyingMine(api, "approved"), ["app", "mac"]);
-  assert.throws(() => saveRule({ ...base, kind: "mine", name: "Empty", events: [], notify: ["app"] }));
+  // One with nothing ticked keeps quiet.
+  saveRule({ ...base, kind: "mine", name: "Quiet", events: [], notify: [] });
+  assert.deepEqual(notifyingMine(api, "approved"), []);
 });

@@ -1010,7 +1010,8 @@ async function rest(token: string, path: string, init: RequestInit = {}) {
     const details = (body.errors ?? []).map((error: unknown) =>
       typeof error === "string" ? error : JSON.stringify(error),
     );
-    throw new Error(`GitHub: ${[body.message ?? response.statusText, ...details].join(" ")}`);
+    const error = new Error(`GitHub: ${[body.message ?? response.statusText, ...details].join(" ")}`);
+    throw Object.assign(error, { status: response.status });
   }
   return body;
 }
@@ -1075,17 +1076,18 @@ async function merge(token: string, pull: { owner: string; repository: string; n
     .flatMap(([method, allowed]) => (allowed ? [method] : []))
     // The one GitHub's own button would offer you first: the last you used there, or the repository's default.
     .toSorted((a, b) => Number(b === preferred) - Number(a === preferred));
-  // A branch rule can allow fewer methods than the repository: the next one is tried when GitHub refuses one, and
-  // its first answer shown when it refuses them all.
-  let refused: unknown;
-  for (const method of methods)
+  // A branch rule can allow fewer methods than the repository: the next one is tried when GitHub refuses one for
+  // that. Any other failure stops, so a pull request is never merged another way than the one that failed.
+  for (const [index, method] of methods.entries())
     try {
       const body = JSON.stringify({ merge_method: method, sha });
       return void (await rest(token, `${path}/merge`, { method: "PUT", body }));
     } catch (error) {
-      refused ??= error;
+      const status = (error as { status?: number }).status;
+      const refused = status === 405 && /not allowed|rule violation/i.test(String(error));
+      if (!refused || index === methods.length - 1) throw error;
     }
-  throw refused ?? new Error("The repository allows no way to merge.");
+  throw new Error("The repository allows no way to merge.");
 }
 
 async function submit(

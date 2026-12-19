@@ -49,8 +49,10 @@ const happening: Record<Happening, string> = {
 
 const does = (rule: Form) =>
   rule.kind === "mine"
-    ? `Notifies you ${rule.notify.map((channel) => where[channel]).join(" and ")} when ` +
-      rule.events.map((event) => happening[event]).join(", ")
+    ? rule.events.length && rule.notify.length
+      ? `Notifies you ${rule.notify.map((channel) => where[channel]).join(" and ")} when ` +
+        rule.events.map((event) => happening[event]).join(", ")
+      : "Keeps quiet about them"
     : [
     rule.instructions &&
       (rule.requested ? "Adds instructions when your review is requested" : "Adds instructions to every review"),
@@ -219,8 +221,8 @@ function Rules({ rules, repositories, people }: { rules: Rule[]; repositories: O
                     </CheckboxGroup>
                     <FieldDescription>
                       Checked once a minute. While no rule like this is on, you hear about reviews and when a pull
-                      request is ready to merge. Ready to merge needs passing checks, so repositories without any
-                      checks are never ready.
+                      request is ready to merge. Leave everything unticked to hear nothing. Ready to merge needs
+                      passing checks, so repositories without any checks are never ready.
                     </FieldDescription>
                   </Field>
                   <Field>

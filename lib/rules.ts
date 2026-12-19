@@ -55,15 +55,13 @@ function clean(input: Partial<Rule>): Omit<Rule, "id"> {
     notify: channels.filter((channel) => names(input.notify).includes(channel)),
   };
   if (!rule.name || rule.name.length > 100) throw new Error("Give the rule a name of up to 100 characters.");
-  if (mine) {
-    if (!rule.events.length || !rule.notify.length) throw new Error("Pick what to hear about, and where.");
-    Object.assign(rule, { authors: [], requested: false, instructions: "", start: false, auto: false });
-  }
+  // One about your own pull requests with nothing ticked keeps quiet about them.
+  if (mine) Object.assign(rule, { authors: [], requested: false, instructions: "", start: false, auto: false });
   if (!rule.repositories.every((name) => /^[\w.-]+\/([\w.-]+|\*)$/.test(name)))
     throw new Error("Pick each repository as owner/name or owner/*, or none for every repository.");
   if (!rule.authors.every((login) => /^[\w-]+(\[bot\])?$/.test(login))) throw new Error("Pick authors by their login.");
   if (rule.instructions.length > 4000) throw new Error("Instructions can be up to 4000 characters.");
-  if (!rule.instructions && !rule.start && !rule.notify.length)
+  if (!mine && !rule.instructions && !rule.start && !rule.notify.length)
     throw new Error("Add instructions, or turn on the automatic review or a notification.");
   if (!validChoice(rule.agent, rule.model, rule.effort)) throw new Error("Unknown agent, model or effort.");
   return rule;
