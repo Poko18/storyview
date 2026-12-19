@@ -51,11 +51,6 @@ async function checkMine(personal: string) {
       // one ready to merge stays ready, so neither is told twice. Anything else waits for its word.
       conflict: row.unsettled ? (last?.conflict ?? false) : row.conflict,
       settled: row.unsettled ? Boolean(last && ready(last)) : true,
-      reviewers: Object.fromEntries(
-        row.reviewers
-          .filter((reviewer) => reviewer.state !== "PENDING")
-          .map((reviewer) => [reviewer.login, reviewer.state]),
-      ),
     };
   });
   if (before)

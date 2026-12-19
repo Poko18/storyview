@@ -219,7 +219,8 @@ function Rules({ rules, repositories, people }: { rules: Rule[]; repositories: O
                     </CheckboxGroup>
                     <FieldDescription>
                       Checked once a minute. While no rule like this is on, you hear about reviews and when a pull
-                      request is ready to merge.
+                      request is ready to merge. Ready to merge needs passing checks, so repositories without any
+                      checks are never ready.
                     </FieldDescription>
                   </Field>
                   <Field>
