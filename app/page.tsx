@@ -88,13 +88,23 @@ async function Pulls({ searchParams }: { searchParams: Params }) {
   const where = await scope(searchParams).catch(failure);
   if (where instanceof Error) return null;
   const { personal, owners, everywhere, me, opened } = where;
+  // The sidebar's list of your own pull requests opens the table on them.
+  const { show } = await searchParams;
   const views = await Promise.all([
     pullViews(personal, owners, everywhere),
     ...(opened ? [openedOn(personal, owners, opened.date)] : []),
   ]).catch(failure);
 
   if (views instanceof Error) return <Failed error={views} />;
-  return <ReviewsTable me={me} opened={opened} views={withAgent(views.flat())} />;
+  return (
+    <ReviewsTable
+      key={String(show)}
+      me={me}
+      opened={opened}
+      start={show === "mine" ? "mine" : undefined}
+      views={withAgent(views.flat())}
+    />
+  );
 }
 
 export default function Home({ searchParams }: { searchParams: Params }) {

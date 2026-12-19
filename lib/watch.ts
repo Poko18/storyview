@@ -17,8 +17,9 @@ import { pullName } from "@/lib/agents";
 import { pullOf, type Target } from "@/lib/agents";
 import { agentLimit, appendLog } from "@/lib/db";
 import { adopt, expire, unread, warm } from "@/lib/kept";
-import { freshPull, orgActivity, pullViews, token, viewer } from "@/lib/github";
-import { starter } from "@/lib/rules";
+import { freshPull, list, orgActivity, pullViews, token, viewer } from "@/lib/github";
+import { notifyingMine, starter } from "@/lib/rules";
+import { lastSeen, news, ready, saveSeen, sentence, type Mine } from "@/lib/mine";
 import { tell } from "@/lib/notify";
 import { record, type Request } from "@/lib/requests";
 
@@ -26,6 +27,45 @@ import { record, type Request } from "@/lib/requests";
 async function warmViews(personal: string) {
   const me = await unread(() => viewer(personal));
   await unread(() => pullViews(personal, me.owners.map((owner) => owner.login), true));
+}
+
+// Your own open pull requests, compared with the last look. What changed is told where your rules for your own
+// pull requests ask.
+async function checkMine(personal: string) {
+  const me = await unread(() => viewer(personal));
+  const { rows } = await list(personal, "is:open author:@me", 100);
+  const before = lastSeen();
+  const seen = new Map(before?.map((row) => [row.pull.toLowerCase(), row]));
+  const now = rows.map((row): Mine => {
+    const last = seen.get(`${row.repository}#${row.number}`.toLowerCase());
+    return {
+      pull: `${row.repository}#${row.number}`,
+      title: row.title,
+      verdict: row.verdict,
+      checks: row.checks,
+      unresolved: row.unresolved,
+      said: row.said,
+      // While GitHub works it out again (after any push to either branch), a conflict it told stays told, and
+      // one ready to merge stays ready, so neither is told twice. Anything else waits for its word.
+      conflict: row.unsettled ? (last?.conflict ?? false) : row.conflict,
+      settled: row.unsettled ? Boolean(last && ready(last)) : true,
+    };
+  });
+  if (before)
+    for (const row of now) {
+      const target = pullOf(row.pull);
+      if (!target) continue;
+      const parts = news(seen.get(row.pull.toLowerCase()), row).map((part) => ({
+        ...part,
+        where: notifyingMine(target, part.event),
+      }));
+      // Each channel hears only what its rules asked for.
+      for (const channel of ["mac", "app"] as const) {
+        const told = parts.filter((part) => part.where.includes(channel));
+        if (told.length) tell(target, me.login, row.title, sentence(told), true, [channel]);
+      }
+    }
+  saveSeen(now);
 }
 
 let lastAsked: string | undefined;
@@ -190,12 +230,18 @@ async function begin(personal: string, target: Target, run: Queued) {
 // Checks once a minute for as long as the server runs. Started once, also across reloads in development.
 function watch() {
   adopt();
-  const store = globalThis as { storyviewWatch?: NodeJS.Timeout };
+  const store = globalThis as { storyviewWatch?: NodeJS.Timeout; storyviewMine?: Promise<void> };
   clearInterval(store.storyviewWatch);
   const round = () => {
     void check()
       .catch(() => {})
       .then(() => drain(true));
+    const personal = token();
+    // One look at a time: two would both compare with the same last look and tell its news twice.
+    if (personal && !store.storyviewMine)
+      store.storyviewMine = checkMine(personal)
+        .catch(() => {})
+        .finally(() => (store.storyviewMine = undefined));
     warm();
   };
   store.storyviewWatch = setInterval(round, 60_000);

@@ -1,5 +1,6 @@
 import { defaultAgent, validChoice, type Target } from "./agents.ts";
 import { db } from "./db.ts";
+import { happenings, usual, type Happening } from "./happenings.ts";
 
 // Where a rule tells you: in the app (the bell, and the browser's notifications) and as a notification of macOS.
 const channels = ["app", "mac"] as const;
@@ -10,6 +11,10 @@ type Rule = {
   id: number;
   name: string;
   on: boolean;
+  // "mine" is about your own pull requests: it only notifies, of `events`. Otherwise it is about the pull
+  // requests others open, and the fields below `authors` apply.
+  kind?: "mine";
+  events: Happening[];
   // Each "owner/name" or "owner/*". Empty for every repository.
   repositories: string[];
   // Logins of the people whose pull requests it applies to. Empty for anyone.
@@ -32,9 +37,12 @@ const names = (value: unknown) => [...new Set((Array.isArray(value) ? value : []
 
 // A rule comes from a form, so every field is checked before it is stored.
 function clean(input: Partial<Rule>): Omit<Rule, "id"> {
+  const mine = input.kind === "mine";
   const rule = {
     name: String(input.name ?? "").trim(),
     on: input.on !== false,
+    ...(mine && { kind: "mine" as const }),
+    events: mine ? happenings.filter((event) => names(input.events).includes(event)) : [],
     repositories: names(input.repositories),
     authors: names(input.authors),
     requested: input.requested === true,
@@ -47,11 +55,13 @@ function clean(input: Partial<Rule>): Omit<Rule, "id"> {
     notify: channels.filter((channel) => names(input.notify).includes(channel)),
   };
   if (!rule.name || rule.name.length > 100) throw new Error("Give the rule a name of up to 100 characters.");
+  // One about your own pull requests with nothing ticked keeps quiet about them.
+  if (mine) Object.assign(rule, { authors: [], requested: false, instructions: "", start: false, auto: false });
   if (!rule.repositories.every((name) => /^[\w.-]+\/([\w.-]+|\*)$/.test(name)))
     throw new Error("Pick each repository as owner/name or owner/*, or none for every repository.");
   if (!rule.authors.every((login) => /^[\w-]+(\[bot\])?$/.test(login))) throw new Error("Pick authors by their login.");
   if (rule.instructions.length > 4000) throw new Error("Instructions can be up to 4000 characters.");
-  if (!rule.instructions && !rule.start && !rule.notify.length)
+  if (!mine && !rule.instructions && !rule.start && !rule.notify.length)
     throw new Error("Add instructions, or turn on the automatic review or a notification.");
   if (!validChoice(rule.agent, rule.model, rule.effort)) throw new Error("Unknown agent, model or effort.");
   return rule;
@@ -63,6 +73,7 @@ const rules = () =>
     authors: [],
     requested: false,
     notify: [],
+    events: [],
     agent: defaultAgent,
     ...JSON.parse(row.rule),
     id: row.id,
@@ -86,7 +97,8 @@ function matches(rule: Rule, pull: Target, author: string) {
   );
 }
 
-const applying = (pull: Target, author: string) => rules().filter((rule) => rule.on && matches(rule, pull, author));
+const applying = (pull: Target, author: string) =>
+  rules().filter((rule) => rule.on && rule.kind !== "mine" && matches(rule, pull, author));
 
 // What every review of this pull request is told, from the rules that are on.
 const standing = (pull: Target, author: string, requested: boolean) =>
@@ -105,9 +117,21 @@ function starter(pull: Target, author: string) {
 // Where to tell you about this pull request, from every rule that is on and matches it. Until a rule of
 // yours notifies at all, everything does, everywhere: as the app did before rules could.
 const notifying = (pull: Target, author: string): Channel[] =>
-  rules().some((rule) => rule.on && rule.notify.length)
+  rules().some((rule) => rule.on && rule.kind !== "mine" && rule.notify.length)
     ? [...new Set(applying(pull, author).flatMap((rule) => rule.notify))]
     : [...channels];
 
-export { notifying, removeRule, rules, saveRule, standing, starter };
+// Where to tell you that `event` happened to your own pull request. Until a rule for your own pull requests is
+// on, the usual ones are told everywhere.
+function notifyingMine(pull: Target, event: Happening): Channel[] {
+  const mine = rules().filter((rule) => rule.on && rule.kind === "mine");
+  if (!mine.length) return usual.includes(event) ? [...channels] : [];
+  return [
+    ...new Set(
+      mine.filter((rule) => rule.events.includes(event) && matches(rule, pull, "")).flatMap((rule) => rule.notify),
+    ),
+  ];
+}
+
+export { notifying, notifyingMine, removeRule, rules, saveRule, standing, starter };
 export type { Channel, Rule };

@@ -2,6 +2,7 @@
 
 import { updateTag } from "next/cache";
 import { expire, freshness } from "@/lib/kept";
+import { lastSeen, ready, readyPull, type Mine } from "@/lib/mine";
 import { outgoing } from "@/lib/review-check";
 import { markSent, saveDraft, savedSent, type Draft } from "@/lib/review";
 import { pullName, pullOf, type Target } from "@/lib/agents";
@@ -63,10 +64,12 @@ import {
   amend,
   explain,
   fileLines,
+  freshPull,
   orgActivity,
   people,
   pull,
   pullTag,
+  merge,
   setState,
   since,
   submit,
@@ -229,6 +232,25 @@ async function setPullState(pr: Target, to: "draft" | "ready" | "closed") {
     if (!["draft", "ready", "closed"].includes(to)) throw new Error("Bad value.");
     await setState(personal, target, to);
     if (to === "closed") unqueue(target);
+    updateTag(TAG);
+    expire();
+    updateTag(pullTag(target.owner, target.repository, target.number));
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+// Merges one of your own pull requests on GitHub, at the commit its page showed, only when you press Merge.
+async function mergePull(pr: Target, sha: string) {
+  try {
+    const { personal, target } = checked(pr);
+    if (!/^[0-9a-f]{40}$/.test(String(sha))) throw new Error("Not a commit.");
+    // The page may be older than a new review or a red check.
+    const now = await freshPull(personal, target.owner, target.repository, target.number);
+    if (!now || now.sha !== sha || !readyPull(now))
+      throw new Error("It is no longer ready to merge. Reload to see why.");
+    await merge(personal, target, sha);
+    unqueue(target);
     updateTag(TAG);
     expire();
     updateTag(pullTag(target.owner, target.repository, target.number));
@@ -402,14 +424,28 @@ async function dismissNotice(id: number) {
   dropNotice(Number(id));
 }
 
-// What the sidebar lists under its pages: the reviews you owe and the agent runs in progress. All of it
-// is on this machine, so asking often costs GitHub nothing.
+// Ready to merge, then what waits on you (changes asked, a conflict, red checks), then the rest, drafts last.
+const rank = (row: Mine) =>
+  ready(row)
+    ? 0
+    : row.verdict === "draft"
+      ? 3
+      : row.verdict === "changes" || row.conflict || row.checks === "failing"
+        ? 1
+        : 2;
+
+// What the sidebar lists under its pages: the reviews you owe, your own pull requests and the agent runs in
+// progress. All of it is on this machine, so asking often costs GitHub nothing.
 async function live() {
   const known = await heads();
   const done = new Map(reviewed().map((row) => [row.pull, row]));
   return {
     now: Date.now(),
     reviews: requested().map((row) => ({ ...row, agent: agentState(pullOf(row.pull)!, done) ?? "none" })),
+    // Your own open pull requests as the watcher last saw them, the ones that need you first.
+    mine: (lastSeen() ?? [])
+      .map((row) => ({ ...row, ready: ready(row) }))
+      .toSorted((a, b) => rank(a) - rank(b)),
     // A scan's session is listed with its scan.
     sessions: active()
       .filter((session) => !session.pull.startsWith("-/"))
@@ -712,6 +748,7 @@ export {
   mentionable,
   live,
   fresh,
+  mergePull,
   setPullState,
   changesSince,
   dropRule,

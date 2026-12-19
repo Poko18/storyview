@@ -203,7 +203,7 @@ function Requests() {
           className="flex flex-col gap-4"
         >
           <span className="flex items-center justify-between gap-4">
-            <PopoverTitle>Review requests</PopoverTitle>
+            <PopoverTitle>Notifications</PopoverTitle>
             {requests.length + notices.length > 1 && (
               <Button
                 data-variant="quiet"

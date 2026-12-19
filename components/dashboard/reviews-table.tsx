@@ -318,7 +318,7 @@ const openedFilters = ({ date, outcome }: Opened): Record<string, string[]> => (
       : {}),
 });
 
-function ReviewsTable({ views, me, opened }: { views: View[]; me: string; opened?: Opened }) {
+function ReviewsTable({ views, me, opened, start }: { views: View[]; me: string; opened?: Opened; start?: string }) {
   const [query, setQuery] = useState("");
   // One pool of everything loaded. The quick filters are ordinary filters on it.
   const pulls = [...new Map(views.flatMap((view) => view.rows).map((row) => [row.id, row])).values()];
@@ -335,7 +335,9 @@ function ReviewsTable({ views, me, opened }: { views: View[]; me: string; opened
   const onSort = (key: string) => setSort({ key, reversed: sort.key === key && !sort.reversed });
   const { pending } = use(Listing);
   const router = useRouter();
-  const [picked, setPicked] = useState(opened ? openedFilters(opened) : presets[0].picked);
+  const [picked, setPicked] = useState(
+    opened ? openedFilters(opened) : (presets.find((preset) => preset.id === start) ?? presets[0]).picked,
+  );
   // A day picked or dropped on the heatmap arrives as a new `opened`, and sets the filters again.
   // Not when the table dropped the day itself: then the filters on screen are already the ones wanted.
   const [seen, setSeen] = useState(dayKey(opened));

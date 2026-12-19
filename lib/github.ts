@@ -28,8 +28,13 @@ type PullRequest = {
   checks: Checks;
   threads: number;
   unresolved: number;
+  // When each reviewer or commenter other than the author last approved, asked for changes or commented: a second
+  // comment or approval leaves their verdict as it was, and a review drafted first can be submitted after newer ones.
+  said?: Record<string, Record<string, string>>;
   // GitHub cannot merge it as it is.
   conflict: boolean;
+  // GitHub has not worked out yet whether it merges, as after a push to either branch: `conflict` says nothing.
+  unsettled?: boolean;
   updated: string;
   updatedAt: string;
   createdAt: string;
@@ -64,8 +69,12 @@ type PullNode = {
   reviewRequests: Requests;
   latestOpinionatedReviews: Opinions;
   writers: Opinions;
-  reviews: { totalCount: number; nodes?: Opinions["nodes"] };
+  reviews: {
+    totalCount: number;
+    nodes?: (Opinions["nodes"][number] & { submittedAt?: string; author?: { __typename?: string } | null })[];
+  };
   reviewThreads: { totalCount: number; nodes: { isResolved: boolean }[] };
+  comments: { nodes: { createdAt: string; author: { login: string; __typename: string } | null }[] };
   commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
 };
 
@@ -291,8 +300,9 @@ async function list(token: string, filter: string, first: number) {
             }
             latestOpinionatedReviews(first: 20) { nodes { state author { login avatarUrl } } }
             writers: latestOpinionatedReviews(first: 20, writersOnly: true) { nodes { state } }
-            reviews(last: 30) { totalCount nodes { state author { login avatarUrl } } }
+            reviews(last: 30) { totalCount nodes { state submittedAt author { login avatarUrl __typename } } }
             reviewThreads(first: 100) { totalCount nodes { isResolved } }
+            comments(last: 30) { nodes { createdAt author { login __typename } } }
             commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
           }
         }
@@ -315,7 +325,28 @@ async function list(token: string, filter: string, first: number) {
       threads: node.reviewThreads.totalCount,
       // ponytail: counted in the first 100 threads. Page through them when a pull request has more.
       unresolved: node.reviewThreads.nodes.filter((thread) => !thread.isResolved).length,
+      said: [
+        ...(node.reviews.nodes ?? []).map((review) => ({
+          by: review.author?.login,
+          bot: review.author?.__typename === "Bot",
+          at: review.submittedAt,
+          state: review.state,
+        })),
+        ...node.comments.nodes.map((comment) => ({
+          by: comment.author?.login,
+          bot: comment.author?.__typename === "Bot",
+          at: comment.createdAt,
+          state: "COMMENTED",
+        })),
+      ]
+        // A bot's verdict counts, its comments not: deploy previews, build reports and bot reviews come on every push.
+        .filter(({ bot, state }) => !(bot && state === "COMMENTED"))
+        .reduce<NonNullable<PullRequest["said"]>>((last, { by = "ghost", at, state }) => {
+          if (at && by !== node.author?.login && at > (last[by]?.[state] ?? "")) (last[by] ??= {})[state] = at;
+          return last;
+        }, {}),
       conflict: node.mergeable === "CONFLICTING",
+      unsettled: node.mergeable === "UNKNOWN",
       reviewed: node.reviews.totalCount > 0,
       updated: ago(node.updatedAt),
       updatedAt: node.updatedAt,
@@ -778,7 +809,7 @@ async function freshPull(token: string, owner: string, repository: string, numbe
     graphql(
       token,
       `{ repository(owner: "${owner}", name: "${repository}") { pullRequest(number: ${number}) {
-        title url body state isDraft createdAt reviewDecision additions deletions changedFiles
+        title url body state isDraft createdAt reviewDecision mergeable additions deletions changedFiles
         baseRefName headRefName headRefOid
         reviewRequests(first: 20) { nodes { requestedReviewer {
           ... on User { login avatarUrl } ... on Bot { login avatarUrl } ... on Team { name avatarUrl }
@@ -841,6 +872,8 @@ async function freshPull(token: string, owner: string, repository: string, numbe
     body: node.body as string,
     verdict: verdictOf(node),
     checks: checkStates[node.commits.nodes[0]?.commit.statusCheckRollup?.state ?? ""] ?? "none",
+    // Unknown until GitHub has worked it out, as after a push to either branch.
+    conflict: node.mergeable === "MERGEABLE" ? false : node.mergeable === "CONFLICTING" ? true : null,
     author: person(node.author),
     base: node.baseRefName as string,
     head: node.headRefName as string,
@@ -977,7 +1010,8 @@ async function rest(token: string, path: string, init: RequestInit = {}) {
     const details = (body.errors ?? []).map((error: unknown) =>
       typeof error === "string" ? error : JSON.stringify(error),
     );
-    throw new Error(`GitHub: ${[body.message ?? response.statusText, ...details].join(" ")}`);
+    const error = new Error(`GitHub: ${[body.message ?? response.statusText, ...details].join(" ")}`);
+    throw Object.assign(error, { status: response.status });
   }
   return body;
 }
@@ -1015,6 +1049,45 @@ async function setState(
   if (!/^[\w=-]+$/.test(now.node_id)) throw new Error("GitHub: unexpected id.");
   const change = to === "draft" ? "convertPullRequestToDraft" : "markPullRequestReadyForReview";
   await graphql(token, `mutation { ${change}(input: { pullRequestId: "${now.node_id}" }) { clientMutationId } }`);
+}
+
+// Your own pull request, merged at the commit you saw, the way its repository allows: squash first, then a
+// merge commit, then rebase. GitHub refuses one its rules hold back, and says why.
+async function merge(token: string, pull: { owner: string; repository: string; number: number }, sha: string) {
+  const path = `${pull.owner}/${pull.repository}/pulls/${pull.number}`;
+  // GraphQL tells every reader which methods are allowed. REST tells only those who may change the settings.
+  const [now, { repository }] = await Promise.all([
+    rest(token, path, { cache: "no-store" }) as Promise<{ user: { login: string } }>,
+    graphql(
+      token,
+      `{ repository(owner: ${JSON.stringify(pull.owner)}, name: ${JSON.stringify(pull.repository)}) {
+        squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed viewerDefaultMergeMethod } }`,
+    ),
+  ]);
+  if (now.user.login !== (await viewer(token)).login) throw new Error("This pull request is not yours.");
+  const preferred = repository.viewerDefaultMergeMethod.toLowerCase();
+  const methods = (
+    [
+      ["squash", repository.squashMergeAllowed],
+      ["merge", repository.mergeCommitAllowed],
+      ["rebase", repository.rebaseMergeAllowed],
+    ] as const
+  )
+    .flatMap(([method, allowed]) => (allowed ? [method] : []))
+    // The one GitHub's own button would offer you first: the last you used there, or the repository's default.
+    .toSorted((a, b) => Number(b === preferred) - Number(a === preferred));
+  // A branch rule can allow fewer methods than the repository: the next one is tried when GitHub refuses one for
+  // that. Any other failure stops, so a pull request is never merged another way than the one that failed.
+  for (const [index, method] of methods.entries())
+    try {
+      const body = JSON.stringify({ merge_method: method, sha });
+      return void (await rest(token, `${path}/merge`, { method: "PUT", body }));
+    } catch (error) {
+      const status = (error as { status?: number }).status;
+      const refused = status === 405 && /not allowed|rule violation/i.test(String(error));
+      if (!refused || index === methods.length - 1) throw error;
+    }
+  throw new Error("The repository allows no way to merge.");
 }
 
 async function submit(
@@ -1169,10 +1242,12 @@ export {
   fileLines,
   TAG,
   amend,
+  merge,
   calendar,
   choices,
   explain,
   freshPull,
+  list,
   pull,
   pullTag,
   setState,
