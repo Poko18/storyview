@@ -18,23 +18,27 @@ function Terminal({ pull, live }: { pull: Target; live: boolean }) {
     void Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit")]).then(
       ([{ Terminal: Screen }, { FitAddon }]) => {
         if (closed || !box.current) return;
-        const css = getComputedStyle(box.current);
-        const color = (name: string) => css.getPropertyValue(`--color-${name}`).trim();
-        const screen = new Screen({
-          fontFamily: css.getPropertyValue("--font-mono").trim() || "monospace",
-          fontSize: 13,
-          cursorBlink: true,
-          scrollback: 10_000,
-          theme: {
+        const element = box.current;
+        const readTheme = () => {
+          const css = getComputedStyle(element);
+          const color = (name: string) => css.getPropertyValue(`--color-${name}`).trim();
+          return {
             background: color("ink-950"),
             foreground: color("foreground"),
             cursor: color("lilac"),
             selectionBackground: color("ink-600"),
-          },
+          };
+        };
+        const screen = new Screen({
+          fontFamily: getComputedStyle(element).getPropertyValue("--font-mono").trim() || "monospace",
+          fontSize: 13,
+          cursorBlink: true,
+          scrollback: 10_000,
+          theme: readTheme(),
         });
         const fit = new FitAddon();
         screen.loadAddon(fit);
-        screen.open(box.current);
+        screen.open(element);
         fit.fit();
         size.current = () => void resizeTerminal(pull, screen.cols, screen.rows).catch(() => {});
         size.current();
@@ -44,12 +48,17 @@ function Terminal({ pull, live }: { pull: Target; live: boolean }) {
         const typed = screen.onData((text) => void typeInto(pull, text).catch(() => {}));
         const sized = screen.onResize(() => size.current?.());
         const watch = new ResizeObserver(() => fit.fit());
-        watch.observe(box.current);
+        watch.observe(element);
+        const palette = new MutationObserver(() => {
+          screen.options.theme = readTheme();
+        });
+        palette.observe(document.documentElement, { attributes: true, attributeFilter: ["data-palette"] });
         close = () => {
           source.close();
           typed.dispose();
           sized.dispose();
           watch.disconnect();
+          palette.disconnect();
           screen.dispose();
         };
       },
