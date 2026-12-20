@@ -10,6 +10,10 @@ import { Sidebar } from "@/components/dashboard/sidebar";
 import { RefreshButton } from "@/components/dashboard/refresh-button";
 import { Bone, NumbersSkeleton, TableSkeleton } from "@/components/dashboard/skeletons";
 import { withAgent } from "@/lib/agent";
+import { groupPattern, staleDays } from "@/lib/db";
+import { groupRegex, withGroups } from "@/lib/groups";
+import { withHidden } from "@/lib/hidden";
+import { withMarkers } from "@/lib/markers";
 import { explain, calendar, numbers, openedOn, ownerOf, pullViews, token, viewer } from "@/lib/github";
 
 type Params = Promise<Record<string, string | string[] | undefined>>;
@@ -30,6 +34,8 @@ const scope = cache(async (searchParams: Params) => {
     owners: picked ? [picked] : logins,
     everywhere: !picked,
     me: me.login,
+    // The moment of this request, for what counts as stale.
+    now: Date.now(),
     where: picked || `your ${logins.length} accounts`,
     // A day the heatmap was clicked on. Both values are checked before they reach the search query.
     opened:
@@ -87,7 +93,7 @@ async function Calendar({ searchParams }: { searchParams: Params }) {
 async function Pulls({ searchParams }: { searchParams: Params }) {
   const where = await scope(searchParams).catch(failure);
   if (where instanceof Error) return null;
-  const { personal, owners, everywhere, me, opened } = where;
+  const { personal, owners, everywhere, me, opened, now } = where;
   // The sidebar's list of your own pull requests opens the table on them.
   const { show } = await searchParams;
   const views = await Promise.all([
@@ -96,13 +102,17 @@ async function Pulls({ searchParams }: { searchParams: Params }) {
   ]).catch(failure);
 
   if (views instanceof Error) return <Failed error={views} />;
+  const shown = withMarkers(withHidden(withAgent(views.flat())));
+  const pattern = groupPattern();
   return (
     <ReviewsTable
       key={String(show)}
       me={me}
       opened={opened}
       start={show === "mine" ? "mine" : undefined}
-      views={withAgent(views.flat())}
+      views={withGroups(shown, pattern)}
+      grouped={Boolean(groupRegex(pattern))}
+      stale={{ days: staleDays(), now }}
     />
   );
 }

@@ -247,6 +247,24 @@
     }
   }
 
+  /* The label of a title marker on a row, which filters by it like a cell. */
+  [data-slot="button"][data-variant="tag"] {
+    height: auto;
+    margin-right: calc(var(--ui-spacing) * 2);
+    padding: 0 calc(var(--ui-spacing) * 2);
+    border: 1px solid var(--color-border);
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--color-sun);
+    font-size: var(--text-xs);
+    font-weight: 400;
+
+    &:hover,
+    &[aria-pressed="true"] {
+      border-color: currentColor;
+    }
+  }
+
   /* A changed file on the pull request page: a card whose header folds the diff away. */
   [data-slot="collapsible"] {
     flex-shrink: 0;

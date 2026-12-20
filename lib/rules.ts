@@ -1,6 +1,7 @@
 import { defaultAgent, validChoice, type Target } from "./agents.ts";
 import { db } from "./db.ts";
 import { happenings, usual, type Happening } from "./happenings.ts";
+import { covers } from "./match.ts";
 
 // Where a rule tells you: in the app (the bell, and the browser's notifications) and as a notification of macOS.
 const channels = ["app", "mac"] as const;
@@ -88,11 +89,8 @@ function saveRule(input: Partial<Rule>) {
 const removeRule = (id: number) => void db().prepare("DELETE FROM rules WHERE id = ?").run(Number(id));
 
 function matches(rule: Rule, pull: Target, author: string) {
-  const name = `${pull.owner}/${pull.repository}`.toLowerCase();
-  const inside = (pattern: string) =>
-    pattern.endsWith("/*") ? name.startsWith(pattern.slice(0, -1)) : name === pattern;
   return (
-    (!rule.repositories.length || rule.repositories.some((pattern) => inside(pattern.toLowerCase()))) &&
+    covers(rule.repositories, `${pull.owner}/${pull.repository}`) &&
     (!rule.authors.length || rule.authors.some((login) => login.toLowerCase() === author.toLowerCase()))
   );
 }
