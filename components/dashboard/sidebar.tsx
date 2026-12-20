@@ -59,12 +59,24 @@ async function WhenPinned({ children }: { children: React.ReactNode }) {
   return pins().length ? children : null;
 }
 
+// The pages that show once a pin is set.
+const pinned = new Set(
+  sections.flatMap((section) => section.items.filter((item) => item.needsPins).map((item) => item.href)),
+);
+
 // The organization and the current page come from the address, which is only known per request.
 function Page({ to, ...props }: ComponentProps<typeof NavLink>) {
-  return (
+  const link = (
     <Suspense fallback={<Link href={to} {...props} />}>
       <NavLink to={to} {...props} />
     </Suspense>
+  );
+  return pinned.has(to) ? (
+    <Suspense fallback={null}>
+      <WhenPinned>{link}</WhenPinned>
+    </Suspense>
+  ) : (
+    link
   );
 }
 
@@ -87,7 +99,7 @@ function Sidebar() {
             {section.items.map((item) => {
               const Item = item.href ? Page : "a";
               const list = lists[item.href ?? ""];
-              const row = (
+              return (
                 <Fragment key={item.label}>
                   <Item
                     to={item.href ?? ""}
@@ -107,13 +119,6 @@ function Sidebar() {
                     </Suspense>
                   ))}
                 </Fragment>
-              );
-              return item.needsPins ? (
-                <Suspense key={item.label} fallback={null}>
-                  <WhenPinned>{row}</WhenPinned>
-                </Suspense>
-              ) : (
-                row
               );
             })}
           </div>
