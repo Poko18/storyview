@@ -76,7 +76,7 @@ async function Crumbs({ params }: { params: Params }) {
       {slash}
       <li aria-current="page" className="text-foreground">
         <a
-          href={`https://github.com/${owner}/${repo}/pull/${number}`}
+          href={`https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pull/${encodeURIComponent(number)}`}
           target="_blank"
           rel="noreferrer"
           title="Open on GitHub"

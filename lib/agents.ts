@@ -21,7 +21,7 @@ const agentEfforts: Record<string, Record<string, readonly string[]>> = {
     "*": ["Low", "Medium", "High", "XHigh"],
     "Gemini 4 Carbon": ["Low", "Medium", "High"],
   },
-  Codex: { "*": ["Low", "Medium", "High", "XHigh", "Max"] },
+  Codex: { "*": efforts },
 };
 const defaultAgent = "Claude Code";
 const defaults: Record<string, string> = {

@@ -23,10 +23,11 @@ async function artifacts(token: string, owner: string, repository: string, numbe
 
 // An HTML artifact is anyone's page. In a sandbox it runs no script, and this policy keeps it from loading
 // anything from elsewhere, which would tell that host who looks at it. It shows light, as on GitHub.
-// The policy does not stop `<meta http-equiv="refresh">` from sending the frame to another host, so the page's
-// own meta tags are renamed: a renamed tag is inert, and a charset or viewport one has no use in a frame.
+// The policy does not stop `<meta http-equiv="refresh">` or `<link rel="dns-prefetch|preconnect">` from reaching
+// another host, so the page's own `<meta>` and `<link>` tags are renamed at tag-name boundaries (leaving SVG `<metadata>`
+// intact). Leading `<!DOCTYPE html>` keeps standards-mode artifacts out of quirks mode.
 const sandboxed = (body: string) =>
-  `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><meta name="color-scheme" content="light">${body.replace(/<meta/gi, "<x-meta")}`;
+  `<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; style-src 'unsafe-inline'; img-src data:"><meta name="color-scheme" content="light">${body.replace(/<(meta|link)(?=[\s/>]|$)/gi, "<x-$1")}`;
 
 export { artifacts, sandboxed };
 export type { Artifact };

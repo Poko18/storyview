@@ -34,15 +34,20 @@ test("no artifacts where GitHub has none, and an error otherwise", async () => {
 
 test("an HTML artifact loads nothing from elsewhere and shows light", () => {
   const page = sandboxed('<img src="https://tracker.test/x.png">');
-  assert.match(page, /^<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">/);
+  assert.match(
+    page,
+    /^<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; style-src 'unsafe-inline'; img-src data:">/,
+  );
   assert.match(page, /<meta name="color-scheme" content="light">/);
   assert.ok(page.endsWith('<img src="https://tracker.test/x.png">'));
 });
 
-test("an HTML artifact cannot send its frame to another host with a meta tag", () => {
+test("an HTML artifact cannot send its frame to another host with meta or link tags, while SVG metadata stays intact", () => {
   const page = sandboxed(
-    '<META HTTP-EQUIV="refresh" content="0;url=https://tracker.test/"><meta/http-equiv=refresh content="0;url=https://tracker.test/">',
+    '<META HTTP-EQUIV="refresh" content="0;url=https://tracker.test/"><meta/http-equiv=refresh content="0;url=https://tracker.test/"><link rel="preconnect" href="https://tracker.test"><svg><metadata>ok</metadata></svg>',
   );
-  // Only the two of the sandbox itself are left.
-  assert.equal(page.match(/<meta/gi)?.length, 2);
+  // Only the two meta tags of the sandbox itself are left, no <link> tags remain, and <metadata> is untouched.
+  assert.equal(page.match(/<meta(?=[\s/>]|$)/gi)?.length, 2);
+  assert.equal(page.match(/<link(?=[\s/>]|$)/gi), null);
+  assert.ok(page.includes("<svg><metadata>ok</metadata></svg>"));
 });

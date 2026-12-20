@@ -236,12 +236,12 @@ test("the steps to test are kept, at most six, and only with something to run", 
   const many = Array.from({ length: 8 }, (_, index) => step(`Run ${index}`));
   assert.deepEqual(
     fitted(
-      { summary: "x", test: [step(" Run it "), step(""), step(7), step("Open the page", undefined), step("Go", 3)] as never },
+      { summary: "x", test: [step(" Run it "), step(""), step(7), { run: "Open the page" }, step("Go", 3)] as never },
       lines,
     ).test,
     [
       { run: "Run it", expect: "It works." },
-      { run: "Open the page", expect: "It works." },
+      { run: "Open the page", expect: "" },
       { run: "Go", expect: "" },
     ],
   );
