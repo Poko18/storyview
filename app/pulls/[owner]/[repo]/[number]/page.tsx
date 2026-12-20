@@ -14,6 +14,7 @@ import { Shell } from "@/components/dashboard/shell";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { Bone } from "@/components/dashboard/skeletons";
 import { Swatch } from "@/components/dashboard/swatch";
+import { Artifacts } from "@/components/review/artifacts";
 import { Markdown } from "@/components/review/markdown";
 import { Description, Details } from "@/components/review/details";
 import { PinnedBar } from "@/components/review/pinned-bar";
@@ -74,7 +75,15 @@ async function Crumbs({ params }: { params: Params }) {
       </li>
       {slash}
       <li aria-current="page" className="text-foreground">
-        {repo} #{number}
+        <a
+          href={`https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pull/${encodeURIComponent(number)}`}
+          target="_blank"
+          rel="noreferrer"
+          title="Open on GitHub"
+          className="hover:underline"
+        >
+          {repo} #{number}
+        </a>
       </li>
     </>
   );
@@ -209,6 +218,11 @@ async function Detail({ params }: { params: Params }) {
           </Details>
         </div>
       </div>
+
+      {/* Its own boundary: the files do not wait for the artifacts. */}
+      <Suspense fallback={null}>
+        <Artifacts owner={owner} repository={repo} number={Number(number)} />
+      </Suspense>
 
       <Workspace
         heading={
