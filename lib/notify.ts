@@ -91,20 +91,28 @@ const notifier = () =>
   })());
 
 // A notification of the system, so it arrives with no page of the app open. The texts never go into a
-// script: a title is somebody else's words.
-function desktop(title: string, text: string) {
+// script: a title is somebody else's words. While the Mac app of `npm run mac` runs, it posts the notification
+// itself, and a click opens `page` in its window: AppleScript's notifications open Script Editor on a click.
+function desktop(title: string, text: string, page: string) {
   const line = (value: string) => value.replace(/[\r\n]+/g, " ");
   if (process.platform === "linux") return void run("notify-send", ["--", `Storyview: ${text}`, title]).catch(() => {});
   if (process.platform !== "darwin") return;
-  void notifier()
-    .then(async (ok) => {
-      if (!ok) throw new Error("no notifier");
-      const note = path.join(path.dirname(NOTIFIER), `notice-${randomUUID()}.txt`);
-      await writeFile(note, `${line(title)}\n${line(text)}\n`);
+  // The applet reads the first two lines, the Mac app all three.
+  void (async () => {
+    let note: string | undefined;
+    try {
+      await mkdir(path.dirname(NOTIFIER), { recursive: true });
+      note = path.join(path.dirname(NOTIFIER), `notice-${randomUUID()}.txt`);
+      await writeFile(note, `${line(title)}\n${line(text)}\n${page}\n`);
+      const pgrepArgs = process.getuid ? ["-u", String(process.getuid()), "-x", "Storyview"] : ["-x", "Storyview"];
+      if (await run("pgrep", pgrepArgs).then(() => true, () => false)) {
+        if (await run("open", ["-g", "-b", "io.storyview.app", note]).then(() => true, () => false)) return;
+      }
+      if (!(await notifier())) throw new Error("no notifier");
       await run("open", ["-g", "-a", NOTIFIER, note]);
-    })
-    .catch(() =>
-      run("osascript", [
+    } catch {
+      if (note) await rm(note, { force: true }).catch(() => {});
+      await run("osascript", [
         "-e",
         "on run argv",
         "-e",
@@ -113,8 +121,9 @@ function desktop(title: string, text: string) {
         "end run",
         title,
         text,
-      ]).catch(() => {}),
-    );
+      ]).catch(() => {});
+    }
+  })();
 }
 
 // Tells you about a pull request where the rules that match it ask. A request for your review is in the
@@ -126,7 +135,8 @@ function tell(pull: Target, author: string, title: string, text: string, bell = 
   // A notice is never worth a failed review: a busy database leaves it out.
   try {
     const to = where ?? notifying(pull, author);
-    if (to.includes("mac")) desktop(title, text);
+    const page = `/pulls/${[pull.owner, pull.repository, String(pull.number)].map(encodeURIComponent).join("/")}`;
+    if (to.includes("mac")) desktop(title, text, page);
     if (!to.includes("app") || !bell) return;
     const name = pullName(pull);
     const now = new Date();

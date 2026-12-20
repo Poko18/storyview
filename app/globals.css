@@ -105,6 +105,11 @@
     text-decoration: none;
   }
 
+  /* In the Mac app the window buttons sit over the top of the page: `--titlebar` is their strip. */
+  [data-slot="app-sidebar"] {
+    padding-top: calc(var(--spacing) * 3 + var(--titlebar, 0px));
+  }
+
   [data-slot="tabs-list"] {
     gap: calc(var(--ui-spacing) * 8);
   }

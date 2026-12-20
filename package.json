@@ -11,6 +11,7 @@
     "build": "NODE_OPTIONS=\"$NODE_OPTIONS --disable-warning=ExperimentalWarning\" next build",
     "start": "NODE_OPTIONS=\"$NODE_OPTIONS --disable-warning=ExperimentalWarning\" next start -H 127.0.0.1",
     "app": "sh scripts/app.sh",
+    "mac": "sh scripts/mac.sh",
     "lint": "eslint",
     "test": "node --test \"tests/*.test.ts\"",
     "skill": "sh skills/storyview/install.sh"
