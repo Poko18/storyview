@@ -34,6 +34,8 @@ import { agentLimit, groupPattern, reviewed, setAgentLimit, setGroupPattern, set
 import { cleanGroupPattern } from "@/lib/groups";
 import { hide, stillHidden, unhide } from "@/lib/hidden";
 import { marking, markers, removeMarker, saveMarker, type Marker } from "@/lib/markers";
+import { connected } from "@/lib/jira";
+import { cleanTracker, removeTracker, saveTracker, trackers, type Tracker } from "@/lib/trackers";
 import { limits } from "@/lib/usage";
 import { dismiss, requested, waiting } from "@/lib/requests";
 import { findings, moveFinding } from "@/lib/findings";
@@ -761,6 +763,29 @@ async function dropMarker(id: number) {
   removeMarker(id);
 }
 
+// Jira trackers hold a token: it is stored here, and never sent back to the page.
+async function keepTracker(tracker: Partial<Tracker>) {
+  try {
+    saveTracker(tracker);
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+async function dropTracker(id: number) {
+  removeTracker(id);
+}
+
+// Signs in to Jira with the form as it is. An empty token is the stored one. The answer is a name or a status.
+async function testTracker(input: Partial<Tracker>): Promise<{ ok: string } | { error: string }> {
+  try {
+    const stored = input.id === undefined ? undefined : trackers().find((tracker) => tracker.id === Number(input.id));
+    return { ok: await connected({ ...cleanTracker(input, stored), id: 0 }) };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Jira did not answer." };
+  }
+}
+
 // Done with a pull request: its session ends, and its worktree goes once the session has closed.
 async function finishReview(pr: Target) {
   try {
@@ -824,6 +849,9 @@ export {
   reviewNewCommits,
   reviewStatus,
   cancelQueued,
+  dropTracker,
+  keepTracker,
+  testTracker,
   dropMarker,
   keepMarker,
   groupBy,

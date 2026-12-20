@@ -51,7 +51,7 @@ function squaresOf(counts: number[], each: number) {
 
 // What a column is called above the feed: "Mon, Dec 14", "This week so far", "Week of Dec 8", "November 2026".
 function titleOf(unit: Unit, zoom: Zoom, { now, zone }: Pick<Compact, "now" | "zone">) {
-  if (zoom === "day") return `${part(unit, zone, { weekday: "short" })}, ${unit.label}`;
+  if (zoom === "day" || zoom === "sprint") return `${part(unit, zone, { weekday: "short" })}, ${unit.label}`;
   if (unit.end > now) return `This ${zoom} so far`;
   return zoom === "week" ? `Week of ${unit.label}` : `${unit.label} ${unit.key.slice(0, 4)}`;
 }
@@ -73,7 +73,7 @@ function Squares({
   const [ref, width] = useWidth();
   const counts = columns.map((column) => tally(column.events));
   const totals = counts.map(sum);
-  const day = zoom === "day";
+  const day = zoom === "day" || zoom === "sprint";
   const left = width < 600 ? 34 : 44;
   const top = 32;
   const bottom = day ? 58 : 26;

@@ -4,7 +4,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@ui-sdk/react/avatar";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxGroup, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { createTooltipController, Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
-import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon, EyeIcon, EyeOffIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon, EyeIcon, EyeOffIcon, TriangleAlertIcon } from "lucide-react";
 import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -247,6 +247,23 @@ function ReviewRows({
                   <span className="block truncate text-sm text-subtle-foreground">
                     {row.repository} #{row.number}
                   </span>
+                  {/* A line of its own: beside the repository it is cut off by the narrow column. */}
+                  {row.ticket && (
+                    <span className="flex flex-wrap items-center gap-x-2 text-sm text-subtle-foreground">
+                      <a href={row.ticket.url} target="_blank" rel="noreferrer" className="hover:underline">
+                        {row.ticket.key}
+                      </a>
+                      <span>{row.ticket.status}</span>
+                      {row.ticket.priority && <span>· {row.ticket.priority}</span>}
+                      {row.ticket.other && (
+                        <TriangleAlertIcon
+                          role="img"
+                          aria-label={`Assigned to ${row.ticket.assignee}, not the author`}
+                          className="size-3.5 shrink-0 text-amber"
+                        />
+                      )}
+                    </span>
+                  )}
                 </td>
                 <td className="px-4">
                   <span className="flex items-center whitespace-nowrap text-subtle-foreground">
@@ -393,6 +410,7 @@ function ReviewsTable({
   opened,
   start,
   stale,
+  problems = [],
   grouped = false,
 }: {
   views: View[];
@@ -402,6 +420,8 @@ function ReviewsTable({
   stale: Stale;
   // Rows carry a `group` key, and show under one header row per key.
   grouped?: boolean;
+  // Why some rows have no Jira ticket.
+  problems?: string[];
 }) {
   const [query, setQuery] = useState("");
   // One pool of everything loaded. The quick filters are ordinary filters on it.
@@ -499,6 +519,18 @@ function ReviewsTable({
       of: (row) => [row.shown ?? "yes"],
     },
     {
+      field: "sprint",
+      label: "Sprint",
+      options: pulls.some((row) => row.ticket)
+        ? [
+            ["current", "Current sprint"],
+            ["other", "Other sprint"],
+            ["none", "No ticket"],
+          ]
+        : [],
+      of: (row) => [row.ticket ? (row.ticket.current ? "current" : "other") : "none"],
+    },
+    {
       field: "marker",
       label: "Marker",
       options: marked.length
@@ -553,6 +585,11 @@ function ReviewsTable({
         presets={presets.map((preset) => ({ ...preset, count: matching(preset.picked).length }))}
       />
 
+      {problems.map((problem) => (
+        <p key={problem} className="border-t border-border px-8 py-3 text-sm text-muted-foreground">
+          {problem}
+        </p>
+      ))}
       <div className="overflow-x-auto transition-opacity group-aria-busy/pulls:opacity-50">
         <ReviewRows
           rows={matching(picked)}

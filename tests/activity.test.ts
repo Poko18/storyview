@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compact, feedOf, happenings, lives, mergeEvents, MINUTE, type Compact, type Spot } from "../lib/activity.ts";
+import { compact, feedOf, happenings, lives, mergeEvents, MINUTE, rangeOf, type Compact, type Spot } from "../lib/activity.ts";
 import type { Happening } from "../lib/github.ts";
 
 const now = new Date(2026, 11, 14, 18, 0);
@@ -122,4 +122,26 @@ test("a refresh puts the newer copy of a pull request in place of the old one an
   const list = mergeEvents(old, fresh, at(2));
   assert.deepEqual(list.map((item) => item.id), ["a3", "b1", "a1"]);
   assert.deepEqual([...new Set(list.map((item) => item.pull.title))], ["New title", "Untouched"]);
+});
+
+test("the sprint zoom has a day for each day of the active sprint, up to today", () => {
+  const start = new Date(2026, 11, 11).getTime();
+  const sprint = { id: 1, name: "S1", start, end: new Date(2026, 11, 24).getTime() };
+  const data = compact(events, "bob", now, sprint);
+  assert.equal(data.units.sprint?.length, 4);
+  assert.equal(data.units.sprint?.[0].start, start);
+  assert.deepEqual(data.sprint, { name: "S1", end: sprint.end });
+  assert.equal(compact(events, "bob", now).units.sprint, undefined);
+  // A sprint without dates has no days, so there is no Sprint zoom to break.
+  assert.equal(compact(events, "bob", now, { name: "S2", start: NaN, end: NaN }).units.sprint, undefined);
+});
+
+test("lifecycles show today for Day, this week for Week, this month for Month and the whole sprint for Sprint", () => {
+  const sprint = { name: "S1", start: new Date(2026, 11, 11).getTime(), end: new Date(2026, 11, 24).getTime() };
+  const { units } = compact(events, "bob", now, sprint);
+  const range = (from: Date, to: Date) => [from.getTime(), to.getTime()];
+  assert.deepEqual(rangeOf(units.day, "day"), range(new Date(2026, 11, 14), new Date(2026, 11, 15)));
+  assert.deepEqual(rangeOf(units.week, "week"), range(new Date(2026, 11, 14), new Date(2026, 11, 21)), "from Monday");
+  assert.deepEqual(rangeOf(units.month, "month"), range(new Date(2026, 11, 1), new Date(2027, 0, 1)));
+  assert.deepEqual(rangeOf(units.sprint!, "sprint"), range(new Date(2026, 11, 11), new Date(2026, 11, 15)));
 });

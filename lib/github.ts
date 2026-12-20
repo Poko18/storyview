@@ -1,4 +1,5 @@
 import "server-only";
+import type { Ticket } from "./jira.ts";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cacheLife, cacheTag } from "next/cache";
@@ -8,7 +9,7 @@ import { kept } from "@/lib/kept";
 import { mergeEvents } from "@/lib/activity";
 import { retried, scopes, unique } from "@/lib/search";
 
-type Owner = { login: string; avatar: string };
+type Owner = { login: string; avatar: string; name?: string };
 type Reviewer = Owner & { state: string };
 type Verdict = "merged" | "closed" | "draft" | "approved" | "changes" | "required" | "none";
 type Checks = "passing" | "failing" | "pending" | "none";
@@ -47,6 +48,8 @@ type PullRequest = {
   shown?: "yes" | "hidden" | "kept";
   // The labels of the title markers it matches.
   labels?: string[];
+  // Its Jira ticket. Filled in per request.
+  ticket?: Ticket;
   // Its match for the regex in Settings that groups the table. Filled in per request.
   group?: string;
 };
@@ -76,7 +79,7 @@ type PullNode = {
   headRefOid: string;
   headRefName: string;
   repository: { nameWithOwner: string };
-  author: { login: string; avatarUrl: string } | null;
+  author: { login: string; avatarUrl: string; name?: string | null } | null;
   reviewRequests: Requests;
   latestOpinionatedReviews: Opinions;
   writers: Opinions;
@@ -298,7 +301,7 @@ async function list(token: string, filter: string, first: number) {
           ... on PullRequest {
             id number title url state isDraft updatedAt createdAt reviewDecision mergeable headRefOid headRefName
             repository { nameWithOwner }
-            author { login avatarUrl }
+            author { login avatarUrl ... on User { name } }
             reviewRequests(first: 10) {
               nodes {
                 requestedReviewer {
@@ -329,7 +332,11 @@ async function list(token: string, filter: string, first: number) {
       title: node.title,
       url: node.url,
       repository: node.repository.nameWithOwner,
-      author: { login: node.author?.login ?? "ghost", avatar: node.author?.avatarUrl ?? "" },
+      author: {
+        login: node.author?.login ?? "ghost",
+        avatar: node.author?.avatarUrl ?? "",
+        ...(node.author?.name ? { name: node.author.name } : {}),
+      },
       sha: node.headRefOid,
       branch: node.headRefName,
       verdict: verdictOf(node),

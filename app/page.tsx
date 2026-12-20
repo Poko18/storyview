@@ -13,6 +13,7 @@ import { withAgent } from "@/lib/agent";
 import { groupPattern, staleDays } from "@/lib/db";
 import { groupRegex, withGroups } from "@/lib/groups";
 import { withHidden } from "@/lib/hidden";
+import { withTickets, within } from "@/lib/jira";
 import { withMarkers } from "@/lib/markers";
 import { explain, calendar, numbers, openedOn, ownerOf, pullViews, token, viewer } from "@/lib/github";
 
@@ -103,6 +104,11 @@ async function Pulls({ searchParams }: { searchParams: Params }) {
 
   if (views instanceof Error) return <Failed error={views} />;
   const shown = withMarkers(withHidden(withAgent(views.flat())));
+  // Jira must not hold up the table: past five seconds it shows without tickets, and they come on a later load.
+  const ticketed = await within(5000, withTickets(shown), {
+    views: shown,
+    problems: ["Jira did not answer within five seconds."],
+  });
   const pattern = groupPattern();
   return (
     <ReviewsTable
@@ -110,8 +116,9 @@ async function Pulls({ searchParams }: { searchParams: Params }) {
       me={me}
       opened={opened}
       start={show === "mine" ? "mine" : undefined}
-      views={withGroups(shown, pattern)}
+      views={withGroups(ticketed.views, pattern)}
       grouped={Boolean(groupRegex(pattern))}
+      problems={ticketed.problems}
       stale={{ days: staleDays(), now }}
     />
   );
