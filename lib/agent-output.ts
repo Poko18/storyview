@@ -1,6 +1,6 @@
 import type { Line } from "./diff.ts";
 import { GITHUB_IMAGE, SHOT } from "./images.ts";
-import type { Flow, Review } from "./review.ts";
+import type { Flow, Review, Test } from "./review.ts";
 
 type Step = { kind: "note" | "run" | "error" | "done"; text: string };
 
@@ -44,6 +44,15 @@ function drawn(flow: Flow | undefined): Flow | undefined {
   return steps.length > 1 ? { title: String(flow?.title ?? ""), steps } : undefined;
 }
 
+// The steps a tester can follow: each with something to run, six at most, none when no step is left.
+function tested(value: unknown) {
+  const steps = rows(value as Test[] | undefined)
+    .filter((step) => typeof step.run === "string" && step.run.trim())
+    .map((step) => ({ run: step.run.trim(), expect: typeof step.expect === "string" ? step.expect.trim() : "" }))
+    .slice(0, 6);
+  return steps.length ? steps : undefined;
+}
+
 // A review the page can render: every list present, every value of a kind it knows, and nothing that
 // points outside the diff. `lines` holds the parsed diff of each changed file, `shots` the names of the
 // screenshots kept beside the review.
@@ -63,6 +72,7 @@ function fitted(
     reason: String(written.reason ?? ""),
     reply: written.reply ? String(written.reply) : undefined,
     summary: written.summary,
+    test: tested(written.test),
     body: String(written.body ?? ""),
     flow: drawn(written.flow),
     // Ids are given here: the page finds a chapter or a comment by its id, so two must never share one.

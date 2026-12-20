@@ -125,8 +125,9 @@ function Workspace({
   // Chapters folded to their header. Marking one read folds it, so the next one comes up.
   const [shut, setShut] = useState<string[]>([]);
   const [viewed, setViewed] = useState<string[]>([]);
-  // Your Read and Viewed ticks, kept in this browser. A chapter's tick holds for its review and a file's for
-  // its diff, so a new review or a file that changed comes back unticked, as on GitHub.
+  const [checked, setChecked] = useState<number[]>([]);
+  // Your Read, Viewed and How to test ticks, kept in this browser. Each tick holds for its content digest,
+  // so a new review, changed file or updated test step comes back unticked.
   const tickOf = {
     chapter: (chapter: { id: string; title: string; story: string }) => [
       `${pull.owner}/${pull.repository}#${pull.number} ${chapter.id}`,
@@ -135,6 +136,10 @@ function Workspace({
     file: (file: { path: string; additions: number; deletions: number; patch?: string }) => [
       `${pull.owner}/${pull.repository}#${pull.number} ${file.path}`,
       digest(file.patch ?? `${file.additions}/${file.deletions}`),
+    ],
+    test: (step: { run: string; expect: string }, index: number) => [
+      `${pull.owner}/${pull.repository}#${pull.number} test:${index}`,
+      digest(`${step.run}\0${step.expect}`),
     ],
   };
   const tick = ([key, version]: string[], on: boolean) => {
@@ -152,12 +157,16 @@ function Workspace({
     const done = (review?.chapters ?? [])
       .filter((chapter) => ticked(tickOf.chapter(chapter), all))
       .map((chapter) => chapter.id);
+    const tested = (review?.test ?? [])
+      .map((step, index) => (ticked(tickOf.test(step, index), all) ? index : -1))
+      .filter((index) => index >= 0);
     // After the first paint, so the server and the browser draw the same page first.
     queueMicrotask(() => {
       setRead(done);
       // Read chapters fold; one you folded by hand stays folded.
       setShut((now) => [...new Set([...now, ...done])]);
       setViewed(files.filter((file) => ticked(tickOf.file(file), all)).map((file) => file.path));
+      setChecked(tested);
     });
     // `shape` stands for the files: a new array of the same files must not undo what you ticked since.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -306,6 +315,8 @@ function Workspace({
     if (typing.size) setWaiting(true);
     else void load();
   });
+  // After the review went out: ask whether to end the session and delete its worktree.
+  const done = sent && !keep && !running && (session?.live || session?.worktree);
   // A comment needs its line in the diff shown: GitHub refuses a whole review for one that has none.
   const placed = (note: Note) =>
     parsed[note.path]?.some((line) =>
@@ -602,6 +613,21 @@ function Workspace({
                     <span className="flex-1 text-muted-foreground">Not in the story</span>
                   </Button>
                 </li>
+                {review.test?.length ? (
+                  <li>
+                    <Button data-variant="row" onClick={() => jump("how-to-test")}>
+                      <span className="w-4" />
+                      <span
+                        className={`flex-1 ${checked.length === review.test.length ? "text-subtle-foreground line-through" : "text-muted-foreground"}`}
+                      >
+                        How to test
+                      </span>
+                      <span className="text-xs text-subtle-foreground tabular-nums">
+                        {checked.length}/{review.test.length}
+                      </span>
+                    </Button>
+                  </li>
+                ) : null}
               </ol>
             ) : (
               <>
@@ -791,6 +817,61 @@ function Workspace({
                     ))}
                   </ul>
                 </section>
+
+                {review.test?.length ? (
+                  <section
+                    id="how-to-test"
+                    aria-labelledby="how-to-test-title"
+                    className="flex scroll-mt-24 flex-col gap-4 rounded-3xl border border-border bg-surface p-8"
+                  >
+                    <header className="flex items-baseline justify-between gap-4">
+                      <h2 id="how-to-test-title" className="text-2xl font-medium">
+                        How to test
+                      </h2>
+                      <span
+                        className={`text-sm tabular-nums ${checked.length === review.test.length ? "text-positive" : "text-subtle-foreground"}`}
+                      >
+                        {checked.length} of {review.test.length} checked
+                      </span>
+                    </header>
+                    <ol className="flex max-w-prose flex-col gap-3">
+                      {review.test.map((step, index) => {
+                        const isChecked = checked.includes(index);
+                        return (
+                          <li key={`${index}-${step.run}`}>
+                            <label data-slot="label" className="flex cursor-pointer items-start gap-3">
+                              <Checkbox
+                                className="mt-1 shrink-0"
+                                checked={isChecked}
+                                onCheckedChange={(next) => {
+                                  const on = next === true;
+                                  setChecked((now) =>
+                                    on ? [...new Set([...now, index])] : now.filter((entry) => entry !== index),
+                                  );
+                                  tick(tickOf.test(step, index), on);
+                                }}
+                              >
+                                <CheckboxIndicator />
+                              </Checkbox>
+                              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                                <span className={isChecked ? "text-subtle-foreground line-through" : ""}>
+                                  <Prose text={step.run} />
+                                </span>
+                                {step.expect && (
+                                  <span
+                                    className={`text-sm ${isChecked ? "text-subtle-foreground" : "text-muted-foreground"}`}
+                                  >
+                                    <Prose text={step.expect} />
+                                  </span>
+                                )}
+                              </span>
+                            </label>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  </section>
+                ) : null}
               </>
             ) : (
               files.map((file) => (
@@ -833,7 +914,11 @@ function Workspace({
             aria-label="Your review"
             className="flex shrink-0 flex-col gap-5 rounded-3xl border border-border bg-surface p-6 *:shrink-0 @6xl:sticky @6xl:top-12 @6xl:w-96"
           >
-            <div className="flex min-h-0 flex-col gap-5 @6xl:shrink @6xl:overflow-y-auto">
+            {/* Beside the story this part scrolls, and its parts keep their height: a squeezed summary box shows nothing.
+                With the question after sending under it, it takes its full height and the whole column scrolls. */}
+            <div
+              className={`flex min-h-0 flex-col gap-5 *:shrink-0 ${done ? "@6xl:shrink-0" : "@6xl:shrink @6xl:overflow-y-auto"}`}
+            >
               {review && (
                 <div className="flex flex-col gap-2">
                   <p className="text-xs font-medium tracking-widest text-subtle-foreground uppercase">Agent suggests</p>
@@ -1006,7 +1091,7 @@ function Workspace({
                 {finishing ? "Cleaning up…" : "Not sending? End session and delete worktree"}
               </Button>
             )}
-            {sent && !keep && !running && (session?.live || session?.worktree) && (
+            {done && (
               <div className="flex flex-col gap-3 rounded-2xl border border-border p-4 text-sm">
                 <p className="text-muted-foreground">
                   Done with this pull request? End the agent&apos;s session and delete its worktree. The review and what

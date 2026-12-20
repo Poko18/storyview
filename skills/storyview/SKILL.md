@@ -55,6 +55,10 @@ its frontend consumer, or stacked changes):
 ### Story
 
 - `summary`: what the pull request changes and why, for a reader who has not seen it. Three to five sentences.
+- `test` (optional): two to six steps a reviewer can check off on a running system after reading the story. `run` is
+  what to do, with the exact command, flag, page or input. `expect` is what they see when it works. Confirm each
+  flag, option and file name in the checkout before you write it, and copy log lines and messages exactly. Omit
+  `test` when nothing needs manual testing, such as docs, comments, config or trivial changes.
 - `chapters`: the change in the order a reader understands it, not in file order. Put the producer before the
   consumer and the contract before its users. Tests come last. Two to six chapters.
 - Name a chapter after what changes for the system ("Upload size limit becomes required"), not after a file.
@@ -116,6 +120,7 @@ type Review = {
   reason: string;
   reply?: string;
   summary: string;
+  test?: { run: string; expect: string }[];
   flow?: Flow;
   body: string;
   chapters: {
