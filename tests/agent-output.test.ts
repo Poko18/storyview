@@ -230,22 +230,3 @@ test("answerMany extracts per-PR review objects keyed case-insensitively, bare o
 
   assert.equal(answerMany("No JSON here.").size, 0);
 });
-
-test("the steps to test are kept, at most six, and only with something to run", () => {
-  const step = (run: unknown, expect: unknown = "It works.") => ({ run, expect });
-  const many = Array.from({ length: 8 }, (_, index) => step(`Run ${index}`));
-  assert.deepEqual(
-    fitted(
-      { summary: "x", test: [step(" Run it "), step(""), step(7), { run: "Open the page" }, step("Go", 3)] as never },
-      lines,
-    ).test,
-    [
-      { run: "Run it", expect: "It works." },
-      { run: "Open the page", expect: "" },
-      { run: "Go", expect: "" },
-    ],
-  );
-  assert.equal(fitted({ summary: "x", test: many as never }, lines).test?.length, 6);
-  assert.equal(fitted({ summary: "x" }, lines).test, undefined);
-  assert.equal(fitted({ summary: "x", test: [step("")] as never }, lines).test, undefined);
-});

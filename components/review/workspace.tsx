@@ -306,8 +306,6 @@ function Workspace({
     if (typing.size) setWaiting(true);
     else void load();
   });
-  // After the review went out: ask whether to end the session and delete its worktree.
-  const done = sent && !keep && !running && (session?.live || session?.worktree);
   // A comment needs its line in the diff shown: GitHub refuses a whole review for one that has none.
   const placed = (note: Note) =>
     parsed[note.path]?.some((line) =>
@@ -661,29 +659,6 @@ function Workspace({
                   {review.flow && <FlowChart flow={review.flow} />}
                 </section>
 
-                {review.test?.length ? (
-                  <section
-                    aria-label="How to test"
-                    className="flex flex-col gap-4 rounded-3xl border border-border bg-surface p-8"
-                  >
-                    <p className="flex items-center gap-2 text-xs font-medium tracking-widest text-subtle-foreground uppercase">
-                      How to test
-                    </p>
-                    <ol className="flex max-w-prose list-decimal flex-col gap-3 pl-6">
-                      {review.test.map((step, index) => (
-                        <li key={index}>
-                          <Prose text={step.run} />
-                          {step.expect && (
-                            <p className="text-muted-foreground">
-                              <Prose text={step.expect} />
-                            </p>
-                          )}
-                        </li>
-                      ))}
-                    </ol>
-                  </section>
-                ) : null}
-
                 {review.chapters.map((chapter, index) => (
                   <section
                     key={chapter.id}
@@ -858,11 +833,7 @@ function Workspace({
             aria-label="Your review"
             className="flex shrink-0 flex-col gap-5 rounded-3xl border border-border bg-surface p-6 *:shrink-0 @6xl:sticky @6xl:top-12 @6xl:w-96"
           >
-            {/* Beside the story this part scrolls, and its parts keep their height: a squeezed summary box shows nothing.
-                With the question after sending under it, it takes its full height and the whole column scrolls. */}
-            <div
-              className={`flex min-h-0 flex-col gap-5 *:shrink-0 ${done ? "@6xl:shrink-0" : "@6xl:shrink @6xl:overflow-y-auto"}`}
-            >
+            <div className="flex min-h-0 flex-col gap-5 @6xl:shrink @6xl:overflow-y-auto">
               {review && (
                 <div className="flex flex-col gap-2">
                   <p className="text-xs font-medium tracking-widest text-subtle-foreground uppercase">Agent suggests</p>
@@ -1035,7 +1006,7 @@ function Workspace({
                 {finishing ? "Cleaning up…" : "Not sending? End session and delete worktree"}
               </Button>
             )}
-            {done && (
+            {sent && !keep && !running && (session?.live || session?.worktree) && (
               <div className="flex flex-col gap-3 rounded-2xl border border-border p-4 text-sm">
                 <p className="text-muted-foreground">
                   Done with this pull request? End the agent&apos;s session and delete its worktree. The review and what

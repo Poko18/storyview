@@ -14,14 +14,14 @@ const agents: Record<string, Record<string, string>> = {
     "GPT-5.6 Luna": "gpt-5.6-luna",
   },
 };
-const efforts = ["Low", "Medium", "High", "XHigh", "Max"];
+const efforts = ["Low", "Medium", "High", "Max"];
 const agentEfforts: Record<string, Record<string, readonly string[]>> = {
   "Claude Code": { "*": efforts },
   Antigravity: {
     "*": ["Low", "Medium", "High", "XHigh"],
     "Gemini 4 Carbon": ["Low", "Medium", "High"],
   },
-  Codex: { "*": efforts },
+  Codex: { "*": ["Low", "Medium", "High", "XHigh", "Max"] },
 };
 const defaultAgent = "Claude Code";
 const defaults: Record<string, string> = {

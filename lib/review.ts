@@ -67,7 +67,6 @@ type Suggestion = {
   severity: Severity;
   body: string;
 };
-type Test = { run: string; expect: string };
 type Review = {
   agent: string;
   model: string;
@@ -80,8 +79,6 @@ type Review = {
   asked?: string;
   reply?: string;
   summary: string;
-  // What a tester does on a running system, and what they see when it works.
-  test?: Test[];
   flow?: Flow;
   body: string;
   chapters: Chapter[];
@@ -204,4 +201,4 @@ function markSent(pull: Target, url: string, out: { body: string; comments: Plac
 }
 
 export { keepShots, markSent, reviewFile, saveDraft, saveReview, savedDraft, savedReview, savedSent, shotsDir };
-export type { Block, Draft, Flow, Review, Risk, Sent, Severity, Test, Verdict };
+export type { Block, Draft, Flow, Review, Risk, Sent, Severity, Verdict };
