@@ -4,6 +4,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Fragment, Suspense, type ComponentProps } from "react";
 import { token, viewer, type Owner } from "@/lib/github";
+import { pins } from "@/lib/pins";
 import { sections } from "./data";
 import { NavLink } from "./home-link";
 import { LiveCount, LiveList, LiveNav, type Kind } from "./live";
@@ -52,6 +53,12 @@ async function Footer() {
   );
 }
 
+// Its children show once a pin is set. Pins are in this machine's database, so they are read per request.
+async function WhenPinned({ children }: { children: React.ReactNode }) {
+  await connection();
+  return pins().length ? children : null;
+}
+
 // The organization and the current page come from the address, which is only known per request.
 function Page({ to, ...props }: ComponentProps<typeof NavLink>) {
   return (
@@ -80,7 +87,7 @@ function Sidebar() {
             {section.items.map((item) => {
               const Item = item.href ? Page : "a";
               const list = lists[item.href ?? ""];
-              return (
+              const row = (
                 <Fragment key={item.label}>
                   <Item
                     to={item.href ?? ""}
@@ -100,6 +107,13 @@ function Sidebar() {
                     </Suspense>
                   ))}
                 </Fragment>
+              );
+              return item.needsPins ? (
+                <Suspense key={item.label} fallback={null}>
+                  <WhenPinned>{row}</WhenPinned>
+                </Suspense>
+              ) : (
+                row
               );
             })}
           </div>

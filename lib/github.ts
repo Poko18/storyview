@@ -1260,6 +1260,9 @@ const heads = stored("heads", 120, headsRaw);
 const people = stored("people", HOUR, peopleRaw);
 
 export {
+  graphql,
+  rest,
+  stored,
   orgActivity,
   ownerOf,
   fileLines,

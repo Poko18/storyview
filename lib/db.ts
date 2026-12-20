@@ -163,6 +163,10 @@ function db() {
       id INTEGER PRIMARY KEY,
       tracker TEXT NOT NULL        -- as JSON, see lib/trackers.ts; holds a Jira token
     );
+    CREATE TABLE IF NOT EXISTS pins (
+      id INTEGER PRIMARY KEY,
+      pin TEXT NOT NULL            -- as JSON, see lib/pins.ts
+    );
     CREATE TABLE IF NOT EXISTS hidden (
       pull TEXT PRIMARY KEY,       -- "owner/name#1", lower case: a review request you set aside
       sha TEXT NOT NULL,           -- its head then: a new commit brings it back

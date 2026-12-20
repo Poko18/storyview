@@ -36,6 +36,8 @@ import { hide, stillHidden, unhide } from "@/lib/hidden";
 import { marking, markers, removeMarker, saveMarker, type Marker } from "@/lib/markers";
 import { connected } from "@/lib/jira";
 import { cleanTracker, removeTracker, saveTracker, trackers, type Tracker } from "@/lib/trackers";
+import { cleanPin, pinnedSha, removePin, savePin, type Pin } from "@/lib/pins";
+import { githubReads } from "@/lib/shipping-reads";
 import { limits } from "@/lib/usage";
 import { dismiss, requested, waiting } from "@/lib/requests";
 import { findings, moveFinding } from "@/lib/findings";
@@ -776,6 +778,33 @@ async function dropTracker(id: number) {
   removeTracker(id);
 }
 
+async function keepPin(pin: Partial<Pin>) {
+  try {
+    savePin(pin);
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+async function dropPin(id: number) {
+  removePin(id);
+}
+
+// Finds the pinned SHA in the file as it is on the deploy repository's default branch.
+async function checkPin(input: Partial<Pin>): Promise<{ sha: string } | { error: string }> {
+  try {
+    const pin = cleanPin(input);
+    const personal = token();
+    if (!personal) return { error: "Run `gh auth login`, or set GITHUB_TOKEN." };
+    const text = await githubReads(personal).file(pin.deploy, pin.file);
+    if (text === undefined) return { error: `${pin.file} is not in ${pin.deploy}.` };
+    const found = pinnedSha(text, pin);
+    return found ? { sha: `${found.sha}, line ${found.line}` } : { error: `${pin.file} has no SHA of ${pin.source}.` };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "GitHub did not answer." };
+  }
+}
+
 // Signs in to Jira with the form as it is. An empty token is the stored one. The answer is a name or a status.
 async function testTracker(input: Partial<Tracker>): Promise<{ ok: string } | { error: string }> {
   try {
@@ -849,7 +878,10 @@ export {
   reviewNewCommits,
   reviewStatus,
   cancelQueued,
+  checkPin,
+  dropPin,
   dropTracker,
+  keepPin,
   keepTracker,
   testTracker,
   dropMarker,
