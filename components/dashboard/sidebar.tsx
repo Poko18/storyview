@@ -62,49 +62,58 @@ function Page({ to, ...props }: ComponentProps<typeof NavLink>) {
 }
 
 function Sidebar() {
+  const items = sections.map((section, index) => (
+    <div key={section.title} className="flex flex-col gap-1">
+      {index > 0 && <Separator className="my-4" />}
+      <h2
+        className={`px-2 pt-2 pb-2 text-xs font-medium tracking-widest text-subtle-foreground uppercase ${collapsedHidden}`}
+      >
+        {section.title}
+      </h2>
+      {section.items.map((item) => {
+        const Item = item.href ? Page : "a";
+        const list = lists[item.href ?? ""];
+        return (
+          <Fragment key={item.label}>
+            <Item
+              to={item.href ?? ""}
+              aria-label={item.label}
+              aria-disabled={item.href ? undefined : true}
+              title={item.href ? undefined : "Not built yet"}
+              className="flex h-11 shrink-0 items-center gap-3.5 rounded-xl px-3.5 text-muted-foreground group-data-collapsed/sidebar:justify-center group-data-collapsed/sidebar:px-0 hover:bg-surface hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-[current=page]:bg-raised aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+            >
+              <item.icon aria-hidden="true" className="size-4.5 shrink-0" />
+              <span className={collapsedHidden}>{item.label}</span>
+              {list && <LiveCount kind={list[0]} />}
+            </Item>
+            {/* It reads the address, which is known only at request time. */}
+            {list?.map((kind) => (
+              <Suspense key={kind}>
+                <LiveList kind={kind} />
+              </Suspense>
+            ))}
+          </Fragment>
+        );
+      })}
+    </div>
+  ));
+
   return (
     <>
       <Suspense fallback={<Bone className="h-14 shrink-0 rounded-2xl" />}>
         <Orgs />
       </Suspense>
 
-      <LiveNav aria-label="Main">
-        {sections.map((section, index) => (
-          <div key={section.title} className="flex flex-col gap-1">
-            {index > 0 && <Separator className="my-4" />}
-            <h2
-              className={`px-2 pt-2 pb-2 text-xs font-medium tracking-widest text-subtle-foreground uppercase ${collapsedHidden}`}
-            >
-              {section.title}
-            </h2>
-            {section.items.map((item) => {
-              const Item = item.href ? Page : "a";
-              const list = lists[item.href ?? ""];
-              return (
-                <Fragment key={item.label}>
-                  <Item
-                    to={item.href ?? ""}
-                    aria-label={item.label}
-                    aria-disabled={item.href ? undefined : true}
-                    title={item.href ? undefined : "Not built yet"}
-                    className="flex h-11 shrink-0 items-center gap-3.5 rounded-xl px-3.5 text-muted-foreground group-data-collapsed/sidebar:justify-center group-data-collapsed/sidebar:px-0 hover:bg-surface hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-[current=page]:bg-raised aria-[current=page]:font-medium aria-[current=page]:text-foreground"
-                  >
-                    <item.icon aria-hidden="true" className="size-4.5 shrink-0" />
-                    <span className={collapsedHidden}>{item.label}</span>
-                    {list && <LiveCount kind={list[0]} />}
-                  </Item>
-                  {/* It reads the address, which is known only at request time. */}
-                  {list?.map((kind) => (
-                    <Suspense key={kind}>
-                      <LiveList kind={kind} />
-                    </Suspense>
-                  ))}
-                </Fragment>
-              );
-            })}
-          </div>
-        ))}
-      </LiveNav>
+      {/* It reads the organization from the address, which is known only at request time. */}
+      <Suspense
+        fallback={
+          <nav aria-label="Main" className="flex-1 overflow-y-auto">
+            <div className="flex flex-col gap-1">{items}</div>
+          </nav>
+        }
+      >
+        <LiveNav aria-label="Main">{items}</LiveNav>
+      </Suspense>
 
       <SidebarLimits />
 

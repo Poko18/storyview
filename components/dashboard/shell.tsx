@@ -3,13 +3,22 @@
 import { Button } from "@ui-sdk/react/button";
 import { createResizableController, Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { PanelLeftIcon } from "lucide-react";
+import Link from "next/link";
 import { Logo } from "./logo";
+import { NavLink } from "./home-link";
 import { useShortcut } from "@ui-sdk/react/shortcuts";
 import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
-import { useEffect, useState, useTransition } from "react";
+import { Suspense, useEffect, useState, useTransition } from "react";
 import { Listing, Navigation } from "./use-param";
 
 const SIDEBAR = "sidebar";
+const home = "flex items-center gap-2.5 group-data-collapsed/sidebar:hidden";
+const brand = (
+  <>
+    <Logo className="size-6" />
+    <span className="text-2xl font-medium tracking-tight">storyview</span>
+  </>
+);
 
 function Shell({ sidebar, children }: { sidebar: React.ReactNode; children: React.ReactNode }) {
   const [panels] = useState(createResizableController);
@@ -44,10 +53,11 @@ function Shell({ sidebar, children }: { sidebar: React.ReactNode; children: Reac
           >
             <aside data-slot="app-sidebar" className="flex h-full flex-col gap-4 px-3 pb-3">
               <div className="flex items-center gap-2.5 pt-2 pl-2 group-data-collapsed/sidebar:justify-center group-data-collapsed/sidebar:pl-0">
-                <Logo className="size-6 group-data-collapsed/sidebar:hidden" />
-                <span className="text-2xl font-medium tracking-tight group-data-collapsed/sidebar:hidden">
-                  storyview
-                </span>
+                <Suspense fallback={<Link href="/" className={home}>{brand}</Link>}>
+                  <NavLink to="/" aria-current={undefined} className={home}>
+                    {brand}
+                  </NavLink>
+                </Suspense>
                 <Button
                   data-variant="ghost"
                   aria-label="Toggle sidebar"

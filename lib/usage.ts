@@ -178,10 +178,15 @@ const upsertLimit = () =>
   );
 
 // Keeps what a `rate_limit_event` of Claude Code says: every window it names, or the one the event is about.
+// A full list replaces the last one, as an account may have no session window, or no weekly one.
 function saveLimits(info: unknown) {
   const said = (info ?? {}) as { rateLimitType?: string; unifiedWindows?: Record<string, unknown> };
   const save = upsertLimit();
   const now = new Date().toISOString();
+  if (said.unifiedWindows)
+    db()
+      .prepare("DELETE FROM limits WHERE window NOT LIKE '%:%' AND window NOT IN (SELECT value FROM json_each(?))")
+      .run(JSON.stringify(Object.keys(said.unifiedWindows)));
   for (const [window, value] of Object.entries(said.unifiedWindows ?? { [said.rateLimitType ?? ""]: said })) {
     const { utilization, resetsAt } = (value ?? {}) as { utilization?: unknown; resetsAt?: unknown };
     if (window && typeof utilization === "number" && typeof resetsAt === "number")

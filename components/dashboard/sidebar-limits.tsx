@@ -55,20 +55,20 @@ const resetIn = (ms: number) => {
 
 const tone = (used: number) => (used >= 0.9 ? "text-coral" : used >= 0.7 ? "text-amber" : "text-ink-200");
 
-// Picks the two primary windows (outer 5h session, inner weekly) for the concentric rings.
-function primary(provider: Provider, rows: Limit[], now: number) {
-  const pct = (window: string) => {
-    const row = rows.find((item) => item.window === window);
-    if (!row) return 0;
-    return row.resets > 0 && row.resets * 1000 < now ? 0 : row.used;
-  };
-  if (provider === "claude") return { outer: pct("five_hour"), inner: pct("seven_day") };
-  if (provider === "antigravity") return { outer: pct("gemini-5h"), inner: pct("gemini-weekly") };
-  const items = ordered(rows);
-  const first = items[0] ? pct(items[0].window) : 0;
-  const second = items[1] ? pct(items[1].window) : 0;
-  return { outer: first, inner: second };
+const main: Partial<Record<Provider, string[]>> = {
+  claude: ["five_hour", "seven_day"],
+  antigravity: ["gemini-5h", "gemini-weekly"],
+};
+
+// One ring per window the account has, at most two: the session outside, the week inside.
+function rings(provider: Provider, rows: Limit[], now: number) {
+  const picked = main[provider]?.flatMap((window) => rows.filter((row) => row.window === window)) ?? ordered(rows);
+  const used = picked.slice(0, 2).map((row) => (row.resets > 0 && row.resets * 1000 < now ? 0 : row.used));
+  return used.length ? used : [0];
 }
+
+// A reading older than this is asked again when its popover opens.
+const STALE = 10 * 60_000;
 
 function Arc({ r, used }: { r: number; used: number }) {
   const c = 2 * Math.PI * r;
@@ -115,15 +115,24 @@ function ProviderRing({
   const [error, setError] = useState("");
   const { name, tool } = providers[provider];
   const heading = provider === "claude" ? tool : name;
-  const { inner, outer } = primary(provider, rows, now);
   const items = ordered(rows);
+  const checked = Math.max(0, ...rows.map((row) => Date.parse(row.at) || 0));
+
+  const refresh = async () => {
+    setBusy(true);
+    const failed = await checks[provider]().catch(() => ({ error: "The app did not answer." }));
+    setError(failed?.error ?? "");
+    await onRefresh();
+    setBusy(false);
+  };
 
   return (
-    <Popover>
+    <Popover onOpenChange={(open) => open && !busy && now - checked > STALE && void refresh()}>
       <PopoverTrigger data-variant="ring" aria-label={`${heading} subscription limits`} title={`${heading} limits`}>
         <svg aria-hidden="true" viewBox="0 0 40 40" className="size-8">
-          <Arc r={17} used={outer} />
-          <Arc r={12.5} used={inner} />
+          {rings(provider, rows, now).map((used, index) => (
+            <Arc key={index} r={index ? 12.5 : 17} used={used} />
+          ))}
         </svg>
         <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <ProviderMark provider={provider} className="size-3.5" />
@@ -139,13 +148,7 @@ function ProviderRing({
             data-variant="quiet"
             disabled={busy}
             aria-label={`Refresh ${heading} limits`}
-            onClick={async () => {
-              setBusy(true);
-              const failed = await checks[provider]().catch(() => ({ error: "The app did not answer." }));
-              setError(failed?.error ?? "");
-              await onRefresh();
-              setBusy(false);
-            }}
+            onClick={refresh}
           >
             <RefreshCwIcon aria-hidden="true" className={`size-3.5 ${busy ? "animate-spin" : ""}`} />
           </Button>

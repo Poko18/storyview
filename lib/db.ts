@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import type { Target } from "./agents.ts";
+import { usual } from "./happenings.ts";
 
 // The app's local database: one SQLite file in the git-ignored `data` folder. All SQL lives in this file,
 // so the storage can change in one place (docs/local-database.md).
@@ -168,6 +169,13 @@ function db() {
   try {
     opened.exec("ALTER TABLE repairs ADD COLUMN agent TEXT NOT NULL DEFAULT ''");
   } catch {}
+  // Notices about your own pull requests come from a rule you can see and change. It is made once, so one you
+  // delete stays deleted.
+  if (!opened.prepare("SELECT 1 FROM settings WHERE key = 'mine-rule'").get()) {
+    const rule = { name: "Your pull requests", on: true, kind: "mine", events: usual, notify: ["app", "mac"] };
+    opened.prepare("INSERT INTO rules (rule) VALUES (?)").run(JSON.stringify(rule));
+    opened.prepare("INSERT INTO settings (key, value) VALUES ('mine-rule', 'true')").run();
+  }
   return (store.storyviewDb = opened);
 }
 
