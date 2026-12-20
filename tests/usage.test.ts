@@ -179,3 +179,12 @@ test("Claude and Antigravity subscription limits stay separated by provider", ()
   assert.equal(codexLimits[1].window, "weekly");
   assert.ok(Math.abs(codexLimits[1].used - 0.45) < 1e-9);
 });
+
+test("an account's full list of Claude windows replaces the last one, and leaves other providers alone", () => {
+  saveLimits({ unifiedWindows: { five_hour: { utilization: 0.5, resetsAt: 1800000000 } } });
+  saveLimits({ rateLimitType: "seven_day", utilization: 0.1, resetsAt: 1800000000 });
+  assert.deepEqual(limits("claude").map((row) => row.window).toSorted(), ["five_hour", "seven_day"]);
+  saveLimits({ unifiedWindows: { seven_day: { utilization: 0.38, resetsAt: 1800000000 } } });
+  assert.deepEqual(limits("claude").map((row) => row.window), ["seven_day"]);
+  assert.ok(limits("antigravity").length > 0);
+});
