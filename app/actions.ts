@@ -30,7 +30,14 @@ import {
   wait,
   waitMany,
 } from "@/lib/agent";
-import { agentLimit, reviewed, setAgentLimit } from "@/lib/db";
+import { agentLimit, groupPattern, reviewed, setAgentLimit, setGroupPattern, setStaleDays, staleDays } from "@/lib/db";
+import { cleanGroupPattern } from "@/lib/groups";
+import { hide, stillHidden, unhide } from "@/lib/hidden";
+import { marking, markers, removeMarker, saveMarker, type Marker } from "@/lib/markers";
+import { connected } from "@/lib/jira";
+import { cleanTracker, removeTracker, saveTracker, trackers, type Tracker } from "@/lib/trackers";
+import { cleanPin, pinnedSha, removePin, savePin, type Pin } from "@/lib/pins";
+import { githubReads } from "@/lib/shipping-reads";
 import { limits } from "@/lib/usage";
 import { dismiss, requested, waiting } from "@/lib/requests";
 import { findings, moveFinding } from "@/lib/findings";
@@ -439,9 +446,15 @@ const rank = (row: Mine) =>
 async function live() {
   const known = await heads();
   const done = new Map(reviewed().map((row) => [row.pull, row]));
+  const list = markers();
   return {
     now: Date.now(),
-    reviews: requested().map((row) => ({ ...row, agent: agentState(pullOf(row.pull)!, done) ?? "none" })),
+    // A request you set aside is not one you owe, until its pull request gets a new commit. Nor is one that
+    // a title marker keeps out of "Needs review".
+    reviews: requested()
+      .filter((row) => !stillHidden(row.pull, known[row.pull.toLowerCase()]?.sha))
+      .filter((row) => !marking(row.title, row.pull.split("#")[0], list).some((marker) => marker.keepOut))
+      .map((row) => ({ ...row, agent: agentState(pullOf(row.pull)!, done) ?? "none" })),
     // Your own open pull requests as the watcher last saw them, the ones that need you first.
     mine: (lastSeen() ?? [])
       .map((row) => ({ ...row, ready: ready(row) }))
@@ -696,6 +709,37 @@ async function keepAgentsAtOnce(most: number) {
   freed();
 }
 
+// Days without an update before a pull request counts as stale.
+async function staleAfter() {
+  return staleDays();
+}
+
+async function keepStaleAfter(days: number) {
+  if (Number.isInteger(days) && days >= 1 && days <= 365) setStaleDays(days);
+}
+
+// The regex that groups the reviews table. Empty for no groups.
+async function groupBy() {
+  return groupPattern();
+}
+
+async function keepGroupBy(pattern: string) {
+  try {
+    setGroupPattern(cleanGroupPattern(pattern));
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+// Review requests you set aside from "Needs review", and back. Kept on this machine: nothing goes to GitHub.
+async function hideRequests(rows: { pull: string; sha: string }[]) {
+  for (const { pull, sha } of rows) if (pullOf(String(pull)) && typeof sha === "string" && sha) hide(pull, sha);
+}
+
+async function showRequests(pulls: string[]) {
+  for (const pull of pulls) if (pullOf(String(pull))) unhide(pull);
+}
+
 // Rules live on this machine and start programs on it, like the reviews themselves.
 async function keepRule(rule: Partial<Rule>) {
   try {
@@ -707,6 +751,68 @@ async function keepRule(rule: Partial<Rule>) {
 
 async function dropRule(id: number) {
   removeRule(id);
+}
+
+async function keepMarker(marker: Partial<Marker>) {
+  try {
+    saveMarker(marker);
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+async function dropMarker(id: number) {
+  removeMarker(id);
+}
+
+// Jira trackers hold a token: it is stored here, and never sent back to the page.
+async function keepTracker(tracker: Partial<Tracker>) {
+  try {
+    saveTracker(tracker);
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+async function dropTracker(id: number) {
+  removeTracker(id);
+}
+
+async function keepPin(pin: Partial<Pin>) {
+  try {
+    savePin(pin);
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+async function dropPin(id: number) {
+  removePin(id);
+}
+
+// Finds the pinned SHA in the file as it is on the deploy repository's default branch.
+async function checkPin(input: Partial<Pin>): Promise<{ sha: string } | { error: string }> {
+  try {
+    const pin = cleanPin(input);
+    const personal = token();
+    if (!personal) return { error: "Run `gh auth login`, or set GITHUB_TOKEN." };
+    const text = await githubReads(personal).file(pin.deploy, pin.file);
+    if (text === undefined) return { error: `${pin.file} is not in ${pin.deploy}.` };
+    const found = pinnedSha(text, pin);
+    return found ? { sha: `${found.sha}, line ${found.line}` } : { error: `${pin.file} has no SHA of ${pin.source}.` };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "GitHub did not answer." };
+  }
+}
+
+// Signs in to Jira with the form as it is. An empty token is the stored one. The answer is a name or a status.
+async function testTracker(input: Partial<Tracker>): Promise<{ ok: string } | { error: string }> {
+  try {
+    const stored = input.id === undefined ? undefined : trackers().find((tracker) => tracker.id === Number(input.id));
+    return { ok: await connected({ ...cleanTracker(input, stored), id: 0 }) };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Jira did not answer." };
+  }
 }
 
 // Done with a pull request: its session ends, and its worktree goes once the session has closed.
@@ -772,6 +878,20 @@ export {
   reviewNewCommits,
   reviewStatus,
   cancelQueued,
+  checkPin,
+  dropPin,
+  dropTracker,
+  keepPin,
+  keepTracker,
+  testTracker,
+  dropMarker,
+  keepMarker,
+  groupBy,
+  hideRequests,
+  keepGroupBy,
+  keepStaleAfter,
+  showRequests,
+  staleAfter,
   startReview,
   startReviewTogether,
   stopReview,

@@ -1,12 +1,18 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { Markers } from "@/components/dashboard/markers";
 import { Rules } from "@/components/dashboard/rules";
+import { Pins } from "@/components/dashboard/pins";
+import { Trackers } from "@/components/dashboard/trackers";
 import { Shell } from "@/components/dashboard/shell";
 import { TopBar } from "@/components/dashboard/top-bar";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { TableSkeleton } from "@/components/dashboard/skeletons";
 import { choices, token } from "@/lib/github";
+import { markers } from "@/lib/markers";
 import { rules } from "@/lib/rules";
+import { publicTrackers } from "@/lib/trackers";
+import { pins } from "@/lib/pins";
 
 async function List() {
   // Read from this machine's database on every visit.
@@ -14,15 +20,21 @@ async function List() {
   const personal = token();
   // The pickers are a convenience: with no answer from GitHub a rule can still be switched and deleted.
   const found = personal ? await choices(personal).catch(() => null) : null;
+  const repositories = [
+    ...(found?.owners ?? []).map((owner) => ({ value: `${owner}/*`, note: "every repository" })),
+    ...(found?.repositories ?? []).map((value) => ({ value })),
+  ];
   return (
-    <Rules
-      rules={rules()}
-      repositories={[
-        ...(found?.owners ?? []).map((owner) => ({ value: `${owner}/*`, note: "every repository" })),
-        ...(found?.repositories ?? []).map((value) => ({ value })),
-      ]}
-      people={(found?.people ?? []).map((person) => ({ value: person.login, avatar: person.avatar }))}
-    />
+    <>
+      <Rules
+        rules={rules()}
+        repositories={repositories}
+        people={(found?.people ?? []).map((person) => ({ value: person.login, avatar: person.avatar }))}
+      />
+      <Markers markers={markers()} repositories={repositories} />
+      <Trackers trackers={publicTrackers()} repositories={repositories} />
+      <Pins pins={pins()} markers={markers()} repositories={repositories} />
+    </>
   );
 }
 

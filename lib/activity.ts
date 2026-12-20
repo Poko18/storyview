@@ -2,7 +2,9 @@ import type { Happening, Owner } from "./github.ts";
 
 // What the Activity page sends to the browser. Each event is four numbers that point into tables of people and
 // pull requests; the words of an event stay on the server until the feed asks for them (see `feedOf`).
-type Zoom = "day" | "week" | "month";
+type Zoom = "day" | "week" | "month" | "sprint";
+// The active sprint of a Jira board, in milliseconds.
+type Sprint = { name: string; start: number; end: number };
 // A day, a week from Monday or a month, from its first moment to the first of the next, in milliseconds on the
 // server's clock.
 type Unit = { key: string; label: string; start: number; end: number };
@@ -24,8 +26,9 @@ type Compact = {
   pulls: Pull[];
   // Newest first.
   ticks: Tick[];
-  // Oldest first: the last 14 days, 13 weeks and 3 months.
-  units: Record<Zoom, Unit[]>;
+  // Oldest first: the last 14 days, 13 weeks and 3 months, and the days of the active sprint up to today.
+  units: Record<Exclude<Zoom, "sprint">, Unit[]> & { sprint?: Unit[] };
+  sprint?: { name: string; end: number };
 };
 type Event = Happening & { when: string; day: string };
 // An event as the charts read it: `k` is its place in the kinds they tell apart, `pull` and `who` index the tables
@@ -93,12 +96,12 @@ function unitsAt(now: Date) {
     days.push(unit(dayKey(start), short(start), start, end));
     start = end;
   }
-  return { first: days[0].start, units: { day: days.slice(-14), week, month: months } };
+  return { first: days[0].start, days, units: { day: days.slice(-14), week, month: months } };
 }
 
 // Newest first in, newest first out.
-function compact(events: Happening[], me: string, now: Date): Compact {
-  const { first: base, units } = unitsAt(now);
+function compact(events: Happening[], me: string, now: Date, sprint?: Sprint): Compact {
+  const { first: base, days, units } = unitsAt(now);
   const people: Person[] = [];
   const person = new Map<string, number>();
   const add = (login: string, avatar = "", bot = login.endsWith("[bot]")) => {
@@ -137,7 +140,25 @@ function compact(events: Happening[], me: string, now: Date): Compact {
   // Authors after actors, so an author who did something has the avatar and the bot flag of that.
   authors.forEach((login, index) => (pulls[index][2] = add(login)));
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return { base, now: +now, zone, me: person.get(me) ?? -1, people, repos, pulls, ticks, units };
+  // A sprint without dates has no days, and then no Sprint zoom.
+  const sprintDays = sprint ? days.filter((day) => day.end > sprint.start && day.start < sprint.end) : [];
+  return {
+    base,
+    now: +now,
+    zone,
+    me: person.get(me) ?? -1,
+    people,
+    repos,
+    pulls,
+    ticks,
+    units: sprintDays.length ? { ...units, sprint: sprintDays } : units,
+    ...(sprint ? { sprint: { name: sprint.name, end: sprint.end } } : {}),
+  };
+}
+
+// The stretch of time the lifecycles show: the newest unit, today, this week or this month, or the whole sprint.
+function rangeOf(units: Unit[], zoom: Zoom) {
+  return [zoom === "sprint" ? units[0].start : units.at(-1)!.start, units.at(-1)!.end] as const;
 }
 
 // The events of a stretch of time with their words, for the feed: newest first, at most `limit`.
@@ -193,5 +214,5 @@ function mergeEvents(old: Happening[], fresh: Happening[], since: string) {
     .toSorted((a, b) => b.at.localeCompare(a.at));
 }
 
-export { compact, FEED, feedOf, happenings, lives, mergeEvents, MINUTE, short };
+export { compact, FEED, feedOf, happenings, lives, mergeEvents, MINUTE, rangeOf, short };
 export type { Compact, Event, Life, Spot, Unit, Zoom };

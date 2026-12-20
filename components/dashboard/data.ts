@@ -3,6 +3,7 @@ import {
   BarChart3Icon,
   BugIcon,
   GitPullRequestIcon,
+  PackageIcon,
   SquareTerminalIcon,
   createLucideIcon,
   type LucideIcon,
@@ -52,8 +53,8 @@ const FlowchartIcon = createLucideIcon("flowchart", [
   ["path", { d: "M8 12h3m0 0V8a2 2 0 0 1 2-2h3m-5 6v4a2 2 0 0 0 2 2h3", key: "lines" }],
 ]);
 
-// An item with no `href` has no page yet.
-type NavItem = { label: string; icon: LucideIcon; href?: string };
+// An item with no `href` has no page yet. One with `needsPins` shows once a pin is set.
+type NavItem = { label: string; icon: LucideIcon; href?: string; needsPins?: boolean };
 
 const sections: { title: string; items: NavItem[] }[] = [
   {
@@ -61,6 +62,7 @@ const sections: { title: string; items: NavItem[] }[] = [
     items: [
       { label: "Activity", icon: ActivityIcon, href: "/activity" },
       { label: "Reviews", icon: GitPullRequestIcon, href: "/" },
+      { label: "Not shipped yet", icon: PackageIcon, href: "/shipping", needsPins: true },
       { label: "Debugging", icon: BugIcon, href: "/findings" },
     ],
   },
