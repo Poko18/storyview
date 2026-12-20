@@ -45,6 +45,8 @@ npm run skill
 
 ## 4. Start the app
 
+By default, run the browser version:
+
 ```bash
 npm run app
 ```
@@ -56,6 +58,18 @@ another port with `PORT=3001 npm run app`. The app listens on `127.0.0.1` only a
 there is nothing else to sign in to.
 
 After each `git pull`, stop it and run `npm run app` again so it builds the new version.
+
+On macOS, ask whether they want the browser version (default) or the Mac app (`Storyview.app` in `~/Applications`).
+If they want the Mac app:
+
+```bash
+npm run mac
+open ~/Applications/Storyview.app
+```
+
+It gives Storyview a Dock icon and its own window, starts the local server automatically when port 3000 is free, stops
+it on quit, and posts macOS notifications that open the pull request in the window. If port 3000 is already used by
+another app, use the browser version on another port instead. Run `npm run mac` again after a change to `macos/`.
 
 ## 5. Tell them what is next
 
