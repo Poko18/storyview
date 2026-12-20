@@ -1,4 +1,5 @@
 import "server-only";
+import type { Ticket } from "./jira.ts";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cacheLife, cacheTag } from "next/cache";
@@ -8,7 +9,7 @@ import { kept } from "@/lib/kept";
 import { mergeEvents } from "@/lib/activity";
 import { retried, scopes, unique } from "@/lib/search";
 
-type Owner = { login: string; avatar: string };
+type Owner = { login: string; avatar: string; name?: string };
 type Reviewer = Owner & { state: string };
 type Verdict = "merged" | "closed" | "draft" | "approved" | "changes" | "required" | "none";
 type Checks = "passing" | "failing" | "pending" | "none";
@@ -40,6 +41,17 @@ type PullRequest = {
   createdAt: string;
   // What the local agent has done with it. Filled in per request, from this machine's database.
   agent?: "working" | "asking" | "background" | "queued" | "reviewed" | "sent";
+  // The head commit and branch.
+  sha?: string;
+  branch?: string;
+  // Set aside from "Needs review": by you ("hidden") or by a title marker ("kept"). Filled in per request.
+  shown?: "yes" | "hidden" | "kept";
+  // The labels of the title markers it matches.
+  labels?: string[];
+  // Its Jira ticket. Filled in per request.
+  ticket?: Ticket;
+  // Its match for the regex in Settings that groups the table. Filled in per request.
+  group?: string;
 };
 
 type View = { id: string; label: string; rows: PullRequest[]; total: number };
@@ -64,8 +76,10 @@ type PullNode = {
   createdAt: string;
   reviewDecision: string | null;
   mergeable: string;
+  headRefOid: string;
+  headRefName: string;
   repository: { nameWithOwner: string };
-  author: { login: string; avatarUrl: string } | null;
+  author: { login: string; avatarUrl: string; name?: string | null } | null;
   reviewRequests: Requests;
   latestOpinionatedReviews: Opinions;
   writers: Opinions;
@@ -285,9 +299,9 @@ async function list(token: string, filter: string, first: number) {
         issueCount
         nodes {
           ... on PullRequest {
-            id number title url state isDraft updatedAt createdAt reviewDecision mergeable
+            id number title url state isDraft updatedAt createdAt reviewDecision mergeable headRefOid headRefName
             repository { nameWithOwner }
-            author { login avatarUrl }
+            author { login avatarUrl ... on User { name } }
             reviewRequests(first: 10) {
               nodes {
                 requestedReviewer {
@@ -318,7 +332,13 @@ async function list(token: string, filter: string, first: number) {
       title: node.title,
       url: node.url,
       repository: node.repository.nameWithOwner,
-      author: { login: node.author?.login ?? "ghost", avatar: node.author?.avatarUrl ?? "" },
+      author: {
+        login: node.author?.login ?? "ghost",
+        avatar: node.author?.avatarUrl ?? "",
+        ...(node.author?.name ? { name: node.author.name } : {}),
+      },
+      sha: node.headRefOid,
+      branch: node.headRefName,
       verdict: verdictOf(node),
       checks: checkStates[node.commits.nodes[0]?.commit.statusCheckRollup?.state ?? ""] ?? "none",
       reviewers: reviewersOf(node),
@@ -1113,21 +1133,24 @@ async function submit(
 }
 
 // The title and verdict of each pull request, as "owner/repository#number", in one request.
-async function headsRaw(token: string, pulls: string[]): Promise<Record<string, { title: string; verdict: Verdict }>> {
+async function headsRaw(
+  token: string,
+  pulls: string[],
+): Promise<Record<string, { title: string; verdict: Verdict; sha: string }>> {
   if (!pulls.length) return {};
   const data = await graphql(
     token,
     `{ ${pulls
       .map((pull, index) => {
         const { owner, repository, number } = pullOf(pull)!;
-        return `p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repository)}) { pullRequest(number: ${number}) { title state isDraft reviewDecision writers: latestOpinionatedReviews(first: 20, writersOnly: true) { nodes { state } } } }`;
+        return `p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repository)}) { pullRequest(number: ${number}) { title state isDraft reviewDecision headRefOid writers: latestOpinionatedReviews(first: 20, writersOnly: true) { nodes { state } } } }`;
       })
       .join("\n")} }`,
   );
   return Object.fromEntries(
     pulls.flatMap((pull, index) => {
       const node = data[`p${index}`]?.pullRequest;
-      return node ? [[pull, { title: node.title, verdict: verdictOf(node) }]] : [];
+      return node ? [[pull, { title: node.title, verdict: verdictOf(node), sha: node.headRefOid as string }]] : [];
     }),
   );
 }

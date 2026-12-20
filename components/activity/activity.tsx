@@ -4,7 +4,7 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { activityFeed } from "@/app/actions";
-import { FEED, type Compact, type Event, type Zoom } from "@/lib/activity";
+import { FEED, rangeOf, type Compact, type Event, type Zoom } from "@/lib/activity";
 import { Feed } from "@/components/dashboard/feed";
 import { Bone } from "@/components/dashboard/skeletons";
 import { lost } from "@/components/review/start";
@@ -19,10 +19,12 @@ const tabs = [
   { value: "lifecycles", label: "Lifecycles" },
   { value: "handoffs", label: "Hand-offs" },
 ];
-const zooms: Record<Zoom, { label: string; range: string }> = {
-  day: { label: "Day", range: "14 days" },
-  week: { label: "Week", range: "13 weeks" },
-  month: { label: "Month", range: "3 months" },
+// What the charts cover, and what the lifecycles cover.
+const zooms: Record<Zoom, { label: string; range: string; now: string }> = {
+  day: { label: "Day", range: "the last 14 days", now: "today" },
+  week: { label: "Week", range: "the last 13 weeks", now: "this week so far" },
+  month: { label: "Month", range: "the last 3 months", now: "this month so far" },
+  sprint: { label: "Sprint", range: "", now: "" },
 };
 // The events of a stretch of time, with their words, or why they did not come. They come from the server as
 // they are asked for, and again for each newer page: `now` is the page they were asked for.
@@ -44,7 +46,9 @@ function Activity({
   data: Compact;
 }) {
   const [tab, setTab] = useState(tabs.find((item) => item.value === first)?.value ?? "pulse");
-  const [zoom, setZoom] = useState<Zoom>("day");
+  const [wanted, setZoom] = useState<Zoom>("day");
+  // The sprint can go while its zoom is picked: then the days show.
+  const zoom: Zoom = wanted === "sprint" && !data.units.sprint ? "day" : wanted;
   // People or people and bots, for each tab apart: bots crowd the hand-offs, so a choice made elsewhere stays there.
   const [botsIn, setBotsIn] = useState<Record<string, boolean>>({});
   const bots = botsIn[tab] ?? false;
@@ -70,9 +74,8 @@ function Activity({
 
   const decoded = useMemo(() => decode(data), [data]);
   const events = useMemo(() => (bots ? decoded : decoded.filter((event) => !event.bot)), [decoded, bots]);
-  const units = data.units[zoom];
-  const from = units[0].start;
-  const to = units.at(-1)!.end;
+  const units = data.units[zoom] ?? data.units.day;
+  const [from, to] = rangeOf(units, zoom);
   const columns = units.map((unit) => ({
     unit,
     events: events.filter((event) => event.at >= unit.start && event.at < unit.end),
@@ -123,11 +126,13 @@ function Activity({
       <div className="flex flex-wrap items-center gap-3">
         <SegmentedControl aria-label="Zoom" value={zoom} onValueChange={(next) => next && setZoom(next as Zoom)}>
           <SegmentedControlIndicator />
-          {Object.entries(zooms).map(([value, item]) => (
-            <SegmentedControlItem key={value} value={value}>
-              {item.label}
-            </SegmentedControlItem>
-          ))}
+          {Object.entries(zooms)
+            .filter(([value]) => value !== "sprint" || data.units.sprint)
+            .map(([value, item]) => (
+              <SegmentedControlItem key={value} value={value}>
+                {item.label}
+              </SegmentedControlItem>
+            ))}
         </SegmentedControl>
         <SegmentedControl
           aria-label="Whose activity"
@@ -139,7 +144,10 @@ function Activity({
           <SegmentedControlItem value="all">People and bots</SegmentedControlItem>
         </SegmentedControl>
         <p className="text-sm text-subtle-foreground">
-          {bots ? "By people and bots" : "By people"} in {where}, the last {zooms[zoom].range}
+          {bots ? "By people and bots" : "By people"} in {where},{" "}
+          {zoom === "sprint" && data.sprint
+            ? `${data.sprint.name} so far, which ends ${new Date(data.sprint.end).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
+            : zooms[zoom][tab === "lifecycles" ? "now" : "range"]}
         </p>
         {truncated && (
           <p className="text-sm text-amber">

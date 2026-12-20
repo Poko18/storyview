@@ -10,6 +10,11 @@ import { Sidebar } from "@/components/dashboard/sidebar";
 import { RefreshButton } from "@/components/dashboard/refresh-button";
 import { Bone, NumbersSkeleton, TableSkeleton } from "@/components/dashboard/skeletons";
 import { withAgent } from "@/lib/agent";
+import { groupPattern, staleDays } from "@/lib/db";
+import { groupRegex, withGroups } from "@/lib/groups";
+import { withHidden } from "@/lib/hidden";
+import { withTickets, within } from "@/lib/jira";
+import { withMarkers } from "@/lib/markers";
 import { explain, calendar, numbers, openedOn, ownerOf, pullViews, token, viewer } from "@/lib/github";
 
 type Params = Promise<Record<string, string | string[] | undefined>>;
@@ -30,6 +35,8 @@ const scope = cache(async (searchParams: Params) => {
     owners: picked ? [picked] : logins,
     everywhere: !picked,
     me: me.login,
+    // The moment of this request, for what counts as stale.
+    now: Date.now(),
     where: picked || `your ${logins.length} accounts`,
     // A day the heatmap was clicked on. Both values are checked before they reach the search query.
     opened:
@@ -87,7 +94,7 @@ async function Calendar({ searchParams }: { searchParams: Params }) {
 async function Pulls({ searchParams }: { searchParams: Params }) {
   const where = await scope(searchParams).catch(failure);
   if (where instanceof Error) return null;
-  const { personal, owners, everywhere, me, opened } = where;
+  const { personal, owners, everywhere, me, opened, now } = where;
   // The sidebar's list of your own pull requests opens the table on them.
   const { show } = await searchParams;
   const views = await Promise.all([
@@ -96,13 +103,23 @@ async function Pulls({ searchParams }: { searchParams: Params }) {
   ]).catch(failure);
 
   if (views instanceof Error) return <Failed error={views} />;
+  const shown = withMarkers(withHidden(withAgent(views.flat())));
+  // Jira must not hold up the table: past five seconds it shows without tickets, and they come on a later load.
+  const ticketed = await within(5000, withTickets(shown), {
+    views: shown,
+    problems: ["Jira did not answer within five seconds."],
+  });
+  const pattern = groupPattern();
   return (
     <ReviewsTable
       key={String(show)}
       me={me}
       opened={opened}
       start={show === "mine" ? "mine" : undefined}
-      views={withAgent(views.flat())}
+      views={withGroups(ticketed.views, pattern)}
+      grouped={Boolean(groupRegex(pattern))}
+      problems={ticketed.problems}
+      stale={{ days: staleDays(), now }}
     />
   );
 }

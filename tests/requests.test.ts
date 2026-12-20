@@ -24,3 +24,9 @@ test("a request that went away and comes back is announced again", () => {
   record([]);
   assert.deepEqual(record([request("acme/api#2")]), [request("acme/api#2")]);
 });
+
+test("a request that is still open keeps its newest title", () => {
+  record([request("acme/api#3")]);
+  record([{ ...request("acme/api#3"), title: "Fix it, take two" }]);
+  assert.equal(requested().find((row) => row.pull === "acme/api#3")?.title, "Fix it, take two");
+});

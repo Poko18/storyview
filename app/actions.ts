@@ -30,7 +30,12 @@ import {
   wait,
   waitMany,
 } from "@/lib/agent";
-import { agentLimit, reviewed, setAgentLimit } from "@/lib/db";
+import { agentLimit, groupPattern, reviewed, setAgentLimit, setGroupPattern, setStaleDays, staleDays } from "@/lib/db";
+import { cleanGroupPattern } from "@/lib/groups";
+import { hide, stillHidden, unhide } from "@/lib/hidden";
+import { marking, markers, removeMarker, saveMarker, type Marker } from "@/lib/markers";
+import { connected } from "@/lib/jira";
+import { cleanTracker, removeTracker, saveTracker, trackers, type Tracker } from "@/lib/trackers";
 import { limits } from "@/lib/usage";
 import { dismiss, requested, waiting } from "@/lib/requests";
 import { findings, moveFinding } from "@/lib/findings";
@@ -439,9 +444,15 @@ const rank = (row: Mine) =>
 async function live() {
   const known = await heads();
   const done = new Map(reviewed().map((row) => [row.pull, row]));
+  const list = markers();
   return {
     now: Date.now(),
-    reviews: requested().map((row) => ({ ...row, agent: agentState(pullOf(row.pull)!, done) ?? "none" })),
+    // A request you set aside is not one you owe, until its pull request gets a new commit. Nor is one that
+    // a title marker keeps out of "Needs review".
+    reviews: requested()
+      .filter((row) => !stillHidden(row.pull, known[row.pull.toLowerCase()]?.sha))
+      .filter((row) => !marking(row.title, row.pull.split("#")[0], list).some((marker) => marker.keepOut))
+      .map((row) => ({ ...row, agent: agentState(pullOf(row.pull)!, done) ?? "none" })),
     // Your own open pull requests as the watcher last saw them, the ones that need you first.
     mine: (lastSeen() ?? [])
       .map((row) => ({ ...row, ready: ready(row) }))
@@ -696,6 +707,37 @@ async function keepAgentsAtOnce(most: number) {
   freed();
 }
 
+// Days without an update before a pull request counts as stale.
+async function staleAfter() {
+  return staleDays();
+}
+
+async function keepStaleAfter(days: number) {
+  if (Number.isInteger(days) && days >= 1 && days <= 365) setStaleDays(days);
+}
+
+// The regex that groups the reviews table. Empty for no groups.
+async function groupBy() {
+  return groupPattern();
+}
+
+async function keepGroupBy(pattern: string) {
+  try {
+    setGroupPattern(cleanGroupPattern(pattern));
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+// Review requests you set aside from "Needs review", and back. Kept on this machine: nothing goes to GitHub.
+async function hideRequests(rows: { pull: string; sha: string }[]) {
+  for (const { pull, sha } of rows) if (pullOf(String(pull)) && typeof sha === "string" && sha) hide(pull, sha);
+}
+
+async function showRequests(pulls: string[]) {
+  for (const pull of pulls) if (pullOf(String(pull))) unhide(pull);
+}
+
 // Rules live on this machine and start programs on it, like the reviews themselves.
 async function keepRule(rule: Partial<Rule>) {
   try {
@@ -707,6 +749,41 @@ async function keepRule(rule: Partial<Rule>) {
 
 async function dropRule(id: number) {
   removeRule(id);
+}
+
+async function keepMarker(marker: Partial<Marker>) {
+  try {
+    saveMarker(marker);
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+async function dropMarker(id: number) {
+  removeMarker(id);
+}
+
+// Jira trackers hold a token: it is stored here, and never sent back to the page.
+async function keepTracker(tracker: Partial<Tracker>) {
+  try {
+    saveTracker(tracker);
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+async function dropTracker(id: number) {
+  removeTracker(id);
+}
+
+// Signs in to Jira with the form as it is. An empty token is the stored one. The answer is a name or a status.
+async function testTracker(input: Partial<Tracker>): Promise<{ ok: string } | { error: string }> {
+  try {
+    const stored = input.id === undefined ? undefined : trackers().find((tracker) => tracker.id === Number(input.id));
+    return { ok: await connected({ ...cleanTracker(input, stored), id: 0 }) };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Jira did not answer." };
+  }
 }
 
 // Done with a pull request: its session ends, and its worktree goes once the session has closed.
@@ -772,6 +849,17 @@ export {
   reviewNewCommits,
   reviewStatus,
   cancelQueued,
+  dropTracker,
+  keepTracker,
+  testTracker,
+  dropMarker,
+  keepMarker,
+  groupBy,
+  hideRequests,
+  keepGroupBy,
+  keepStaleAfter,
+  showRequests,
+  staleAfter,
   startReview,
   startReviewTogether,
   stopReview,

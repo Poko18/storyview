@@ -18,7 +18,7 @@ function Terminal({ pull, live }: { pull: Target; live: boolean }) {
     void Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit")]).then(
       ([{ Terminal: Screen }, { FitAddon }]) => {
         if (closed || !box.current) return;
-        const css = getComputedStyle(document.documentElement);
+        const css = getComputedStyle(box.current);
         const color = (name: string) => css.getPropertyValue(`--color-${name}`).trim();
         const screen = new Screen({
           fontFamily: css.getPropertyValue("--font-mono").trim() || "monospace",

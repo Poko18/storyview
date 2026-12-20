@@ -8,6 +8,8 @@ import { Sidebar } from "@/components/dashboard/sidebar";
 import { Bone } from "@/components/dashboard/skeletons";
 import { compact } from "@/lib/activity";
 import { explain, orgActivity, token } from "@/lib/github";
+import { activeSprint } from "@/lib/jira";
+import { trackerForOwner } from "@/lib/trackers";
 
 type Params = Promise<{ org?: string | string[]; tab?: string | string[] }>;
 
@@ -19,6 +21,10 @@ async function Loaded({ searchParams }: { searchParams: Params }) {
   const data = personal
     ? await orgActivity(personal, picked).catch(explain)
     : new Error("Run `gh auth login`, or set GITHUB_TOKEN, to load your pull requests.");
+
+  // The active sprint of the board that covers this organization, for the Sprint zoom. Without it, no Sprint zoom.
+  const tracker = data instanceof Error ? undefined : trackerForOwner(picked);
+  const sprint = tracker ? await activeSprint(tracker).catch(() => undefined) : undefined;
 
   if (data instanceof Error)
     return (
@@ -34,7 +40,7 @@ async function Loaded({ searchParams }: { searchParams: Params }) {
       where={data.where}
       truncated={data.truncated}
       tab={tab}
-      data={compact(data.events, data.me, new Date())}
+      data={compact(data.events, data.me, new Date(), sprint)}
     />
   );
 }

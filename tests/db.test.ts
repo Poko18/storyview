@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 process.env.STORYVIEW_DB = ":memory:";
-const { appendLog, read, write } = await import("../lib/db.ts");
+const { appendLog, read, setStaleDays, staleDays, write } = await import("../lib/db.ts");
 
 const pull = { owner: "acme", repository: "api", number: 7 };
 
@@ -38,4 +38,10 @@ test("pull requests do not share rows", () => {
 
 test("the same pull request in another letter case is the same row", () => {
   assert.equal(read({ owner: "Acme", repository: "API", number: 7 }, "review"), "second");
+});
+
+test("a pull request is stale after 30 days until you set another number", () => {
+  assert.equal(staleDays(), 30);
+  setStaleDays(45);
+  assert.equal(staleDays(), 45);
 });

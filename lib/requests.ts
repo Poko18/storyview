@@ -10,6 +10,9 @@ function record(now: Request[]) {
   const add = db().prepare("INSERT INTO requests (pull, title, author, url, at, seen) VALUES (?, ?, ?, ?, ?, ?)");
   if (first) add.run("", "", "", "", "", 1);
   const arrived = now.filter((request) => !known.has(request.pull));
+  // A title can change while the request is open, and a title marker may then match or stop matching.
+  const retitle = db().prepare("UPDATE requests SET title = ? WHERE pull = ?");
+  for (const request of now) if (known.has(request.pull)) retitle.run(request.title, request.pull);
   for (const request of arrived)
     add.run(request.pull, request.title, request.author, request.url, request.at, first ? 1 : 0);
   // A request that is gone (reviewed, closed, withdrawn) is forgotten, so asking again notifies again.
