@@ -91,6 +91,109 @@
   --ui-primary-foreground: var(--color-ink-50);
 }
 
+/* Sepia, based on Flexoki Dark by Steph Ango (https://github.com/kepano/flexoki): warm charcoal neutrals with 400 accents. */
+:root[data-palette="sepia"] {
+  --color-ink-950: #100f0f;
+  --color-ink-900: #100f0f;
+  --color-ink-850: #1c1b1a;
+  --color-ink-800: #282726;
+  --color-ink-750: #343331;
+  --color-ink-700: #403e3c;
+  --color-ink-600: #575653;
+  --color-ink-500: #6f6e69;
+  --color-ink-400: #878580;
+  --color-ink-300: #9f9d96;
+  --color-ink-200: #b7b5ac;
+  --color-ink-100: #cecdc3;
+  --color-ink-50: #cecdc3;
+  --color-iris: #8b7ec8;
+  --color-lilac: #a699d0;
+  --color-mint: #879a39;
+  --color-sun: #d0a215;
+  --color-amber: #da702c;
+  /* Red 300: red 400 is 4.0:1 as text on a card. */
+  --color-coral: #e8705f;
+}
+
+/* Paper: crisp white light palette with clean Storyview accents.
+   `ink-N` keeps its place in the scale, so in light palettes the scale runs from white to dark ink. */
+:root[data-palette="paper"] {
+  color-scheme: light;
+
+  --color-ink-950: #f5f6f8;
+  --color-ink-900: #ffffff;
+  --color-ink-850: #f8f9fb;
+  --color-ink-800: #eff1f5;
+  --color-ink-750: #e7eaf0;
+  --color-ink-700: #e0e3ea;
+  --color-ink-600: #c8cdd8;
+  --color-ink-500: #9aa1b0;
+  --color-ink-400: #727988;
+  --color-ink-300: #525866;
+  --color-ink-200: #383d49;
+  --color-ink-100: #23262f;
+  --color-ink-50: #181a20;
+  --color-iris: #6355e8;
+  --color-lilac: #9c88f7;
+  --color-mint: #12a573;
+  --color-sun: #d99b06;
+  --color-amber: #c96a09;
+  --color-coral: #e0463b;
+
+  --ui-primary-foreground: var(--color-ink-900);
+}
+
+/* Parchment: warm paper neutrals from Flexoki Light (https://github.com/kepano/flexoki) with clean warm accents. */
+:root[data-palette="parchment"] {
+  color-scheme: light;
+
+  --color-ink-950: #f2f0e5;
+  --color-ink-900: #fffcf0;
+  --color-ink-850: #f2f0e5;
+  --color-ink-800: #e6e4d9;
+  --color-ink-750: #dad8ce;
+  --color-ink-700: #cecdc3;
+  --color-ink-600: #b7b5ac;
+  --color-ink-500: #878580;
+  --color-ink-400: #6f6e69;
+  --color-ink-300: #575653;
+  --color-ink-200: #403e3c;
+  --color-ink-100: #343331;
+  --color-ink-50: #100f0f;
+  --color-iris: #5e409d;
+  --color-lilac: #826bc9;
+  --color-mint: #1d8f62;
+  --color-sun: #c9920a;
+  --color-amber: #b8530f;
+  --color-coral: #c43b31;
+
+  --ui-primary-foreground: var(--color-ink-900);
+}
+
+/* Shared light-palette adjustments: violet cascade for the 3-bar mark and dark canvas/scrollbar for the agent terminal. */
+:root:is([data-palette="paper"], [data-palette="parchment"]) {
+  & [data-slot="logo"] {
+    & rect:nth-child(1) {
+      fill: var(--color-iris);
+    }
+    & rect:nth-child(2) {
+      fill: var(--color-lilac);
+    }
+    & rect:nth-child(3) {
+      fill: color-mix(in srgb, var(--color-lilac) 48%, var(--color-background));
+    }
+  }
+
+  /* Agents draw for a dark screen, so the terminal and its scrollbar stay dark. */
+  & [data-slot="terminal"] {
+    color-scheme: dark;
+    --color-ink-950: #100f0f;
+    --color-ink-600: #575653;
+    --color-foreground: #cecdc3;
+    --color-lilac: #a699d0;
+  }
+}
+
 @layer base {
   body {
     background: var(--color-background);
@@ -529,7 +632,7 @@
     border: 0;
     border-radius: 0.25rem;
     background: var(--color-iris);
-    color: var(--color-foreground);
+    color: var(--ui-primary-foreground);
   }
 
   [data-slot="button"][data-variant="ghost"] {
@@ -996,6 +1099,12 @@
     padding-inline: calc(var(--ui-spacing) * 2.5);
     border-color: var(--color-border);
     border-radius: 1rem;
+  }
+
+  [data-slot="field"] [data-slot="select-trigger"] {
+    height: calc(var(--ui-spacing) * 10);
+    padding-inline: calc(var(--ui-spacing) * 3);
+    border-radius: 0.75rem;
   }
 
   [data-slot="resizable-panel"][data-collapsed] [data-slot="select-trigger"] {

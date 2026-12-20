@@ -14,14 +14,19 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@ui-sdk/react/popover";
-import {
-  SegmentedControl,
-  SegmentedControlIndicator,
-  SegmentedControlItem,
-} from "@ui-sdk/react/segmented-control";
+import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { MinusIcon, PlusIcon, SettingsIcon } from "lucide-react";
 import { useState } from "react";
 import { agentsAtOnce, keepAgentsAtOnce } from "@/app/actions";
+
+const palettes = [
+  { value: "ink", label: "Ink" },
+  { value: "graphite", label: "Graphite" },
+  { value: "sepia", label: "Sepia" },
+  { value: "paper", label: "Paper" },
+  { value: "parchment", label: "Parchment" },
+];
+const knownPalettes = new Set(palettes.map((item) => item.value));
 
 function Settings() {
   // What the field shows, empty while you type, and what is stored, which the field goes back to when left empty.
@@ -41,7 +46,8 @@ function Settings() {
     <Popover
       onOpenChange={(open) => {
         if (!open) return;
-        setPalette(document.documentElement.dataset.palette ?? "ink");
+        const current = document.documentElement.dataset.palette ?? "ink";
+        setPalette(knownPalettes.has(current) ? current : "ink");
         void agentsAtOnce().then((limit) => {
           setMost(limit);
           setSaved(limit);
@@ -55,17 +61,23 @@ function Settings() {
         <PopoverTitle>Settings</PopoverTitle>
         <Field>
           <FieldLabel>Colors</FieldLabel>
-          <SegmentedControl
-            aria-label="Colors"
+          <Select
+            items={palettes}
             value={palette}
-            onValueChange={(next) => next && paint(next)}
+            onValueChange={(next) => next && paint(next as string)}
           >
-            <SegmentedControlIndicator />
-            <SegmentedControlItem value="ink">Ink</SegmentedControlItem>
-            <SegmentedControlItem value="graphite">
-              Graphite
-            </SegmentedControlItem>
-          </SegmentedControl>
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {palettes.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                  <SelectItemIndicator />
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </Field>
         <Field>
           <FieldLabel>Agents at once</FieldLabel>
