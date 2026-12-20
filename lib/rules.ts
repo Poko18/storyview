@@ -1,6 +1,6 @@
 import { defaultAgent, validChoice, type Target } from "./agents.ts";
 import { db } from "./db.ts";
-import { happenings, usual, type Happening } from "./happenings.ts";
+import { happenings, type Happening } from "./happenings.ts";
 
 // Where a rule tells you: in the app (the bell, and the browser's notifications) and as a notification of macOS.
 const channels = ["app", "mac"] as const;
@@ -121,17 +121,14 @@ const notifying = (pull: Target, author: string): Channel[] =>
     ? [...new Set(applying(pull, author).flatMap((rule) => rule.notify))]
     : [...channels];
 
-// Where to tell you that `event` happened to your own pull request. Until a rule for your own pull requests is
-// on, the usual ones are told everywhere.
-function notifyingMine(pull: Target, event: Happening): Channel[] {
-  const mine = rules().filter((rule) => rule.on && rule.kind === "mine");
-  if (!mine.length) return usual.includes(event) ? [...channels] : [];
-  return [
-    ...new Set(
-      mine.filter((rule) => rule.events.includes(event) && matches(rule, pull, "")).flatMap((rule) => rule.notify),
-    ),
-  ];
-}
+// Where to tell you that `event` happened to your own pull request, from every rule for them that is on.
+const notifyingMine = (pull: Target, event: Happening): Channel[] => [
+  ...new Set(
+    rules()
+      .filter((rule) => rule.on && rule.kind === "mine" && rule.events.includes(event) && matches(rule, pull, ""))
+      .flatMap((rule) => rule.notify),
+  ),
+];
 
 export { notifying, notifyingMine, removeRule, rules, saveRule, standing, starter };
 export type { Channel, Rule };

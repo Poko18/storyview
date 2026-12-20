@@ -9,6 +9,12 @@ const api = { owner: "Acme", repository: "api", number: 1 };
 const web = { owner: "acme", repository: "web", number: 2 };
 const other = { owner: "else", repository: "api", number: 3 };
 
+test("a new install has a rule for the usual news about your own pull requests", () => {
+  assert.deepEqual(notifyingMine(api, "approved"), ["app", "mac"]);
+  assert.deepEqual(notifyingMine(api, "failing"), []);
+  for (const rule of rules()) removeRule(rule.id);
+});
+
 test("a rule applies to its repository, its owner, or everything, and only while it is on", () => {
   saveRule({ ...base, name: "All", instructions: "Be brief." });
   saveRule({ ...base, name: "Acme", repositories: ["acme/*"], instructions: "Check migrations." });
@@ -105,17 +111,16 @@ test("a rule can pick Antigravity with Neon in High or XHigh effort and refuses 
   for (const rule of rules()) removeRule(rule.id);
 });
 
-test("your own pull requests are told as their rules say, and as usual while none is on", () => {
+test("your own pull requests are told as their rules say", () => {
   for (const rule of rules()) removeRule(rule.id);
-  assert.deepEqual(notifyingMine(api, "approved"), ["app", "mac"]);
-  assert.deepEqual(notifyingMine(api, "failing"), []);
+  assert.deepEqual(notifyingMine(api, "approved"), []);
   saveRule({ ...base, kind: "mine", name: "Mine", repositories: ["acme/web"], events: ["failing"], notify: ["mac"] });
   assert.deepEqual(notifyingMine(api, "approved"), []);
   assert.deepEqual(notifyingMine(web, "failing"), ["mac"]);
   // It does not count as a rule about review requests.
   assert.deepEqual(notifying(api, "ana"), ["app", "mac"]);
   saveRule({ ...rules()[0], on: false });
-  assert.deepEqual(notifyingMine(api, "approved"), ["app", "mac"]);
+  assert.deepEqual(notifyingMine(web, "failing"), []);
   // One with nothing ticked keeps quiet.
   saveRule({ ...base, kind: "mine", name: "Quiet", events: [], notify: [] });
   assert.deepEqual(notifyingMine(api, "approved"), []);

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from "react";
 import { live } from "@/app/actions";
 import { pullPage, pullShort } from "@/lib/agents";
+import { NavLink, useOrg } from "./home-link";
 import { AgentMark, Swatch } from "./swatch";
 
 type Data = Awaited<ReturnType<typeof live>>;
@@ -28,8 +29,12 @@ const age = (from: string, now: number) => {
 
 // The navigation of the sidebar, which also keeps what the pages list under themselves: the reviews you
 // owe and the agent runs in progress. It reads them every ten seconds, from this machine only.
+// Reviews and your own pull requests are of the organization you are in.
 function LiveNav({ children, ...props }: { children: ReactNode; "aria-label": string }) {
-  const [data, setData] = useState<Data | null>(null);
+  const [all, setData] = useState<Data | null>(null);
+  const org = useOrg()?.toLowerCase();
+  const inOrg = (row: { pull: string }) => !org || row.pull.toLowerCase().startsWith(`${org}/`);
+  const data = all && { ...all, reviews: all.reviews.filter(inOrg), mine: all.mine.filter(inOrg) };
   // How many rows are left out because the sidebar is too short for all of them.
   const [cut, setCut] = useState(0);
   const nav = useRef<HTMLElement>(null);
@@ -193,9 +198,9 @@ function LiveList({ kind }: { kind: Kind }) {
       ))}
       {all.length > shown[kind] && (
         <li>
-          <Link href={more[kind]} className="block rounded-lg px-2.5 py-1.5 text-sm text-lilac hover:bg-surface">
+          <NavLink to={more[kind]} className="block rounded-lg px-2.5 py-1.5 text-sm text-lilac hover:bg-surface">
             Show all {all.length}
-          </Link>
+          </NavLink>
         </li>
       )}
     </ul>
