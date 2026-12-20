@@ -98,19 +98,21 @@ function desktop(title: string, text: string, page: string) {
   if (process.platform === "linux") return void run("notify-send", ["--", `Storyview: ${text}`, title]).catch(() => {});
   if (process.platform !== "darwin") return;
   // The applet reads the first two lines, the Mac app all three.
-  const write = async () => {
-    const note = path.join(path.dirname(NOTIFIER), `notice-${randomUUID()}.txt`);
-    await writeFile(note, `${line(title)}\n${line(text)}\n${page}\n`);
-    return note;
-  };
   void (async () => {
-    if (await run("pgrep", ["-x", "Storyview"]).then(() => true, () => false))
-      return void (await run("open", ["-g", "-b", "io.storyview.app", await write()]));
-    if (!(await notifier())) throw new Error("no notifier");
-    await run("open", ["-g", "-a", NOTIFIER, await write()]);
-  })()
-    .catch(() =>
-      run("osascript", [
+    let note: string | undefined;
+    try {
+      await mkdir(path.dirname(NOTIFIER), { recursive: true });
+      note = path.join(path.dirname(NOTIFIER), `notice-${randomUUID()}.txt`);
+      await writeFile(note, `${line(title)}\n${line(text)}\n${page}\n`);
+      const pgrepArgs = process.getuid ? ["-u", String(process.getuid()), "-x", "Storyview"] : ["-x", "Storyview"];
+      if (await run("pgrep", pgrepArgs).then(() => true, () => false)) {
+        if (await run("open", ["-g", "-b", "io.storyview.app", note]).then(() => true, () => false)) return;
+      }
+      if (!(await notifier())) throw new Error("no notifier");
+      await run("open", ["-g", "-a", NOTIFIER, note]);
+    } catch {
+      if (note) await rm(note, { force: true }).catch(() => {});
+      await run("osascript", [
         "-e",
         "on run argv",
         "-e",
@@ -119,8 +121,9 @@ function desktop(title: string, text: string, page: string) {
         "end run",
         title,
         text,
-      ]).catch(() => {}),
-    );
+      ]).catch(() => {});
+    }
+  })();
 }
 
 // Tells you about a pull request where the rules that match it ask. A request for your review is in the

@@ -20,8 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
   UNUserNotificationCenterDelegate
 {
   let address = URL(string: "http://127.0.0.1:3000/")!
-  var window: NSWindow!
-  var web: WebView!
+  var window: NSWindow?
+  var web: WebView?
   // The last page of Storyview asked for, for Reload after a page that failed.
   lazy var shown = address
   // The process group of the server this app started, or 0.
@@ -31,12 +31,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     // No title bar: the page fills the window, and the window buttons sit over its top strip.
-    window = NSWindow(
+    let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1280, height: 860),
       styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
       backing: .buffered,
       defer: false
     )
+    self.window = window
     window.title = "Storyview"
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
@@ -48,7 +49,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     // leaves out its "notify me in this browser" row. The app posts the server's notifications of macOS instead.
     configuration.userContentController.addUserScript(
       WKUserScript(source: "delete window.Notification", injectionTime: .atDocumentStart, forMainFrameOnly: false))
-    web = WebView(frame: .zero, configuration: configuration)
+    let web = WebView(frame: .zero, configuration: configuration)
+    self.web = web
     web.navigationDelegate = self
     web.uiDelegate = self
     window.isReleasedWhenClosed = false
@@ -92,13 +94,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
   // A click opens the pull request's page in the window. The path came through a file, so only a page of Storyview.
   func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-    window.makeKeyAndOrderFront(nil)
+    window?.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
     guard let path = response.notification.request.content.userInfo["path"] as? String, path.hasPrefix("/pulls/"),
       let url = URL(string: path, relativeTo: address)?.absoluteURL, ours(url)
     else { return }
     shown = url
-    if !starting { web.load(URLRequest(url: url)) }
+    if !starting { web?.load(URLRequest(url: url)) }
   }
 
   // WebKit has no drag regions. So the page's top strip, the height of the title bar, tells the app when it is pressed
@@ -117,8 +119,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
   }
 
   func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-    if message.body as? String == "zoom" { return window.zoom(nil) }
-    if let down = web.down { window.performDrag(with: down) }
+    if message.body as? String == "zoom" { return window?.zoom(nil) ?? () }
+    if let down = web?.down { window?.performDrag(with: down) }
   }
 
   func start() {
@@ -126,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     starting = true
     Task {
       defer { starting = false }
-      if await answers() { web.load(URLRequest(url: shown)); return }
+      if await answers() { web?.load(URLRequest(url: shown)); return }
       do {
         let root = Bundle.main.object(forInfoDictionaryKey: "StoryviewRoot") as? String ?? ""
         try FileManager.default.createDirectory(
@@ -140,6 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         try? await Task.sleep(for: .seconds(1))
         var status: Int32 = 0
         if waitpid(server, &status, WNOHANG) == server {
+          kill(-server, SIGTERM)
           server = 0
           let lines = (try? String(contentsOfFile: log, encoding: .utf8))?.split(separator: "\n", omittingEmptySubsequences: false).suffix(40)
           show(html: page(
@@ -147,7 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             "<pre>\(escape(lines?.joined(separator: "\n") ?? ""))</pre><p>The whole log is in \(escape(log)).</p>"))
           return
         }
-        if await answers() { web.load(URLRequest(url: shown)); return }
+        if await answers() { web?.load(URLRequest(url: shown)); return }
       }
     }
   }
@@ -175,19 +178,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     var attributes: posix_spawnattr_t?
     posix_spawnattr_init(&attributes)
     defer { posix_spawnattr_destroy(&attributes) }
-    posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP))
-    posix_spawnattr_setpgroup(&attributes, 0)
-    let arguments: [UnsafeMutablePointer<CChar>?] =
-      [
-        "/bin/zsh", "-ilc",
-        #"""
-        cd -- "$1" && unset NODE_USE_SYSTEM_CA || exit
-        app=$PPID group=$$
-        { while kill -0 $app 2>/dev/null; do sleep 2; done; kill -TERM -$group; } &
-        exec sh scripts/app.sh
-        """#,
-        "zsh", root,
-      ].map { strdup($0) } + [nil]
+    // New session detaches from any controlling terminal (no SIGTTOU when started from a shell) and creates its own process group.
+    posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
+    let argv: [String] = [
+      "/bin/zsh", "-ilc",
+      #"""
+      cd -- "$1" && unset NODE_USE_SYSTEM_CA || exit
+      set +m
+      app=$PPID group=$$
+      { while kill -0 $app 2>/dev/null; do sleep 2; done; kill -TERM -$group; } &
+      exec sh scripts/app.sh
+      """#,
+      "zsh", root,
+    ]
+    let arguments: [UnsafeMutablePointer<CChar>?] = argv.map { strdup($0) } + [nil]
     defer { arguments.forEach { free($0) } }
     var pid: pid_t = 0
     let status = posix_spawn(&pid, "/bin/zsh", &actions, &attributes, arguments, environ)
@@ -200,7 +204,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     guard server > 0 else { return }
     kill(-server, SIGTERM)
     var status: Int32 = 0
-    for _ in 0..<50 where waitpid(server, &status, WNOHANG) != server {
+    for _ in 0..<50 {
+      let waited = waitpid(server, &status, WNOHANG)
+      if waited == server || waited == -1 { break }
       usleep(100_000)
     }
     kill(-server, SIGKILL)
@@ -228,19 +234,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
   }
 
   func show(html: String) {
-    web.loadHTMLString(html, baseURL: nil)
+    web?.loadHTMLString(html, baseURL: nil)
   }
 
   // Closing the window keeps the app, and the server, on. The Dock icon opens it again.
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-    window.makeKeyAndOrderFront(nil)
+    window?.makeKeyAndOrderFront(nil)
     return true
   }
 
   private func ours(_ url: URL) -> Bool {
-    ["about", "data"].contains(url.scheme ?? "") || (url.host == address.host && url.port == address.port)
+    url.scheme == "about" || (url.scheme == address.scheme && url.host == address.host && url.port == address.port)
+  }
+
+  private func openExternal(_ url: URL) {
+    guard ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") else { return }
+    NSWorkspace.shared.open(url)
   }
 
   func webView(
@@ -253,7 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
       if action.targetFrame?.isMainFrame == true, let url = action.request.url, url.host == address.host { shown = url }
       return decisionHandler(.allow)
     }
-    NSWorkspace.shared.open(url)
+    openExternal(url)
     decisionHandler(.cancel)
   }
 
@@ -264,7 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     for action: WKNavigationAction,
     windowFeatures: WKWindowFeatures
   ) -> WKWebView? {
-    if let url = action.request.url { NSWorkspace.shared.open(url) }
+    if let url = action.request.url { openExternal(url) }
     return nil
   }
 
@@ -276,7 +287,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
   @objc func reload(_ sender: Any?) {
     if starting { return }
-    if let url = web.url, url.host == address.host { web.reload() } else { web.load(URLRequest(url: shown)) }
+    if let url = web?.url, url.scheme == address.scheme, url.host == address.host, url.port == address.port {
+      shown = url
+      web?.reload()
+    } else {
+      web?.load(URLRequest(url: shown))
+    }
   }
 
   private func menus() -> NSMenu {
