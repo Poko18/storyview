@@ -42,7 +42,7 @@ function Shell({ sidebar, children }: { sidebar: React.ReactNode; children: Reac
             collapsedSize="72px"
             className="group/sidebar bg-sidebar"
           >
-            <aside className="flex h-full flex-col gap-4 p-3">
+            <aside data-slot="app-sidebar" className="flex h-full flex-col gap-4 px-3 pb-3">
               <div className="flex items-center gap-2.5 pt-2 pl-2 group-data-collapsed/sidebar:justify-center group-data-collapsed/sidebar:pl-0">
                 <Logo className="size-6 group-data-collapsed/sidebar:hidden" />
                 <span className="text-2xl font-medium tracking-tight group-data-collapsed/sidebar:hidden">

@@ -36,6 +36,11 @@ the `Local:` line, `http://127.0.0.1:3000` by default. If port 3000 is taken, ru
 each `git pull`, stop it and run `npm run app` again to build the new version. If `npm install` prints an `ERESOLVE`
 peer dependency warning, you can ignore it.
 
+On a Mac, `npm run mac` makes `Storyview.app` in `~/Applications`: a Dock icon and a window instead of a terminal and a
+browser tab. Opening it starts the app as `npm run app` does, and quitting it stops the app. While it runs, it posts
+the notifications of macOS, and a click on one opens its pull request in the window. Run `npm run mac` again after a
+change to `macos/`.
+
 ## What it does
 
 - **Track.** Every pull request that waits for your review, across your organizations, with verdicts, checks and

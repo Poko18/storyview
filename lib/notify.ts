@@ -91,18 +91,24 @@ const notifier = () =>
   })());
 
 // A notification of the system, so it arrives with no page of the app open. The texts never go into a
-// script: a title is somebody else's words.
-function desktop(title: string, text: string) {
+// script: a title is somebody else's words. While the Mac app of `npm run mac` runs, it posts the notification
+// itself, and a click opens `page` in its window: AppleScript's notifications open Script Editor on a click.
+function desktop(title: string, text: string, page: string) {
   const line = (value: string) => value.replace(/[\r\n]+/g, " ");
   if (process.platform === "linux") return void run("notify-send", ["--", `Storyview: ${text}`, title]).catch(() => {});
   if (process.platform !== "darwin") return;
-  void notifier()
-    .then(async (ok) => {
-      if (!ok) throw new Error("no notifier");
-      const note = path.join(path.dirname(NOTIFIER), `notice-${randomUUID()}.txt`);
-      await writeFile(note, `${line(title)}\n${line(text)}\n`);
-      await run("open", ["-g", "-a", NOTIFIER, note]);
-    })
+  // The applet reads the first two lines, the Mac app all three.
+  const write = async () => {
+    const note = path.join(path.dirname(NOTIFIER), `notice-${randomUUID()}.txt`);
+    await writeFile(note, `${line(title)}\n${line(text)}\n${page}\n`);
+    return note;
+  };
+  void (async () => {
+    if (await run("pgrep", ["-x", "Storyview"]).then(() => true, () => false))
+      return void (await run("open", ["-g", "-b", "io.storyview.app", await write()]));
+    if (!(await notifier())) throw new Error("no notifier");
+    await run("open", ["-g", "-a", NOTIFIER, await write()]);
+  })()
     .catch(() =>
       run("osascript", [
         "-e",
@@ -126,7 +132,8 @@ function tell(pull: Target, author: string, title: string, text: string, bell = 
   // A notice is never worth a failed review: a busy database leaves it out.
   try {
     const to = where ?? notifying(pull, author);
-    if (to.includes("mac")) desktop(title, text);
+    const page = `/pulls/${[pull.owner, pull.repository, String(pull.number)].map(encodeURIComponent).join("/")}`;
+    if (to.includes("mac")) desktop(title, text, page);
     if (!to.includes("app") || !bell) return;
     const name = pullName(pull);
     const now = new Date();
