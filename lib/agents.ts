@@ -14,7 +14,7 @@ const agents: Record<string, Record<string, string>> = {
     "GPT-5.6 Luna": "gpt-5.6-luna",
   },
 };
-const efforts = ["Low", "Medium", "High", "Max"];
+const efforts = ["Low", "Medium", "High", "XHigh", "Max"];
 const agentEfforts: Record<string, Record<string, readonly string[]>> = {
   "Claude Code": { "*": efforts },
   Antigravity: {
