@@ -155,6 +155,15 @@ function db() {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL          -- as JSON
     );
+    CREATE TABLE IF NOT EXISTS markers (
+      id INTEGER PRIMARY KEY,
+      marker TEXT NOT NULL         -- as JSON, see lib/markers.ts
+    );
+    CREATE TABLE IF NOT EXISTS hidden (
+      pull TEXT PRIMARY KEY,       -- "owner/name#1", lower case: a review request you set aside
+      sha TEXT NOT NULL,           -- its head then: a new commit brings it back
+      at INTEGER NOT NULL
+    );
   `);
   // A table made before the column existed. SQLite has no "add if missing", so a second try fails and is ignored.
   try {
@@ -219,4 +228,30 @@ const agentLimit = () =>
 const setAgentLimit = (most: number) =>
   db().prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('agents', ?)").run(String(most));
 
-export { agentLimit, appendLog, db, read, reviewed, setAgentLimit, write };
+// Days without an update before a pull request counts as stale.
+const staleDays = () =>
+  Number(
+    (db().prepare("SELECT value FROM settings WHERE key = 'stale'").get() as { value: string } | undefined)?.value ?? 30,
+  );
+const setStaleDays = (days: number) =>
+  db().prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('stale', ?)").run(String(days));
+
+// The regex that groups the reviews table. Empty for no groups.
+const groupPattern = () =>
+  (db().prepare("SELECT value FROM settings WHERE key = 'group'").get() as { value: string } | undefined)?.value ?? "";
+const setGroupPattern = (pattern: string) =>
+  db().prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('group', ?)").run(pattern);
+
+export {
+  agentLimit,
+  appendLog,
+  db,
+  groupPattern,
+  read,
+  reviewed,
+  setAgentLimit,
+  setGroupPattern,
+  setStaleDays,
+  staleDays,
+  write,
+};

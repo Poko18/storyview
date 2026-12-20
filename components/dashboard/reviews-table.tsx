@@ -4,12 +4,15 @@ import { Avatar, AvatarFallback, AvatarImage } from "@ui-sdk/react/avatar";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxGroup, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { createTooltipController, Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
-import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon, EyeIcon, EyeOffIcon } from "lucide-react";
 import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useState } from "react";
+import { hideRequests, showRequests } from "@/app/actions";
 import type { PullRequest, View } from "@/lib/github";
+import { groupRows } from "@/lib/groups";
+import { isStale, untouched } from "@/lib/stale";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { Start } from "@/components/review/start";
 import { agentStates, checks, verdicts } from "./data";
@@ -73,6 +76,9 @@ const sorts: Record<string, { label: string; first: "ascending" | "descending"; 
 };
 
 type Sort = { key: string; reversed: boolean };
+// After how many days without an update a pull request is stale, and the moment the page was made.
+type Stale = { days: number; now: number };
+const pullKey = (row: PullRequest) => `${row.repository}#${row.number}`;
 type Table = {
   sort: Sort;
   onSort: (key: string) => void;
@@ -98,7 +104,16 @@ function SortHeader({ id, sort, onSort }: { id: string } & Pick<Table, "sort" | 
   );
 }
 
-function ReviewRows({ rows, me, sort, onSort, picked, onToggle }: { rows: PullRequest[]; me: string } & Table) {
+function ReviewRows({
+  rows,
+  me,
+  stale,
+  sort,
+  onSort,
+  picked,
+  onToggle,
+  grouped,
+}: { rows: PullRequest[]; me: string; stale: Stale; grouped: boolean } & Table) {
   const [tooltip] = useState(() => createTooltipController<string>());
   const router = useRouter();
   const [checked, setChecked] = useState<string[]>([]);
@@ -107,6 +122,14 @@ function ReviewRows({ rows, me, sort, onSort, picked, onToggle }: { rows: PullRe
   const reviewable = (row: PullRequest) =>
     state(row) === "open" && !["working", "asking", "background"].includes(row.agent ?? "");
   const marked = rows.filter((row) => checked.includes(row.id) && reviewable(row));
+  const aside = rows.filter((row) => checked.includes(row.id) && row.sha && row.shown !== "hidden");
+  // Set aside on this machine only, until the pull request gets a new commit.
+  const setAside = async (hidden: boolean, chosen: PullRequest[]) => {
+    await (hidden
+      ? showRequests(chosen.map(pullKey))
+      : hideRequests(chosen.map((row) => ({ pull: pullKey(row), sha: row.sha! }))));
+    router.refresh();
+  };
   const own = rows
     .filter((row) => checked.includes(row.id) && state(row) === "open" && row.author.login === me)
     .map((row) => {
@@ -136,6 +159,7 @@ function ReviewRows({ rows, me, sort, onSort, picked, onToggle }: { rows: PullRe
             Review {marked.length} with an agent
           </Button>
           {own.length > 0 && <PullState pulls={own} />}
+          {aside.length > 0 && <Button onClick={() => void setAside(false, aside)}>Not relevant</Button>}
           {marked.length < checked.length && (
             <span className="text-sm text-subtle-foreground">
               {checked.length - marked.length} left out: closed, merged, or the agent is already at work.
@@ -163,117 +187,162 @@ function ReviewRows({ rows, me, sort, onSort, picked, onToggle }: { rows: PullRe
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-border">
-          {rows.map((row) => (
-            <tr key={row.id} className="hover:bg-ink-800">
-              <td className="h-16 pl-8">
-                <Checkbox value={row.id} aria-label={`Select ${row.repository} #${row.number}`}>
-                  <CheckboxIndicator />
-                </Checkbox>
-              </td>
-              <td className="px-4">
-                <TooltipTrigger
-                  {...filter("author", row.author.login)}
-                  render={<Button className="gap-3 whitespace-nowrap" />}
+        {/* One row group per key: its header row names the group to a screen reader. */}
+        {(grouped ? groupRows(rows) : [{ key: undefined, rows }]).map((group) => (
+          <tbody key={group.key ?? ""} className="divide-y divide-border border-t border-border">
+            {grouped && (
+              <tr>
+                <th
+                  scope="rowgroup"
+                  colSpan={Object.keys(sorts).length + 1}
+                  className="h-10 px-8 text-left text-sm font-medium"
                 >
-                  <Avatar className="size-7">
-                    {row.author.avatar && <AvatarImage src={row.author.avatar} alt="" />}
-                    <AvatarFallback>{row.author.login[0].toUpperCase()}</AvatarFallback>
-                  </Avatar>
-                  {row.author.login}
-                </TooltipTrigger>
-              </td>
-              <td className="w-full max-w-0 min-w-48 px-4">
-                <Link
-                  href={`/pulls/${row.repository}/${row.number}`}
-                  className="block truncate hover:underline"
-                  // With Command or Control held, the new tab is the pull request on GitHub.
-                  onClick={(event) => {
-                    if (!event.metaKey && !event.ctrlKey) return;
-                    event.preventDefault();
-                    window.open(`https://github.com/${row.repository}/pull/${row.number}`, "_blank", "noreferrer");
-                  }}
-                >
-                  {row.title}
-                </Link>
-                <span className="block truncate text-sm text-subtle-foreground">
-                  {row.repository} #{row.number}
-                </span>
-              </td>
-              <td className="px-4">
-                <span className="flex items-center whitespace-nowrap text-subtle-foreground">
-                  {row.reviewers.map((reviewer) =>
-                    reviewer.state === "PENDING" ? (
-                      <TooltipTrigger
-                        key={reviewer.login}
-                        {...filter("reviewer", reviewer.login, `reviewer ${reviewer.login}`)}
-                        aria-label={`Filter by reviewer ${reviewer.login}`}
-                        render={<Button className="-mr-1.5" />}
-                      >
-                        <Avatar className="size-7 border-2 border-surface">
-                          {reviewer.avatar && <AvatarImage src={reviewer.avatar} alt="" />}
-                          <AvatarFallback>{reviewer.login[0].toUpperCase()}</AvatarFallback>
-                        </Avatar>
-                      </TooltipTrigger>
-                    ) : (
-                      <span
-                        key={reviewer.login}
-                        role="img"
-                        aria-label={`${reviewer.login} ${answers[reviewer.state]?.label ?? "reviewed"}`}
-                        title={`${reviewer.login} ${answers[reviewer.state]?.label ?? "reviewed"}`}
-                        className="-mr-1.5"
-                      >
-                        <Avatar className={`size-7 border-2 ${answers[reviewer.state]?.border ?? "border-surface"}`}>
-                          {reviewer.avatar && <AvatarImage src={reviewer.avatar} alt="" />}
-                          <AvatarFallback>{reviewer.login[0].toUpperCase()}</AvatarFallback>
-                        </Avatar>
-                      </span>
-                    ),
-                  )}
-                  {row.reviewers.length === 0 && "—"}
-                </span>
-              </td>
-              <td className="px-4">
-                <TooltipTrigger
-                  {...filter("verdict", row.verdict, verdicts[row.verdict].label)}
-                  render={<Button className="whitespace-nowrap" />}
-                >
-                  <Swatch square className={verdicts[row.verdict].swatch} />
-                  {verdicts[row.verdict].label}
-                </TooltipTrigger>
-              </td>
-              <td className="px-4">
-                {row.agent || state(row) !== "open" ? (
+                  {group.key ?? "No match"}
+                  <span className="font-normal text-subtle-foreground"> · {group.rows.length}</span>
+                </th>
+              </tr>
+            )}
+            {group.rows.map((row) => (
+              <tr key={row.id} className="hover:bg-ink-800">
+                <td className="h-16 pl-8">
+                  <Checkbox value={row.id} aria-label={`Select ${row.repository} #${row.number}`}>
+                    <CheckboxIndicator />
+                  </Checkbox>
+                </td>
+                <td className="px-4">
                   <TooltipTrigger
-                    {...filter("agent", row.agent ?? "none", agentStates[row.agent ?? "none"].label)}
+                    {...filter("author", row.author.login)}
+                    render={<Button className="gap-3 whitespace-nowrap" />}
+                  >
+                    <Avatar className="size-7">
+                      {row.author.avatar && <AvatarImage src={row.author.avatar} alt="" />}
+                      <AvatarFallback>{row.author.login[0].toUpperCase()}</AvatarFallback>
+                    </Avatar>
+                    {row.author.login}
+                  </TooltipTrigger>
+                </td>
+                <td className="w-full max-w-0 min-w-lg px-4">
+                  <Link
+                    href={`/pulls/${row.repository}/${row.number}`}
+                    className="line-clamp-2 hover:underline"
+                    // With Command or Control held, the new tab is the pull request on GitHub.
+                    onClick={(event) => {
+                      if (!event.metaKey && !event.ctrlKey) return;
+                      event.preventDefault();
+                      window.open(`https://github.com/${row.repository}/pull/${row.number}`, "_blank", "noreferrer");
+                    }}
+                  >
+                    {row.title}
+                  </Link>
+                  {row.labels?.map((label) => (
+                    <TooltipTrigger
+                      key={label}
+                      {...filter("marker", label, `marker ${label}`)}
+                      data-variant="tag"
+                      render={<Button />}
+                    >
+                      {label}
+                    </TooltipTrigger>
+                  ))}
+                  <span className="block truncate text-sm text-subtle-foreground">
+                    {row.repository} #{row.number}
+                  </span>
+                </td>
+                <td className="px-4">
+                  <span className="flex items-center whitespace-nowrap text-subtle-foreground">
+                    {row.reviewers.map((reviewer) =>
+                      reviewer.state === "PENDING" ? (
+                        <TooltipTrigger
+                          key={reviewer.login}
+                          {...filter("reviewer", reviewer.login, `reviewer ${reviewer.login}`)}
+                          aria-label={`Filter by reviewer ${reviewer.login}`}
+                          render={<Button className="-mr-1.5" />}
+                        >
+                          <Avatar className="size-7 border-2 border-surface">
+                            {reviewer.avatar && <AvatarImage src={reviewer.avatar} alt="" />}
+                            <AvatarFallback>{reviewer.login[0].toUpperCase()}</AvatarFallback>
+                          </Avatar>
+                        </TooltipTrigger>
+                      ) : (
+                        <span
+                          key={reviewer.login}
+                          role="img"
+                          aria-label={`${reviewer.login} ${answers[reviewer.state]?.label ?? "reviewed"}`}
+                          title={`${reviewer.login} ${answers[reviewer.state]?.label ?? "reviewed"}`}
+                          className="-mr-1.5"
+                        >
+                          <Avatar className={`size-7 border-2 ${answers[reviewer.state]?.border ?? "border-surface"}`}>
+                            {reviewer.avatar && <AvatarImage src={reviewer.avatar} alt="" />}
+                            <AvatarFallback>{reviewer.login[0].toUpperCase()}</AvatarFallback>
+                          </Avatar>
+                        </span>
+                      ),
+                    )}
+                    {row.reviewers.length === 0 && "—"}
+                  </span>
+                </td>
+                <td className="px-4">
+                  <TooltipTrigger
+                    {...filter("verdict", row.verdict, verdicts[row.verdict].label)}
                     render={<Button className="whitespace-nowrap" />}
                   >
-                    <AgentMark state={row.agent ?? "none"} />
-                    {agentStates[row.agent ?? "none"].label}
+                    <Swatch square className={verdicts[row.verdict].swatch} />
+                    {verdicts[row.verdict].label}
                   </TooltipTrigger>
-                ) : (
-                  <Button className="whitespace-nowrap" onClick={() => setAsked([row])}>
-                    Review with agent
-                  </Button>
-                )}
-              </td>
-              <td className="px-4">
-                <TooltipTrigger
-                  {...filter("checks", row.checks, checks[row.checks].label)}
-                  render={<Button className="whitespace-nowrap" />}
-                >
-                  <Swatch className={checks[row.checks].swatch} />
-                  {checks[row.checks].label}
-                </TooltipTrigger>
-              </td>
-              <td className="px-4 tabular-nums">
-                {row.unresolved}
-                <span className="text-subtle-foreground"> / {row.threads}</span>
-              </td>
-              <td className="px-4 whitespace-nowrap text-muted-foreground">{row.updated}</td>
-            </tr>
-          ))}
-        </tbody>
+                </td>
+                <td className="px-4">
+                  {row.agent || state(row) !== "open" ? (
+                    <TooltipTrigger
+                      {...filter("agent", row.agent ?? "none", agentStates[row.agent ?? "none"].label)}
+                      render={<Button className="whitespace-nowrap" />}
+                    >
+                      <AgentMark state={row.agent ?? "none"} />
+                      {agentStates[row.agent ?? "none"].label}
+                    </TooltipTrigger>
+                  ) : (
+                    <Button className="whitespace-nowrap" onClick={() => setAsked([row])}>
+                      Review with agent
+                    </Button>
+                  )}
+                </td>
+                <td className="px-4">
+                  <TooltipTrigger
+                    {...filter("checks", row.checks, checks[row.checks].label)}
+                    render={<Button className="whitespace-nowrap" />}
+                  >
+                    <Swatch className={checks[row.checks].swatch} />
+                    {checks[row.checks].label}
+                  </TooltipTrigger>
+                </td>
+                <td className="px-4 tabular-nums">
+                  {row.unresolved}
+                  <span className="text-subtle-foreground"> / {row.threads}</span>
+                </td>
+                <td className="px-4 whitespace-nowrap text-muted-foreground">
+                  <span className="flex items-center justify-between gap-2">
+                    <span title={new Date(row.updatedAt).toLocaleString("en-US")}>
+                      {isStale(row.updatedAt, stale.days, stale.now) ? untouched(row.updatedAt, stale.now) : row.updated}
+                    </span>
+                    {row.sha && (
+                      <Button
+                        data-variant="ghost"
+                        aria-label={`${row.shown === "hidden" ? "Relevant again" : "Not relevant"}: ${row.repository} #${row.number}`}
+                        title={row.shown === "hidden" ? "Relevant again" : "Not relevant: set aside until a new commit"}
+                        onClick={() => void setAside(row.shown === "hidden", [row])}
+                      >
+                        {row.shown === "hidden" ? (
+                          <EyeIcon aria-hidden="true" className="size-4" />
+                        ) : (
+                          <EyeOffIcon aria-hidden="true" className="size-4" />
+                        )}
+                      </Button>
+                    )}
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        ))}
       </table>
       <Tooltip controller={tooltip}>
         <TooltipContent<string>>{(state) => state.payload}</TooltipContent>
@@ -318,7 +387,22 @@ const openedFilters = ({ date, outcome }: Opened): Record<string, string[]> => (
       : {}),
 });
 
-function ReviewsTable({ views, me, opened, start }: { views: View[]; me: string; opened?: Opened; start?: string }) {
+function ReviewsTable({
+  views,
+  me,
+  opened,
+  start,
+  stale,
+  grouped = false,
+}: {
+  views: View[];
+  me: string;
+  opened?: Opened;
+  start?: string;
+  stale: Stale;
+  // Rows carry a `group` key, and show under one header row per key.
+  grouped?: boolean;
+}) {
   const [query, setQuery] = useState("");
   // One pool of everything loaded. The quick filters are ordinary filters on it.
   const pulls = [...new Map(views.flatMap((view) => view.rows).map((row) => [row.id, row])).values()];
@@ -326,7 +410,7 @@ function ReviewsTable({ views, me, opened, start }: { views: View[]; me: string;
   const recent = views.find((view) => view.id === "recent");
   const day = views.find((view) => view.id === "day");
   const presets: { id: string; label: string; picked: Record<string, string[]> }[] = [
-    { id: "review", label: "Needs review", picked: { reviewer: [me], state: ["open"] } },
+    { id: "review", label: "Needs review", picked: { reviewer: [me], state: ["open"], shown: ["yes"] } },
     { id: "reviewed", label: "Reviewed", picked: { agent: ["sent"], state: ["open"] } },
     { id: "mine", label: "Mine", picked: { author: [me], state: ["open"] } },
     { id: "all", label: "All", picked: {} },
@@ -367,6 +451,7 @@ function ReviewsTable({ views, me, opened, start }: { views: View[]; me: string;
       [field]: chosen.includes(value) ? chosen.filter((item) => item !== value) : [...chosen, value],
     });
   };
+  const marked = [...new Set(pulls.flatMap((row) => row.labels ?? []))].toSorted();
   const people = (field: string, label: string, of: (row: PullRequest) => string[]): Group => ({
     field,
     label,
@@ -393,6 +478,33 @@ function ReviewsTable({ views, me, opened, start }: { views: View[]; me: string;
           ]
         : [],
       of: (row: PullRequest) => [row.createdAt.slice(0, 10)],
+    },
+    {
+      field: "stale",
+      label: "Activity",
+      options: [
+        ["stale", "Stale"],
+        ["fresh", "Active"],
+      ],
+      of: (row) => [isStale(row.updatedAt, stale.days, stale.now) ? "stale" : "fresh"],
+    },
+    {
+      field: "shown",
+      label: "Shown",
+      options: [
+        ["yes", "Shown"],
+        ["hidden", "Not relevant"],
+        ["kept", "Kept out by a marker"],
+      ],
+      of: (row) => [row.shown ?? "yes"],
+    },
+    {
+      field: "marker",
+      label: "Marker",
+      options: marked.length
+        ? [...marked.map((label): [string, string] => [label, label]), ["none", "No marker"]]
+        : [],
+      of: (row) => (row.labels?.length ? row.labels : ["none"]),
     },
     ...fixedGroups,
   ];
@@ -442,7 +554,16 @@ function ReviewsTable({ views, me, opened, start }: { views: View[]; me: string;
       />
 
       <div className="overflow-x-auto transition-opacity group-aria-busy/pulls:opacity-50">
-        <ReviewRows rows={matching(picked)} me={me} sort={sort} onSort={onSort} picked={picked} onToggle={onToggle} />
+        <ReviewRows
+          rows={matching(picked)}
+          me={me}
+          stale={stale}
+          sort={sort}
+          onSort={onSort}
+          picked={picked}
+          onToggle={onToggle}
+          grouped={grouped}
+        />
         {day && day.total > day.rows.length && (
           <p className="border-t border-border px-8 py-4 text-sm text-subtle-foreground">
             {day.total.toLocaleString("en-US")} pull requests were opened that day. The first {day.rows.length} are
