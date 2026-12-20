@@ -14,14 +14,17 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@ui-sdk/react/popover";
-import {
-  SegmentedControl,
-  SegmentedControlIndicator,
-  SegmentedControlItem,
-} from "@ui-sdk/react/segmented-control";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { MinusIcon, PlusIcon, SettingsIcon } from "lucide-react";
 import { useState } from "react";
 import { agentsAtOnce, keepAgentsAtOnce } from "@/app/actions";
+
+const palettes = [
+  { value: "ink", label: "Ink" },
+  { value: "graphite", label: "Graphite" },
+  { value: "flexoki-dark", label: "Flexoki Dark" },
+  { value: "flexoki-light", label: "Flexoki Light" },
+];
 
 function Settings() {
   // What the field shows, empty while you type, and what is stored, which the field goes back to when left empty.
@@ -55,17 +58,22 @@ function Settings() {
         <PopoverTitle>Settings</PopoverTitle>
         <Field>
           <FieldLabel>Colors</FieldLabel>
-          <SegmentedControl
-            aria-label="Colors"
+          <Select
+            items={palettes}
             value={palette}
-            onValueChange={(next) => next && paint(next)}
+            onValueChange={(next) => next && paint(next as string)}
           >
-            <SegmentedControlIndicator />
-            <SegmentedControlItem value="ink">Ink</SegmentedControlItem>
-            <SegmentedControlItem value="graphite">
-              Graphite
-            </SegmentedControlItem>
-          </SegmentedControl>
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {palettes.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </Field>
         <Field>
           <FieldLabel>Agents at once</FieldLabel>

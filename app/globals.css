@@ -91,6 +91,71 @@
   --ui-primary-foreground: var(--color-ink-50);
 }
 
+/* Flexoki by Steph Ango (https://github.com/kepano/flexoki): the black and paper neutrals with its 400 accents.
+   `ink-N` keeps its place in the scale, so in the light theme the scale runs from paper to black. */
+:root[data-palette="flexoki-dark"] {
+  --color-ink-950: #100f0f;
+  --color-ink-900: #100f0f;
+  --color-ink-850: #1c1b1a;
+  --color-ink-800: #282726;
+  --color-ink-750: #343331;
+  --color-ink-700: #403e3c;
+  --color-ink-600: #575653;
+  --color-ink-500: #6f6e69;
+  --color-ink-400: #878580;
+  --color-ink-300: #9f9d96;
+  --color-ink-200: #b7b5ac;
+  --color-ink-100: #cecdc3;
+  --color-ink-50: #cecdc3;
+  --color-iris: #8b7ec8;
+  --color-lilac: #a699d0;
+  --color-mint: #879a39;
+  --color-sun: #d0a215;
+  --color-amber: #da702c;
+  /* Red 300: red 400 is 4.0:1 as text on a card. */
+  --color-coral: #e8705f;
+}
+
+/* The 600 accents, one shade darker where the 600 is under 4.5:1 as text on paper. */
+:root[data-palette="flexoki-light"] {
+  color-scheme: light;
+
+  --color-ink-950: #f2f0e5;
+  --color-ink-900: #fffcf0;
+  --color-ink-850: #f2f0e5;
+  --color-ink-800: #e6e4d9;
+  --color-ink-750: #dad8ce;
+  --color-ink-700: #cecdc3;
+  --color-ink-600: #b7b5ac;
+  --color-ink-500: #878580;
+  --color-ink-400: #6f6e69;
+  --color-ink-300: #575653;
+  --color-ink-200: #403e3c;
+  --color-ink-100: #343331;
+  --color-ink-50: #100f0f;
+  --color-iris: #5e409d;
+  --color-lilac: #735eb5;
+  --color-mint: #536907;
+  --color-sun: #8e6b01;
+  --color-amber: #bc5215;
+  --color-coral: #af3029;
+
+  --ui-primary-foreground: var(--color-ink-900);
+
+  /* Paper on the purple, not black. */
+  & [data-slot="button"][data-variant="add"] {
+    color: var(--ui-primary-foreground);
+  }
+
+  /* Claude Code draws for a dark screen, so its terminal stays dark. */
+  & [data-slot="terminal"] {
+    --color-ink-950: #100f0f;
+    --color-ink-600: #575653;
+    --color-foreground: #cecdc3;
+    --color-lilac: #a699d0;
+  }
+}
+
 @layer base {
   body {
     background: var(--color-background);
