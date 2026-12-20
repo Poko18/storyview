@@ -1,7 +1,7 @@
 import { defaultAgent, validChoice, type Target } from "./agents.ts";
+import { covers } from "./match.ts";
 import { db } from "./db.ts";
 import { happenings, usual, type Happening } from "./happenings.ts";
-import { covers } from "./match.ts";
 
 // Where a rule tells you: in the app (the bell, and the browser's notifications) and as a notification of macOS.
 const channels = ["app", "mac"] as const;
