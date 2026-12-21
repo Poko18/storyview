@@ -5,7 +5,7 @@ import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Input } from "@ui-sdk/react/input";
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
-import { ChevronDownIcon, ChevronRightIcon, FileIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, FileIcon, Maximize2Icon, Minimize2Icon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import {
@@ -174,6 +174,14 @@ function Workspace({
   // After a review is sent: whether you chose to keep the session and worktree, and whether they are going.
   const [keep, setKeep] = useState(false);
   const [finishing, setFinishing] = useState(false);
+  // Your review in a big window over the page, to read and write in.
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    if (!wide) return;
+    const close = (event: KeyboardEvent) => event.key === "Escape" && setWide(false);
+    addEventListener("keydown", close);
+    return () => removeEventListener("keydown", close);
+  }, [wide]);
   const finish = async () => {
     setFinishing(true);
     const result = await finishReview(pull).catch(() => ({ error: "The app did not answer." }));
@@ -909,15 +917,33 @@ function Workspace({
             )}
           </div>
 
+          {wide && (
+            <div aria-hidden="true" className="fixed inset-0 z-40 bg-background/80" onClick={() => setWide(false)} />
+          )}
           <aside
             id="your-review"
             aria-label="Your review"
-            className="flex shrink-0 flex-col gap-5 rounded-3xl border border-border bg-surface p-6 *:shrink-0 @6xl:sticky @6xl:top-12 @6xl:w-96"
+            role={wide ? "dialog" : undefined}
+            aria-modal={wide || undefined}
+            className={`flex shrink-0 flex-col gap-5 rounded-3xl border border-border bg-surface *:shrink-0 ${wide ? "fixed inset-x-4 inset-y-6 z-50 mx-auto max-w-5xl overflow-y-auto p-10 shadow-2xl" : "relative p-6 @6xl:sticky @6xl:top-12 @6xl:w-96"}`}
           >
+            <Button
+              data-variant="quiet"
+              aria-label={wide ? "Back to the side" : "Open in a bigger window"}
+              title={wide ? "Back to the side (Esc)" : "Open in a bigger window"}
+              className="absolute top-3 right-3"
+              onClick={() => setWide(!wide)}
+            >
+              {wide ? (
+                <Minimize2Icon aria-hidden="true" className="size-4" />
+              ) : (
+                <Maximize2Icon aria-hidden="true" className="size-4" />
+              )}
+            </Button>
             {/* Beside the story this part scrolls, and its parts keep their height: a squeezed summary box shows nothing.
                 With the question after sending under it, it takes its full height and the whole column scrolls. */}
             <div
-              className={`flex min-h-0 flex-col gap-5 *:shrink-0 ${done ? "@6xl:shrink-0" : "@6xl:shrink @6xl:overflow-y-auto"}`}
+              className={`flex min-h-0 flex-col gap-5 *:shrink-0 ${done || wide ? "@6xl:shrink-0" : "@6xl:shrink @6xl:overflow-y-auto"}`}
             >
               {review && (
                 <div className="flex flex-col gap-2">
@@ -965,7 +991,7 @@ function Workspace({
                               {name(note.path)}:{note.line}
                             </span>
                           </span>
-                          <span className="line-clamp-2 text-sm text-muted-foreground">{note.body}</span>
+                          <span className={`text-sm text-muted-foreground ${wide ? "" : "line-clamp-2"}`}>{note.body}</span>
                         </span>
                       </Button>
                     </li>
@@ -973,7 +999,13 @@ function Workspace({
                 </ul>
               </div>
 
-              <MarkdownEditor label="Review summary" value={body} onChange={setBody} mentions={mentions} />
+              <MarkdownEditor
+                label="Review summary"
+                value={body}
+                onChange={setBody}
+                mentions={mentions}
+                rows={wide ? 16 : 4}
+              />
             </div>
             <RadioGroup aria-label="Verdict" value={verdict} onValueChange={(next) => setVerdict(next as string)}>
               {Object.entries(verdicts).map(([value, item]) => (
