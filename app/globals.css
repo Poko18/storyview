@@ -1123,9 +1123,8 @@
 
   [data-slot="resizable-panel"][data-collapsed] [data-slot="select-trigger"] {
     justify-content: center;
+    height: calc(var(--ui-spacing) * 12);
     padding: 0;
-    border-color: transparent;
-    background: transparent;
   }
 
   [data-slot="select-item"],

@@ -6,6 +6,7 @@ import { lastSeen, ready, readyPull, type Mine } from "@/lib/mine";
 import { outgoing } from "@/lib/review-check";
 import { markSent, saveDraft, savedSent, type Draft } from "@/lib/review";
 import { pullName, pullOf, type Target } from "@/lib/agents";
+import { askAntigravity, catalog } from "@/lib/models";
 import {
   active,
   agentState,
@@ -606,6 +607,12 @@ async function askCodexLimits() {
   }
 }
 
+// The models each agent's CLI offers now, for the pickers.
+async function agentModels() {
+  askAntigravity();
+  return catalog();
+}
+
 async function usageLimits() {
   const claude = limits("claude");
   const antigravity = limits("antigravity");
@@ -732,6 +739,7 @@ async function deleteWorktree(pr: Target) {
 
 export {
   activityFeed,
+  agentModels,
   agentsAtOnce,
   askAgyLimits,
   askCodexLimits,

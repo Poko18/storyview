@@ -19,6 +19,7 @@ register(
       }`),
 );
 process.env.STORYVIEW_DB = ":memory:";
+process.env.CODEX_HOME = "/nonexistent";
 const sessions = new Map<
   string,
   { busy: boolean; ended?: boolean; asks?: boolean; prompting?: boolean; background?: Map<string, string>; pulls?: string[] }

@@ -12,10 +12,10 @@ import { PlusIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { dropRule, keepRule } from "@/app/actions";
-import { defaultAgent, defaultModel } from "@/lib/agents";
+import { agents, defaultAgent, defaultModel } from "@/lib/agents";
 import { happenings, usual, type Happening } from "@/lib/happenings";
 import type { Channel, Rule } from "@/lib/rules";
-import { Choices, agentRows } from "./choices";
+import { Choices, agentRows, useAgents } from "./choices";
 import { Picker, type Option } from "./picker";
 
 type Form = Omit<Rule, "id"> & { id?: number };
@@ -28,7 +28,7 @@ const blank: Form = {
   instructions: "",
   start: false,
   agent: defaultAgent,
-  model: defaultModel(defaultAgent),
+  model: defaultModel(agents, defaultAgent),
   effort: "High",
   auto: false,
   notify: [],
@@ -67,6 +67,7 @@ const does = (rule: Form) =>
 function Rules({ rules, repositories, people }: { rules: Rule[]; repositories: Option[]; people: Option[] }) {
   const router = useRouter();
   const [form, setForm] = useState<Form | null>(null);
+  const catalog = useAgents();
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (change: Partial<Form>) => setForm((now) => now && { ...now, ...change });
@@ -300,7 +301,7 @@ function Rules({ rules, repositories, people }: { rules: Rule[]; repositories: O
                     <div className="flex flex-col gap-4 rounded-2xl border border-border p-4">
                       <Choices
                         rows={[
-                          ...agentRows(form, set),
+                          ...agentRows(catalog, form, set),
                           [
                             "Permissions",
                             ["Read only", "Auto"],

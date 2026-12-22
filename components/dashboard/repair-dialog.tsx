@@ -7,7 +7,7 @@ import { useState } from "react";
 import { repair } from "@/app/actions";
 import { defaultAgent } from "@/lib/agents";
 import type { Finding } from "@/lib/findings";
-import { Choices, agentRows } from "./choices";
+import { Choices, agentRows, useAgents } from "./choices";
 
 const ways = ["Together", "One by one"];
 
@@ -17,6 +17,7 @@ function RepairDialog({ findings, onClose }: { findings: Finding[]; onClose: (st
   const [way, setWay] = useState(ways[0]);
   const [choice, setChoice] = useState({ agent: defaultAgent, model: "Sonnet 5.5", effort: "Medium" });
   const [problem, setProblem] = useState("");
+  const catalog = useAgents();
   const together = way === ways[0];
   const places = new Set(findings.map((finding) => `${finding.repository}@${finding.branch}`)).size;
   const sessions = together ? places : findings.length;
@@ -51,7 +52,7 @@ function RepairDialog({ findings, onClose }: { findings: Finding[]; onClose: (st
             nothing leaves this machine.
           </DialogDescription>
           <Choices
-            rows={[...(findings.length > 1 ? [["Sessions", ways, way, setWay] as const] : []), ...agentRows(choice, setChoice)]}
+            rows={[...(findings.length > 1 ? [["Sessions", ways, way, setWay] as const] : []), ...agentRows(catalog, choice, setChoice)]}
           />
           <p className="text-sm text-subtle-foreground">
             {sessions} {sessions === 1 ? "session" : "sessions"}

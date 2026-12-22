@@ -1,47 +1,49 @@
-// The command line agents a review can run on: the model names the page shows, and what each CLI calls them.
-const agents: Record<string, Record<string, string>> = {
-  "Claude Code": { "Fable 5.2": "fable", "Opus 5.5": "opus", "Sonnet 5.5": "sonnet", "Haiku 5.5": "haiku" },
+type Model = { id: string; efforts: readonly string[] };
+// Agent, then the model names the page shows, each with what its CLI calls it and the efforts it takes.
+type Catalog = Record<string, Record<string, Model>>;
+
+const efforts = ["Low", "Medium", "High", "XHigh", "Max"];
+const cli = (id: string, levels = efforts): Model => ({ id, efforts: levels });
+// The models known without asking the CLIs. `lib/models.ts` swaps in the ones they list.
+const agents: Catalog = {
+  "Claude Code": { "Fable 5.2": cli("fable"), "Opus 5.5": cli("opus"), "Sonnet 5.5": cli("sonnet"), "Haiku 5.5": cli("haiku") },
   Antigravity: {
-    "Gemini 4 Neon": "gemini-4-neon",
-    "Gemini 4 Carbon": "gemini-4-carbon",
-    "Gemini 4 Hydrogen": "gemini-4-hydrogen",
+    "Gemini Neon": cli("gemini-4-neon", efforts.slice(0, 4)),
+    "Gemini Carbon": cli("gemini-4-carbon", efforts.slice(0, 3)),
+    "Gemini Hydrogen": cli("gemini-4-hydrogen", efforts.slice(0, 4)),
   },
   Codex: {
-    "GPT-6.3 Astra": "gpt-6.3-astra",
-    "GPT-6.2 Sol": "gpt-6.2-sol",
-    "GPT-6.1 Sol": "gpt-6.1-sol",
-    "GPT-6 Luna": "gpt-6-luna",
-    "GPT-5.6 Luna": "gpt-5.6-luna",
+    "GPT-6.3 Astra": cli("gpt-6.3-astra"),
+    "GPT-6.2 Sol": cli("gpt-6.2-sol"),
+    "GPT-6.1 Sol": cli("gpt-6.1-sol"),
+    "GPT-6 Luna": cli("gpt-6-luna"),
+    "GPT-5.6 Luna": cli("gpt-5.6-luna"),
   },
-};
-const efforts = ["Low", "Medium", "High", "XHigh", "Max"];
-const agentEfforts: Record<string, Record<string, readonly string[]>> = {
-  "Claude Code": { "*": efforts },
-  Antigravity: {
-    "*": ["Low", "Medium", "High", "XHigh"],
-    "Gemini 4 Carbon": ["Low", "Medium", "High"],
-  },
-  Codex: { "*": efforts },
 };
 const defaultAgent = "Claude Code";
-const defaults: Record<string, string> = {
-  "Claude Code": "Opus 5.5",
-  Antigravity: "Gemini 4 Neon",
-  Codex: "GPT-6.3 Astra",
-};
+const defaults: Record<string, string> = { "Claude Code": "Opus", Antigravity: "Gemini Neon" };
 
-const effortsOf = (agent: string, model?: string): readonly string[] => {
-  const byModel = agentEfforts[agent];
-  if (!byModel) return efforts;
-  return (model && Object.hasOwn(byModel, model) ? byModel[model] : byModel["*"]) ?? efforts;
-};
-const defaultModel = (agent: string) => defaults[agent] ?? Object.keys(agents[agent] ?? {})[0] ?? "";
-const fitEffort = (agent: string, model: string, current: string) => {
-  const allowed = effortsOf(agent, model);
+// A name without its version, so a choice saved as "Opus 5.5" finds Opus 5.6 once the CLI has it.
+const family = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/\d[\d.]*/g, "")
+    .replace(/[^a-z]+/g, " ")
+    .trim();
+// The model of that name, or the first of its family the CLI lists.
+function modelOf(catalog: Catalog, agent: string, model: string): [name: string, model: Model] | undefined {
+  const models = Object.entries(catalog[agent] ?? {});
+  return models.find(([name]) => name === model) ?? models.find(([name]) => family(name) === family(model));
+}
+const effortsOf = (catalog: Catalog, agent: string, model: string) => modelOf(catalog, agent, model)?.[1].efforts ?? efforts;
+const defaultModel = (catalog: Catalog, agent: string) =>
+  (modelOf(catalog, agent, defaults[agent] ?? "") ?? Object.entries(catalog[agent] ?? {})[0])?.[0] ?? "";
+const fitEffort = (catalog: Catalog, agent: string, model: string, current: string) => {
+  const allowed = effortsOf(catalog, agent, model);
   return allowed.includes(current) ? current : allowed.includes("High") ? "High" : allowed[0];
 };
-const validChoice = (agent: string, model: string, effort: string) =>
-  Object.hasOwn(agents, agent) && Object.hasOwn(agents[agent], model) && effortsOf(agent, model).includes(effort);
+const validChoice = (catalog: Catalog, agent: string, model: string, effort: string) =>
+  Boolean(modelOf(catalog, agent, model)?.[1].efforts.includes(effort));
 
 type Target = { owner: string; repository: string; number: number };
 
@@ -67,6 +69,7 @@ export {
   efforts,
   effortsOf,
   fitEffort,
+  modelOf,
   pullName,
   pullOf,
   pullPage,
@@ -75,4 +78,4 @@ export {
   scanTarget,
   validChoice,
 };
-export type { Target };
+export type { Catalog, Model, Target };

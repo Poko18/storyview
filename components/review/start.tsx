@@ -11,7 +11,8 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { deleteWorktree, resumeSession, reviewStatus, startReview, startReviewTogether, stopReview } from "@/app/actions";
 import { Checklist } from "@/components/dashboard/checklist";
 import { AgentIcon, AgentMark } from "@/components/dashboard/swatch";
-import { agents, defaultAgent, defaultModel, effortsOf, fitEffort, pullPage, pullShort, type Target } from "@/lib/agents";
+import { agents, defaultAgent, defaultModel, effortsOf, fitEffort, modelOf, pullPage, pullShort, type Target } from "@/lib/agents";
+import { useAgents } from "@/components/dashboard/choices";
 
 // A call to the app itself that got no answer: a restarted server, a new build, a dropped connection.
 const lost = () => ({ error: "The app did not answer. Reload the page and try again." });
@@ -209,7 +210,9 @@ function Start({
   onStarted: (queued: boolean, together?: boolean) => void;
 }) {
   const [agent, setAgent] = useState(defaultAgent);
-  const [model, setModel] = useState(defaultModel(defaultAgent));
+  const catalog = useAgents();
+  const [picked, setModel] = useState(defaultModel(agents, defaultAgent));
+  const model = modelOf(catalog, agent, picked)?.[0] ?? picked;
   const [effort, setEffort] = useState("High");
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
@@ -218,7 +221,7 @@ function Start({
   const [together, setTogether] = useState(true);
   const modes = fix ? ["Ask me", "Auto"] : ["Read only", "Auto"];
   const shared = pulls.length > 1 && !fix && together;
-  const agentEfforts = effortsOf(agent, model);
+  const agentEfforts = effortsOf(catalog, agent, model);
 
   return (
     <section
@@ -256,22 +259,22 @@ function Start({
         <Pick
           label="Agent"
           value={agent}
-          options={Object.keys(agents)}
+          options={Object.keys(catalog)}
           icon={(option) => <AgentIcon agent={option} className="size-4" />}
           onChange={(next) => {
-            const nextModel = defaultModel(next);
+            const nextModel = defaultModel(catalog, next);
             setAgent(next);
             setModel(nextModel);
-            setEffort(fitEffort(next, nextModel, effort));
+            setEffort(fitEffort(catalog, next, nextModel, effort));
           }}
         />
         <Pick
           label="Model"
           value={model}
-          options={Object.keys(agents[agent])}
+          options={Object.keys(catalog[agent])}
           onChange={(next) => {
             setModel(next);
-            setEffort(fitEffort(agent, next, effort));
+            setEffort(fitEffort(catalog, agent, next, effort));
           }}
         />
         <Pick label="Permissions" value={permissions} options={modes} onChange={setPermissions} />
