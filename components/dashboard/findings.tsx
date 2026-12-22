@@ -26,7 +26,7 @@ import { dropRepair, dropScan, endRepair, endScan, placeFinding, scan } from "@/
 import { defaultAgent } from "@/lib/agents";
 import type { Finding, Repair, Scan } from "@/lib/findings";
 import { Board, BoardColumn } from "./board";
-import { Choices, agentRows } from "./choices";
+import { Choices, agentRows, useAgents } from "./choices";
 import { Chip, focuses, kindLabel, steps, tones } from "./finding-parts";
 import { Picker, type Option } from "./picker";
 import { RepairDialog } from "./repair-dialog";
@@ -144,6 +144,7 @@ function Findings({
     router.replace(query.size ? `${path}?${query}` : path, { scroll: false });
   };
   const [form, setForm] = useState<typeof blank | null>(null);
+  const catalog = useAgents();
   const [problem, setProblem] = useState("");
   const [picked, setPicked] = useState<Picked>({});
   const [query, setQuery] = useState("");
@@ -527,7 +528,7 @@ function Findings({
                   onChange={(event) => set({ extra: event.target.value })}
                 />
               </Field>
-              <Choices rows={agentRows(form, set)} />
+              <Choices rows={agentRows(catalog, form, set)} />
               {problem && (
                 <p role="alert" className="text-sm text-coral">
                   {problem}

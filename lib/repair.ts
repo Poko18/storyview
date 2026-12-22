@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { clone, installed, narrate, SHARED, removeWorktree, stop } from "@/lib/agent";
 import { answer } from "@/lib/agent-output";
 import { defaultAgent, repairTarget, validChoice } from "@/lib/agents";
+import { catalog } from "@/lib/models";
 import { parse, type Line } from "@/lib/diff";
 import {
   findings,
@@ -135,7 +136,7 @@ const busy = () =>
 
 // Repairs for findings: together, one session for each repository and branch, or one session per finding.
 function startRepairs(ids: number[], together: boolean, model: string, effort: string, agent = defaultAgent) {
-  if (!validChoice(agent, model, effort)) throw new Error("Unknown agent, model or effort.");
+  if (!validChoice(catalog(), agent, model, effort)) throw new Error("Unknown agent, model or effort.");
   const taken = busy();
   const list = findings().filter((finding) => ids.includes(finding.id) && !taken.has(finding.id));
   if (!list.length) throw new Error("Those findings are already being repaired.");

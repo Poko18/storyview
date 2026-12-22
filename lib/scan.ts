@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { launch, narrate, removeWorktree, stop, transcript } from "@/lib/agent";
 import { answer } from "@/lib/agent-output";
 import { defaultAgent, scanTarget, validChoice } from "@/lib/agents";
+import { catalog } from "@/lib/models";
 import type { Line } from "@/lib/diff";
 import { kinds, known, noteScan, openScan, removeScan, saveFindings, scans, type Finding } from "@/lib/findings";
 import { headless } from "@/lib/headless";
@@ -122,7 +123,7 @@ function startScan(ask: Ask) {
   if (!/^$|^[\w][\w./-]*$/.test(ask.branch)) throw new Error("That is not a branch name.");
   if (!ask.focus.length || !ask.focus.every((kind) => Object.hasOwn(looks, kind)))
     throw new Error("Pick what to look for.");
-  if (!validChoice(agent, ask.model, ask.effort)) throw new Error("Unknown agent, model or effort.");
+  if (!validChoice(catalog(), agent, ask.model, ask.effort)) throw new Error("Unknown agent, model or effort.");
   const id = openScan(ask.repository, ask.branch, ask.focus.join(", "), ask.model, ask.effort, agent);
   const told = narrate(scanTarget(id));
   inBackground(

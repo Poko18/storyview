@@ -8,14 +8,8 @@ import path from "node:path";
 import { promisify } from "node:util";
 import pty, { type IPty } from "node-pty";
 import { answer, answerMany, fitted, type Step } from "@/lib/agent-output";
-import {
-  agents as models,
-  defaultAgent,
-  pullName,
-  pullOf,
-  validChoice,
-  type Target,
-} from "@/lib/agents";
+import { defaultAgent, modelOf, pullName, pullOf, validChoice, type Target } from "@/lib/agents";
+import { catalog } from "@/lib/models";
 import { appendLog, db, read, reviewed, write } from "@/lib/db";
 import { tell as notify } from "@/lib/notify";
 import { parse } from "@/lib/diff";
@@ -255,7 +249,7 @@ async function launch(model: string, effort: string, edits = false, agent = defa
   if (!chosen({ agent, model, effort })) throw new Error("Unknown agent, model or effort.");
   const settingsFile = await agentSettings(agent, place, true, edits, edits);
   const [command, ...flags] = commands[agent](
-    models[agent][model],
+    cliModel(agent, model),
     effort.toLowerCase(),
     true,
     settingsFile,
@@ -1371,7 +1365,7 @@ async function open(
     extraPlaces,
   );
   const [command, ...flags] = commands[choice.agent](
-    models[choice.agent][choice.model],
+    cliModel(choice.agent, choice.model),
     choice.effort.toLowerCase(),
     inside,
     file,
@@ -1700,7 +1694,8 @@ async function workMany(
   await open(items, session, choice, primary.place, primary.checkedOut);
 }
 
-const chosen = (choice: Choice) => validChoice(choice.agent, choice.model, choice.effort);
+const chosen = (choice: Choice) => validChoice(catalog(), choice.agent, choice.model, choice.effort);
+const cliModel = (agent: string, model: string) => modelOf(catalog(), agent, model)?.[1].id ?? model;
 
 const OPEN = "A session of this pull request is already open. End it first.";
 const GONE = "This session is gone. Review again to start a new one.";

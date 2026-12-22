@@ -1,4 +1,5 @@
-import { defaultAgent, validChoice, type Target } from "./agents.ts";
+import { defaultAgent, modelOf, validChoice, type Target } from "./agents.ts";
+import { catalog } from "./models.ts";
 import { db } from "./db.ts";
 import { happenings, type Happening } from "./happenings.ts";
 
@@ -63,7 +64,7 @@ function clean(input: Partial<Rule>): Omit<Rule, "id"> {
   if (rule.instructions.length > 4000) throw new Error("Instructions can be up to 4000 characters.");
   if (!mine && !rule.instructions && !rule.start && !rule.notify.length)
     throw new Error("Add instructions, or turn on the automatic review or a notification.");
-  if (!validChoice(rule.agent, rule.model, rule.effort)) throw new Error("Unknown agent, model or effort.");
+  if (!validChoice(catalog(), rule.agent, rule.model, rule.effort)) throw new Error("Unknown agent, model or effort.");
   return rule;
 }
 
@@ -111,7 +112,10 @@ const standing = (pull: Target, author: string, requested: boolean) =>
 // does. The first one wins.
 function starter(pull: Target, author: string) {
   const rule = applying(pull, author).find((item) => item.start);
-  return rule && { agent: rule.agent || defaultAgent, model: rule.model, effort: rule.effort, auto: rule.auto };
+  if (!rule) return undefined;
+  const agent = rule.agent || defaultAgent;
+  // A rule saved with an older model of the family runs on the newest one, under its name.
+  return { agent, model: modelOf(catalog(), agent, rule.model)?.[0] ?? rule.model, effort: rule.effort, auto: rule.auto };
 }
 
 // Where to tell you about this pull request, from every rule that is on and matches it. Until a rule of

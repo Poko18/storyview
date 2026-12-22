@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 process.env.STORYVIEW_DB = ":memory:";
+// Not the Codex models this machine has.
+process.env.CODEX_HOME = "/nonexistent";
+process.env.CLAUDE_CONFIG_DIR = "/nonexistent";
 const { notifying, notifyingMine, removeRule, rules, saveRule, standing, starter } = await import("../lib/rules.ts");
 
 const base = { model: "Opus 5.5", effort: "High" };
@@ -66,7 +69,7 @@ test("a rule can pick Antigravity with Neon in High or XHigh effort and refuses 
   });
   assert.deepEqual(starter(api, "ana"), {
     agent: "Antigravity",
-    model: "Gemini 4 Neon",
+    model: "Gemini Neon",
     effort: "High",
     auto: true,
   });

@@ -96,11 +96,14 @@ const agyEffort = agy ? slug?.match(/-(low|medium|high|xhigh)$/)?.[1] : undefine
 const rawEffort = (agyEffort ?? values.effort!).toLowerCase();
 const effort = rawEffort === "xhigh" ? "XHigh" : rawEffort[0].toUpperCase() + rawEffort.slice(1);
 const agentName = claude ? "Claude Code" : agy ? "Antigravity" : "Codex";
+const [, family, major, minor] = /^claude-([a-z]+)-(\d+)-(\d+)/.exec(slug ?? "") ?? [];
 const model = claude
-  ? (Object.entries(agents["Claude Code"]).find(([, alias]) => used?.includes(`-${alias}-`))?.[0] ?? "Opus 5.5")
+  ? family
+    ? `${family[0].toUpperCase()}${family.slice(1)} ${major}.${minor}`
+    : "Opus 5.5"
   : agy
-    ? (Object.entries(agents.Antigravity).find(([, prefix]) => slug?.startsWith(prefix))?.[0] ?? "Gemini 4 Neon")
-    : (Object.entries(agents.Codex).find(([, id]) => slug === id)?.[0] ?? "GPT-6.3 Astra");
+    ? (Object.entries(agents.Antigravity).find(([, { id }]) => slug?.startsWith(id))?.[0] ?? "Gemini Neon")
+    : (Object.entries(agents.Codex).find(([, { id }]) => slug === id)?.[0] ?? slug ?? "GPT-6.3 Astra");
 
 let review;
 try {
