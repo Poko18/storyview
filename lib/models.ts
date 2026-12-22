@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { agents, efforts, type Catalog, type Model } from "./agents.ts";
@@ -8,19 +8,28 @@ import { db } from "./db.ts";
 const effortName = (level: string) => (level === "xhigh" ? "XHigh" : level[0].toUpperCase() + level.slice(1));
 const byEffort = (a: string, b: string) => (efforts.indexOf(a) >>> 0) - (efforts.indexOf(b) >>> 0);
 
-// Claude Code runs each family by its alias, which is always the newest model. The name shows the
-// newest version a session has answered with.
-function claude(): Record<string, Model> {
-  const seen = (db().prepare("SELECT DISTINCT model FROM usage WHERE model GLOB 'claude-*'").all() as { model: string }[])
-    .map(({ model }) => /^claude-([a-z]+)-(\d+)-(\d+)$/.exec(model))
-    .filter((match) => match !== null);
-  return Object.fromEntries(
-    Object.entries(agents["Claude Code"]).map(([name, model]) => {
-      const versions = seen.filter(([, alias]) => alias === model.id).map(([, , major, minor]) => [+major, +minor]);
-      const newest = versions.sort((a, b) => b[0] - a[0] || b[1] - a[1])[0];
-      return [newest ? `${name.split(" ")[0]} ${newest.join(".")}` : name, model];
-    }),
-  );
+// Claude Code keeps the models of the signed-in account in a cache it refreshes itself, newest first.
+// The picker shows the newest of each family from its main list.
+function claude(): Record<string, Model> | undefined {
+  type Cached = { id: string; name: string; section: string; runtime?: { family: string; effort_levels?: string[] } };
+  try {
+    const folder = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), ".claude"), "cache", "model-catalog");
+    const newest = readdirSync(folder)
+      .filter((file) => file.endsWith("-cc.json"))
+      .map((file) => JSON.parse(readFileSync(path.join(folder, file), "utf8")) as { fetchedAt: number; catalog: { config: { models: Cached[] } } })
+      .sort((a, b) => b.fetchedAt - a.fetchedAt)[0];
+    const models: Record<string, Model> = {};
+    const families = new Set<string>();
+    for (const model of newest?.catalog.config.models ?? []) {
+      const family = model.runtime?.family;
+      if (model.section !== "main" || !family || families.has(family)) continue;
+      families.add(family);
+      models[model.name] = { id: model.id, efforts: model.runtime?.effort_levels?.map(effortName) ?? efforts };
+    }
+    return Object.keys(models).length ? models : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 // Codex keeps the models the account can pick in a cache it refreshes itself.
@@ -74,7 +83,7 @@ function askAntigravity() {
 
 // The models each CLI offers now, falling back to the ones known without asking.
 const catalog = (): Catalog => ({
-  "Claude Code": claude(),
+  "Claude Code": claude() ?? agents["Claude Code"],
   Antigravity: antigravity() ?? agents.Antigravity,
   Codex: codex() ?? agents.Codex,
 });

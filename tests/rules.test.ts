@@ -4,6 +4,7 @@ import { test } from "node:test";
 process.env.STORYVIEW_DB = ":memory:";
 // Not the Codex models this machine has.
 process.env.CODEX_HOME = "/nonexistent";
+process.env.CLAUDE_CONFIG_DIR = "/nonexistent";
 const { notifying, notifyingMine, removeRule, rules, saveRule, standing, starter } = await import("../lib/rules.ts");
 
 const base = { model: "Opus 5.5", effort: "High" };
