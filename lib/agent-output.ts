@@ -2,7 +2,8 @@ import type { Line } from "./diff.ts";
 import { GITHUB_IMAGE, SHOT } from "./images.ts";
 import type { Flow, Review, Test } from "./review.ts";
 
-type Step = { kind: "note" | "run" | "error" | "done"; text: string };
+// `earlier`: a run kept from before a start that failed.
+type Step = { kind: "note" | "run" | "error" | "done"; text: string; earlier?: boolean };
 
 // The review object in the agent's last message. Agents sometimes wrap it in a code fence or a sentence.
 function answer(text: string): Partial<Review> {

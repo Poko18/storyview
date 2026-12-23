@@ -97,7 +97,10 @@ async function requests(personal: string) {
 async function check() {
   const personal = token();
   if (!personal) return;
-  const [me, items] = await Promise.all([unread(() => viewer(personal)), requests(personal)]);
+  const [me, items] = await Promise.all([
+    unread(() => viewer(personal)).catch(() => undefined),
+    requests(personal),
+  ]);
   if (!items) return;
   const at = new Date().toISOString();
   const asked = items.map((item) => ({
@@ -107,7 +110,7 @@ async function check() {
     url: item.html_url,
     at,
   }));
-  const arrived = record(asked, me.login);
+  const arrived = record(asked, me?.login);
   const signature = asked
     .map((item) => item.pull.toLowerCase())
     .toSorted()

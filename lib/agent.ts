@@ -201,7 +201,9 @@ async function hooks(place: string): Promise<Record<string, string>> {
 async function codexSettings(place: string, mine: boolean) {
   const at = await realpath(place).catch(() => place);
   const listed = mine
-    ? await exec("codex", ["-c", "features.plugins=false", "mcp", "list", "--json"], { cwd: homedir(), timeout: 20_000 })
+    ? await exec("codex", ["-c", "features.plugins=false", "mcp", "list", "--json"], { cwd: homedir(), timeout: 20_000 }).catch(() => {
+        throw new Error("Codex did not list its MCP servers, which the app turns off. Run `codex mcp list` to see why.");
+      })
     : { stdout: "[]" };
   const servers = (JSON.parse(listed.stdout) as { name: string }[]).map(({ name }) => name);
   const table = (entries: [string, string][]) => `{${entries.map(([name, value]) => `${JSON.stringify(name)}=${value}`).join(",")}}`;
@@ -602,6 +604,7 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
   // said right after the app's own checkout (in some repositories a fresh checkout is never clean), and
   // only a tree that still matches is checked out again, by force.
   // The commit too: one you made there leaves the tree clean.
+  await Promise.all(settling);
   const state = () => shape(place, limits);
   const fresh = `${place}.status`;
   const before = await readFile(fresh, "utf8").catch(() => null);
@@ -627,6 +630,7 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
         [...QUIET, "-C", repository, "worktree", "add", "--force", "--detach", place, pull.sha],
         fetching,
       );
+    await ownFolder(place);
     await installed(repository, place);
     // The agent may diff against the base branch: in the app's clone its files are fetched now, with the token.
     if (fetching !== limits && pull.base)
@@ -814,6 +818,9 @@ async function successor(file: string, message: string) {
   }
 }
 
+// What `settle` is still recording. A checkout and a cleanup compare with the record, so they wait for it.
+const settling = new Set<Promise<void>>();
+
 const TURN_ENDED = "The agent ended its turn without a review.";
 
 type Block = { type: string; id?: string; text?: string; name?: string; input?: Record<string, unknown>; tool_use_id?: string };
@@ -823,7 +830,7 @@ type Said = {
   isMeta?: boolean;
   isCompactSummary?: boolean;
   isApiErrorMessage?: boolean;
-  message?: { id?: string; stop_reason?: string; content?: string | Block[] };
+  message?: { id?: string; model?: string; stop_reason?: string; content?: string | Block[] };
   toolUseResult?: { backgroundTaskId?: string; isAsync?: boolean };
 };
 type AgyCall = { name?: string; args?: Record<string, unknown> };
@@ -908,6 +915,8 @@ function claudeTurn(said: Said, texts: string[]): "began" | "ended" | "cut" | un
   if (said.type !== "assistant") return;
   // A refusal is no end: another model may go on, and when none does, an error follows.
   if (said.isApiErrorMessage) return "cut";
+  // Written by Claude Code itself when it opens a session that was cut off.
+  if (said.message?.model === "<synthetic>") return;
   const reason = said.message?.stop_reason;
   return reason === "tool_use" ? "began" : reason === "end_turn" || reason === "stop_sequence" ? "ended" : undefined;
 }
@@ -1057,13 +1066,19 @@ function follow(
   const settle = (session.settle = () => {
     if (choice.auto && !choice.fix)
       for (const entry of entries.values())
-        if (entry.checkedOut)
-          void shape(entry.place)
+        if (entry.checkedOut) {
+          const record = shape(entry.place)
             .then((now) => writeFile(`${entry.place}.status`, now))
-            .catch(() => {});
+            .catch(() => {})
+            .finally(() => settling.delete(record));
+          settling.add(record);
+        }
   });
   // A turn that ended without the agent's own last word: you pressed Esc, or its model could not be reached.
   const cutShort = (why = TURN_ENDED, yours = false) => {
+    // The review may be written already, with only the closing words missing.
+    if (!yours && !choice.fix && [...entries.values()].some((entry) => entry.stamp() > entry.seen))
+      return finishTurn("", false);
     session.busy = false;
     session.prompting = false;
     freed();
@@ -1312,7 +1327,6 @@ async function reopen(
 ) {
   const before = jobs.get(key(target));
   if (before && !before.ended) throw new Error("This session is already open.");
-  const { command, flags, env, settingsFile } = await launch(model, effort, edits, agent, place, true);
   const session: Session = {
     stopped: new AbortController(),
     id,
@@ -1321,20 +1335,27 @@ async function reopen(
     busy: false,
     tools: 0,
   };
+  // Before the wait below, so a second press finds it open.
   jobs.set(key(target), session);
-  spawnTerm(
-    session,
-    target,
-    agent,
-    label,
-    place,
-    agent === "Codex"
-      ? [command, "resume", "--no-alt-screen", "--include-non-interactive", ...flags, id]
-      : [command, ...flags, "--resume", id],
-    env,
-    "Continue it to go on.",
-    settingsFile,
-  );
+  try {
+    const { command, flags, env, settingsFile } = await launch(model, effort, edits, agent, place, true);
+    spawnTerm(
+      session,
+      target,
+      agent,
+      label,
+      place,
+      agent === "Codex"
+        ? [command, "resume", "--no-alt-screen", "--include-non-interactive", ...flags, id]
+        : [command, ...flags, "--resume", id],
+      env,
+      "Continue it to go on.",
+      settingsFile,
+    );
+  } catch (error) {
+    session.ended = true;
+    throw error;
+  }
 }
 
 // Tracks Antigravity's OSC 2 window title across PTY chunks: `⚑ N needs you` means a tool confirmation or
@@ -1849,7 +1870,7 @@ function begin(pulls: Target[]) {
     pulls.forEach((pull, index) => {
       const last = before[index];
       if (last && !logged(pull).some((step) => step.kind === "run"))
-        write(pull, "log", `${JSON.stringify(last)}\n${read(pull, "log") ?? ""}`);
+        write(pull, "log", `${JSON.stringify({ ...last, earlier: true })}\n${read(pull, "log") ?? ""}`);
     });
     return note({
       kind: "error",
@@ -1980,8 +2001,13 @@ async function onward(pull: Pull, from: string, companions?: Pull[]) {
   if (again && live) await close(session);
   if (ours) {
     const note = async (step: Step) => appendLog(pull, JSON.stringify(step));
-    if (!(await checkout(pull, note, new AbortController().signal)))
-      throw new Error("The new commits could not be fetched into the worktree.");
+    try {
+      if (!(await checkout(pull, note, new AbortController().signal)))
+        throw new Error("The new commits could not be fetched into the worktree.");
+    } catch (error) {
+      if (again && live) await resume(companions?.length ? companions : pull).catch(() => {});
+      throw error;
+    }
   }
   const shared = Boolean((session?.pulls && session.pulls.length > 1) || (run.with && run.with.length > 1));
   const say = [
@@ -2124,7 +2150,8 @@ async function status(pull: Target) {
     () => false,
   );
   const { run, place } = await ranIn(pull);
-  const started = steps.some((step) => step.kind === "run");
+  // Not by the run before this one, kept to be resumed when this one never opened.
+  const started = steps.some((step) => step.kind === "run" && !step.earlier);
   // A resumed session logs another start after the review was saved. The outcome is the last step that is not a start.
   const last = steps.findLast((step) => step.kind !== "run");
   // After a review this run saved, that the turn ended without one is the same turn read twice.
@@ -2170,7 +2197,7 @@ async function status(pull: Target) {
     // Only the app's own worktree: a folder a skill session ran in is yours.
     worktree: kept,
     // An ended session can be opened again while the folder it ran in is there.
-    resumable: Boolean(place && run?.id) && !(session && !session.ended) && started,
+    resumable: Boolean(place && run?.id) && !(session && !session.ended),
     // The session addresses the feedback instead of reviewing.
     fix: Boolean(run?.fix),
     agent: run?.agent,
@@ -2278,6 +2305,7 @@ async function cleanup(pull: Target) {
       return false;
     },
   );
+  await Promise.all(settling);
   const recorded = await readFile(`${place}.status`, "utf8").catch(() => null);
   if (tree && recorded !== null && (await shape(place)) !== recorded)
     throw new Error(

@@ -125,4 +125,7 @@ test("a Claude turn ends when it is interrupted or fails, and a command of the C
   assert.equal(assistant("refusal"), undefined, "another model may go on");
   assert.equal(assistant("stop_sequence", { isApiErrorMessage: true }), "cut");
   assert.equal(assistant(), undefined);
+  const own = { type: "assistant", message: { model: "<synthetic>", stop_reason: "stop_sequence" } };
+  assert.equal(claudeTurn(own, ["No response requested."]), undefined);
+  assert.equal(claudeTurn({ ...own, isApiErrorMessage: true }, ["API Error"]), "cut");
 });
