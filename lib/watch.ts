@@ -78,7 +78,8 @@ type Found = { number: number; title: string; html_url: string; repository_url: 
 async function requests(personal: string) {
   const found = new Map<string, Found>();
   let total: number | undefined;
-  // ponytail: the search ends at 1000 results, so past that the newest are not seen. The oldest come first, so one that arrives in between moves none.
+  // The search ends at 1000 results, so past that the newest are not seen. The oldest come first, so one that
+  // arrives in between moves none.
   for (let page = 1; page <= 10; page++) {
     const response = await fetch(
       `https://api.github.com/search/issues?per_page=100&sort=created&order=asc&page=${page}&q=` +

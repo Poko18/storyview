@@ -243,7 +243,18 @@ async function leftOut(place: string, out: boolean, folders: string[]) {
 }
 async function withoutAgyFolders(place: string) {
   if (!appPlace(place)) return;
+  // Without the mark git tells again what changed there. A missing file is one left out before.
+  await leftOut(place, false, AGY_FOLDERS);
+  const changed = await exec("git", [
+    ...[...QUIET, "-C", place, "status", "--porcelain", "--untracked-files=all", "--"],
+    ...AGY_FOLDERS.map((name) => `:(icase)${name}`),
+  ]).then(
+    ({ stdout }) => stdout.split("\n").filter((line) => line && !line.startsWith(" D")),
+    () => [],
+  );
   await leftOut(place, true, AGY_FOLDERS);
+  if (changed.length)
+    throw new Error(`Antigravity cannot start: it would run what is in ${place}, and these files there are not committed: ${changed.map((line) => line.slice(3)).join(", ")}. Move them first.`);
   for (const name of AGY_FOLDERS) await rm(path.join(place, name), { recursive: true, force: true });
 }
 
@@ -1076,8 +1087,9 @@ function follow(
   const calls = new Map<string, string>();
   // In auto mode the agent may have left files in the worktree(s). They are the app's, not yours. A session's
   // fixes are yours until you push them, so a later checkout must refuse to go over them.
+  let taken = false;
   const settle = (session.settle = () => {
-    if (choice.auto && !choice.fix)
+    if (choice.auto && !choice.fix && !taken)
       for (const entry of entries.values())
         if (entry.checkedOut) {
           const record = shape(entry.place)
@@ -1087,21 +1099,27 @@ function follow(
           settling.add(record);
         }
   });
-  // A turn that ended without the agent's own last word: you pressed Esc, or its model could not be reached.
-  const cutShort = (why = TURN_ENDED, yours = false) => {
+  // A turn that ended without the agent's own last word: you pressed Esc (`yours`), or its model gave an error.
+  const cutShort = (yours: boolean) => {
     // The review may be written already, with only the closing words missing.
     if (!yours && !choice.fix && [...entries.values()].some((entry) => entry.stamp() > entry.seen))
       return finishTurn("", false);
+    // An automatic review of Claude Code keeps its place until its time is up. At a usage limit the next one in
+    // the queue would only fail the same way, and so on through all of them.
+    if (choice.unattended && !yours && choice.agent === "Claude Code") return;
     session.busy = false;
     session.prompting = false;
     freed();
     settle();
-    // You are at the terminal of an automatic review: it is yours from here.
-    if (yours) choice.unattended = false;
-    // Its own work in the background wakes it, and the turn after that may write the review.
-    if (!choice.unattended || session.stopped.signal.aborted || running.size) return;
+    if (!choice.unattended) return;
+    // You are at its terminal, so it is yours from here, and so is what changes in the worktree.
+    if (yours) {
+      choice.unattended = false;
+      taken = true;
+      return;
+    }
     if (!session.told)
-      for (const entry of entries.values()) appendLog(entry.pull, JSON.stringify({ kind: "error", text: why }));
+      for (const entry of entries.values()) appendLog(entry.pull, JSON.stringify({ kind: "error", text: TURN_ENDED }));
     session.stopped.abort();
   };
   const finishTurn = (lastText: string, again: boolean) => {
@@ -1253,7 +1271,7 @@ function follow(
           if (tag) known.add(tag);
           const outcome = applyCodexRow(said, session);
           if (outcome && "done" in outcome) finishTurn(outcome.done, false);
-          else if (outcome && "aborted" in outcome) cutShort(undefined, said.payload?.reason === "interrupted");
+          else if (outcome && "aborted" in outcome) cutShort(said.payload?.reason === "interrupted");
         }
         return;
       }
@@ -1283,7 +1301,7 @@ function follow(
         for (const [, call] of row.matchAll(/<tool-use-id>([^<]+)<\/tool-use-id>/g)) running.delete(call);
         const outcome = claudeTurn(said, texts);
         if (outcome === "began") [session.busy, session.asks] = [true, false];
-        if (outcome === "cut") cutShort(texts.find(Boolean)?.slice(0, 300), said.type === "user");
+        if (outcome === "cut") cutShort(said.type === "user");
         if (outcome !== "ended") continue;
         const again = Boolean(said.message?.id) && said.message?.id === ended;
         ended = said.message?.id;
@@ -2012,16 +2030,15 @@ async function onward(pull: Pull, from: string, companions?: Pull[]) {
   const blind = ours && !existsSync(`${ownPlace}.status`);
   // An open one of Antigravity would run what the new commits bring.
   const again = blind || (ours && run.agent === "Antigravity");
-  if (again && live) await close(session);
+  if (again && live) {
+    if ((run.with?.length ?? 1) > (companions?.length ?? 1))
+      throw new Error("The other pull requests of this session could not be loaded. Try again.");
+    await close(session);
+  }
   if (ours) {
     const note = async (step: Step) => appendLog(pull, JSON.stringify(step));
-    try {
-      if (!(await checkout(pull, note, new AbortController().signal, true, true)))
-        throw new Error("The new commits could not be fetched into the worktree.");
-    } catch (error) {
-      if (again && live) await resume(companions?.length ? companions : pull).catch(() => {});
-      throw error;
-    }
+    if (!(await checkout(pull, note, new AbortController().signal, true, true)))
+      throw new Error("The new commits could not be fetched into the worktree.");
   }
   const shared = Boolean((session?.pulls && session.pulls.length > 1) || (run.with && run.with.length > 1));
   const say = [

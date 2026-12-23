@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { register } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -124,6 +124,12 @@ test("Antigravity gets a checkout without the folders whose hooks it would run, 
   assert.ok(!existsSync(path.join(place, "_agents")));
   assert.equal(git(place, "status", "--porcelain"), "");
 
+  await agySettings(place, true, false, false);
+  mkdirSync(path.join(place, ".agents"));
+  writeFileSync(path.join(place, ".agents", "hooks.json"), "yours");
+  await assert.rejects(agySettings(place, true, false, false), /not committed: .agents\/hooks.json/);
+  assert.equal(readFileSync(path.join(place, ".agents", "hooks.json"), "utf8"), "yours");
+  rmSync(path.join(place, ".agents"), { recursive: true });
   assert.equal(textOf(place, ".agents/hooks.json"), "{}", "a finding there is still checked against the commit");
   assert.equal(textOf(place, "../../../../../outside"), null);
 
