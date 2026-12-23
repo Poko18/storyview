@@ -63,6 +63,12 @@ test("what the app writes in a checkout does not follow a link the pull request 
   assert.ok(!existsSync(path.join(outside, "zshenv")));
 });
 
+test("files the repository keeps in .storyview are not shown as deleted", async () => {
+  const { place } = checkout("tracked", { ".storyview/config": "x", a: "a" });
+  await ownFolder(place);
+  assert.equal(git(place, "status", "--porcelain"), "");
+});
+
 test("the agent's git runs your hooks, and none that the checkout holds", async () => {
   const { clone, place } = checkout("hooks", { ".husky/post-index-change": `#!/bin/sh\ntouch "${home}/ran"\n`, a: "a" });
   assert.equal((await hooks(place)).GIT_CONFIG_VALUE_0, path.join(clone, ".git", "hooks"));
@@ -74,21 +80,22 @@ test("the agent's git runs your hooks, and none that the checkout holds", async 
     execFileSync("git", ["-C", place, "status"], { env: { ...process.env, ...env } });
     return existsSync(path.join(home, "ran"));
   };
+  assert.deepEqual(await hooks(clone), {}, "a folder of yours keeps its hooks");
   assert.equal(status(await hooks(place)), false);
   git(place, "reset", "-q", "--hard");
   assert.equal(status({}), true, "without it the hook runs, so the check above means something");
 });
 
 test("Codex is told not to trust the checkout, and to leave your MCP servers off", async () => {
-  mkdirSync(path.join(home, ".codex"));
-  writeFileSync(
-    path.join(home, ".codex", "config.toml"),
-    '[mcp_servers.repl]\ncommand = "x"\n[mcp_servers.repl.env]\nA = "b"\n[mcp_servers."my own"]\ncommand = "y"\n',
-  );
+  const bin = path.join(home, "bin");
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, "codex"), `#!/bin/sh\necho '[{"name":"repl"},{"name":"my own"}]'\n`, { mode: 0o755 });
+  process.env.PATH = `${bin}:${process.env.PATH}`;
   const { place } = checkout("codex", { a: "a" });
   const own = await codexSettings(place, true);
   assert.ok(own.includes(`projects={"${place}"={trust_level="untrusted"}}`));
-  assert.ok(own.includes('mcp_servers={repl={enabled=false},"my own"={enabled=false}}'));
+  assert.ok(own.includes('mcp_servers={"repl"={enabled=false},"my own"={enabled=false}}'));
+  assert.match(own, /shell_environment_policy\.set=\{.*"GIT_CONFIG_KEY_0"="core\.hooksPath"/);
   assert.ok(!(await codexSettings(place, false)).includes("mcp_servers"));
 });
 
@@ -115,7 +122,7 @@ test("a Claude turn ends when it is interrupted or fails, and a command of the C
   assert.equal(claudeTurn({ type: "user" }, [""]), undefined);
   assert.equal(assistant("tool_use"), "began");
   assert.equal(assistant("end_turn"), "ended");
-  assert.equal(assistant("refusal"), "cut");
+  assert.equal(assistant("refusal"), undefined, "another model may go on");
   assert.equal(assistant("stop_sequence", { isApiErrorMessage: true }), "cut");
   assert.equal(assistant(), undefined);
 });

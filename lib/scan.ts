@@ -6,7 +6,7 @@ import { mkdir, readFile, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { launch, narrate, removeWorktree, stop, transcript } from "@/lib/agent";
+import { launch, narrate, removeWorktree, stop, transcript, withoutAgy } from "@/lib/agent";
 import { answer } from "@/lib/agent-output";
 import { defaultAgent, scanTarget, validChoice } from "@/lib/agents";
 import { catalog } from "@/lib/models";
@@ -56,6 +56,7 @@ const prompt = (ask: Ask) =>
             .join("\n")}`,
         ]
       : []),
+    ...withoutAgy(ask.agent),
     ...(ask.extra ? [`The reviewer asks, for this scan:\n${ask.extra}`] : []),
     `The message that ends your work is a JSON object only, no text around it and no code fence: {"findings": [{"title": "one line", "kind": "${kinds.join(" | ")}", "severity": "major | minor | nit", "file": "path from the repository root", "line": 1, "impact": "one sentence: what somebody using it would notice", "detail": "what is wrong, in two or three sentences", "steps": [{"note": "what happens here", "file": "path", "line": 1, "code": "the lines, copied exactly"}], "suggestion": "what to do about it", "fixes": [{"file": "path", "line": 1, "before": "the lines as they are, copied exactly", "after": "the lines as they should be"}]}]}`,
     "`steps` tell how the code gets to the wrong result, in the order it runs: two to five of them, each quoting at most 12 lines exactly as they are in the file, since the quotes are checked against the files. `fixes` hold the smallest change that solves it, and stay empty when that takes more than a few lines.",

@@ -76,6 +76,7 @@ type Found = { number: number; title: string; html_url: string; repository_url: 
 // as withdrawn, and arrive again, with its notification and its automatic review, the next time.
 async function requests(personal: string) {
   const found = new Map<string, Found>();
+  let total: number | undefined;
   // The search ends at 1000 results. The oldest come first, so one that arrives in between moves none.
   for (let page = 1; page <= 10; page++) {
     const response = await fetch(
@@ -84,8 +85,9 @@ async function requests(personal: string) {
       { headers: { Authorization: `Bearer ${personal}`, Accept: "application/vnd.github+json" }, cache: "no-store" },
     );
     if (!response.ok) return;
-    const answer = (await response.json()) as { items: Found[]; incomplete_results: boolean };
-    if (answer.incomplete_results) return;
+    const answer = (await response.json()) as { items: Found[]; incomplete_results: boolean; total_count: number };
+    // One that left in between moves the rest up a place, and the next page would skip one.
+    if (answer.incomplete_results || (total ??= answer.total_count) !== answer.total_count) return;
     for (const item of answer.items) found.set(item.html_url, item);
     if (answer.items.length < 100) break;
   }
