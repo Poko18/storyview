@@ -27,6 +27,7 @@ process.env.STORYVIEW_DB = ":memory:";
 process.env.CODEX_HOME = path.join(home, ".codex");
 process.env.CLAUDE_CONFIG_DIR = "/nonexistent";
 const { agySettings, claudeTurn, codexSettings, hooks, ownFolder } = await import("../lib/agent.ts");
+const { textOf } = await import("../lib/scan.ts");
 
 const git = (place: string, ...args: string[]) =>
   execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "user.name=a", "-c", "user.email=a@b.c", "-C", place, ...args], {
@@ -80,7 +81,7 @@ test("files the repository keeps in .storyview are not shown as deleted", async 
 
 test("the agent's git runs your hooks, and none that the checkout holds", async () => {
   const { clone, place } = checkout("hooks", { ".husky/post-index-change": `#!/bin/sh\ntouch "${home}/ran"\n`, a: "a" });
-  assert.equal((await hooks(place)).GIT_CONFIG_VALUE_0, path.join(clone, ".git", "hooks"));
+  assert.deepEqual(await hooks(place), {}, "those of your clone are git's own default");
 
   git(clone, "config", "core.hooksPath", ".husky");
   const status = (env: Record<string, string>) => {
@@ -106,11 +107,13 @@ test("Codex is told not to trust the checkout, and to leave your MCP servers off
   mkdirSync(bin);
   writeFileSync(path.join(bin, "codex"), `#!/bin/sh\necho '[{"name":"repl"},{"name":"my own"}]'\n`, { mode: 0o755 });
   process.env.PATH = `${bin}:${process.env.PATH}`;
-  const { place } = checkout("codex", { a: "a" });
+  const { clone, place } = checkout("codex", { a: "a" });
   const own = await codexSettings(place, true);
   assert.ok(own.includes(`projects={"${place}"={trust_level="untrusted"}}`));
   assert.ok(own.includes('mcp_servers={"repl"={enabled=false},"my own"={enabled=false}}'));
-  assert.match(own, /shell_environment_policy\.set=\{.*"GIT_CONFIG_KEY_0"="core\.hooksPath"/);
+  assert.ok(!own.includes("shell_environment_policy"));
+  git(clone, "config", "core.hooksPath", ".husky");
+  assert.match(await codexSettings(place, true), /shell_environment_policy\.set=\{.*"GIT_CONFIG_KEY_0"="core\.hooksPath"/);
   assert.ok(!(await codexSettings(place, false)).includes("mcp_servers"));
 });
 
@@ -120,6 +123,9 @@ test("Antigravity gets a checkout without the folders whose hooks it would run, 
   assert.ok(!existsSync(path.join(place, ".agents")));
   assert.ok(!existsSync(path.join(place, "_agents")));
   assert.equal(git(place, "status", "--porcelain"), "");
+
+  assert.equal(textOf(place, ".agents/hooks.json"), "{}", "a finding there is still checked against the commit");
+  assert.equal(textOf(place, "../../../../../outside"), null);
 
   await agySettings(clone, true, false, false);
   assert.equal(readFileSync(path.join(clone, ".agents", "hooks.json"), "utf8"), "{}", "a folder of yours is left alone");
@@ -133,6 +139,7 @@ test("a Claude turn ends when it is interrupted or fails, and a command of the C
   assert.equal(user("[Request interrupted by user for tool use]"), "cut");
   for (const text of ["<command-name>/model</command-name>", "<local-command-stdout>ok</local-command-stdout>", "<bash-input>ls</bash-input>"])
     assert.equal(user(text), undefined);
+  assert.equal(user("<command-message>qa</command-message><command-name>/qa</command-name>"), "began");
   assert.equal(user("a skill's text", { isMeta: true }), undefined);
   assert.equal(claudeTurn({ type: "user" }, [""]), undefined);
   assert.equal(assistant("tool_use"), "began");

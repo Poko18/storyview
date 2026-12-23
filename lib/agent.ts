@@ -178,24 +178,23 @@ const bare = (auto: boolean) =>
 // A checkout the app made, and not a folder of yours that a skill session ran in.
 const appPlace = (place: string) => place.startsWith(path.join(homedir(), ".storyview") + path.sep);
 
-// The same rule about hooks for the git the agent runs. Yours outside the checkout still run, for its commits.
-async function hooks(place: string): Promise<Record<string, string>> {
-  if (!appPlace(place)) return {};
-  const [folder = "", common = ""] = await exec("git", [
-    ...["-C", place, "rev-parse", "--path-format=absolute"],
-    ...["--git-path", "hooks", "--git-common-dir"],
-  ]).then(
-    ({ stdout }) => stdout.trim().split("\n"),
-    () => [],
-  );
-  // Git has followed links by now, and one in the tree may lead to the checkout of another pull request.
+// The same rule for the git the agent runs: none at all when a checkout's hooks would come from the checkout.
+// Otherwise nothing is said, as it would hold for every repository the agent touches, one its tests make too.
+async function hooks(...places: string[]): Promise<Record<string, string>> {
+  // Git follows links in its answer, and one in the tree may lead to the checkout of another pull request.
   const app = await realpath(path.join(homedir(), ".storyview")).catch(() => path.join(homedir(), ".storyview"));
-  const within = (root: string) => (folder + path.sep).startsWith(root + path.sep);
-  return {
-    GIT_CONFIG_COUNT: "1",
-    GIT_CONFIG_KEY_0: "core.hooksPath",
-    GIT_CONFIG_VALUE_0: folder && (within(common) || !within(app)) ? folder : "/dev/null",
-  };
+  const theirs = await Promise.all(
+    places.filter(appPlace).map(async (place) => {
+      const ask = ["rev-parse", "--path-format=absolute", "--git-path", "hooks", "--git-common-dir"];
+      const answer = await exec("git", ["-C", place, ...ask]).catch(() => null);
+      const [folder = "", common = ""] = answer?.stdout.trim().split("\n") ?? [];
+      const within = (root: string) => (folder + path.sep).startsWith(root + path.sep);
+      return !folder || (within(app) && !within(common));
+    }),
+  );
+  return theirs.includes(true)
+    ? { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.hooksPath", GIT_CONFIG_VALUE_0: "/dev/null" }
+    : {};
 }
 
 // What Codex is told with `-c`, one line each. A checkout has the trust of the clone it belongs to, and with it
@@ -203,7 +202,7 @@ async function hooks(place: string): Promise<Record<string, string>> {
 // by name, as Codex adds `mcp_servers={}` to what it has. Without `mine` your config is not loaded, and naming a
 // server it lacks is an error. What git is told about hooks is said here too: your config can keep a variable
 // with KEY in its name from the shell.
-async function codexSettings(place: string, mine: boolean) {
+async function codexSettings(place: string, mine: boolean, extraPlaces: string[] = []) {
   const at = await realpath(place).catch(() => place);
   const listed = mine
     ? await exec("codex", ["-c", "features.plugins=false", "mcp", "list", "--json"], { cwd: homedir(), timeout: 20_000 }).catch(() => {
@@ -212,7 +211,7 @@ async function codexSettings(place: string, mine: boolean) {
     : { stdout: "[]" };
   const servers = (JSON.parse(listed.stdout) as { name: string }[]).map(({ name }) => name);
   const table = (entries: [string, string][]) => `{${entries.map(([name, value]) => `${JSON.stringify(name)}=${value}`).join(",")}}`;
-  const git = Object.entries(await hooks(place)).map(([name, value]): [string, string] => [name, JSON.stringify(value)]);
+  const git = Object.entries(await hooks(place, ...extraPlaces)).map(([name, value]): [string, string] => [name, JSON.stringify(value)]);
   return [
     `projects=${table([[at, '{trust_level="untrusted"}']])}`,
     "features.hooks=false",
@@ -330,7 +329,7 @@ const agentSettings = (
   agent === "Antigravity"
     ? agySettings(place, inside, auto, edits, reviews, extraPlaces)
     : agent === "Codex"
-      ? codexSettings(place, mine)
+      ? codexSettings(place, mine, extraPlaces)
       : claudeSettings();
 
 // How to start an agent outside a terminal, with reading tools only: the same limits as a review. With
@@ -576,7 +575,8 @@ const noFix = (pull: Target) =>
 
 // A worktree of the local clone at the head of the pull request. Your own branches and folders stay as they are.
 // `own`: with no clone of yours, a review reads in a clone of the app's. A fix does not: its commits would stay there.
-async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal: AbortSignal, own = true) {
+// `keep`: for a session that goes on, with what the app gave it.
+async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal: AbortSignal, own = true, keep = false) {
   // Every git call ends on Stop, and by itself when it hangs: a run that never ends locks the pull request.
   // And none may ask for a password on the server's terminal, where nobody answers. Your ssh command
   // stays as it is, so a key that asks for its passphrase there still waits for the timeout.
@@ -641,7 +641,7 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
         [...QUIET, "-C", repository, "worktree", "add", "--force", "--detach", place, pull.sha],
         fetching,
       );
-    await ownFolder(place, true);
+    await ownFolder(place, keep);
     await installed(repository, place);
     // The agent may diff against the base branch: in the app's clone its files are fetched now, with the token.
     if (fetching !== limits && pull.base)
@@ -915,14 +915,14 @@ function namedCodex(name: string, detail?: unknown) {
 }
 
 // What a row of Claude Code's transcript says about the turn, `texts` being the words in it. A command of the CLI
-// itself, like /model, writes rows as if you had typed them, and no turn follows. One that does start a turn, like
-// a skill, shows by its first tool call.
+// itself, like /model, writes rows as if you had typed them, and no turn follows. A skill does start one, and its
+// row begins with <command-message> instead.
 function claudeTurn(said: Said, texts: string[]): "began" | "ended" | "cut" | undefined {
   if (said.type === "user") {
     const text = texts.find(Boolean)?.trimStart();
     if (!text || said.isMeta || said.isCompactSummary) return;
     if (text.startsWith("[Request interrupted by user")) return "cut";
-    return /^<(command-|local-command-|bash-)/.test(text) ? undefined : "began";
+    return /^<(command-name|local-command-|bash-)/.test(text) ? undefined : "began";
   }
   if (said.type !== "assistant") return;
   // A refusal is no end: another model may go on, and when none does, an error follows.
@@ -1564,7 +1564,7 @@ async function open(
     pullName(pull),
     place,
     argv,
-    { ...bare(Boolean(choice.auto)), ...(await hooks(place)) },
+    { ...bare(Boolean(choice.auto)), ...(await hooks(place, ...extraPlaces)) },
     "Resume it to go on.",
     agy ? file : undefined,
     (prompting) => {
@@ -1633,7 +1633,8 @@ async function work(pull: Pull, choice: Choice, session: Session, note: (step: S
 
   const rules = standing(pull, pull.author.login, asked(pullName(pull)));
   const others = otherWaiting(new Set([key(pull)]));
-  const folder = await ownFolder(place);
+  // The checkout comes with an empty one, which its record counts in.
+  const folder = found ? path.join(place, ".storyview") : await ownFolder(place);
   if (choice.fix) {
     await writeFile(
       path.join(folder, "prompt.md"),
@@ -1747,7 +1748,7 @@ async function workMany(
     const found = await checkout(pull, ownNote, signal, true);
     signal.throwIfAborted();
     const place = found ?? worktree(pull);
-    const images = found ? await saveImages(pull.body, path.join(await ownFolder(place), "images"), signal) : [];
+    const images = found ? await saveImages(pull.body, path.join(place, ".storyview", "images"), signal) : [];
     const shallow = Boolean(found && (await appMade(found)));
     items.push({ pull, place, checkedOut: Boolean(found), images, shallow });
   }
@@ -2015,7 +2016,7 @@ async function onward(pull: Pull, from: string, companions?: Pull[]) {
   if (ours) {
     const note = async (step: Step) => appendLog(pull, JSON.stringify(step));
     try {
-      if (!(await checkout(pull, note, new AbortController().signal)))
+      if (!(await checkout(pull, note, new AbortController().signal, true, true)))
         throw new Error("The new commits could not be fetched into the worktree.");
     } catch (error) {
       if (again && live) await resume(companions?.length ? companions : pull).catch(() => {});
