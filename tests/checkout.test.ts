@@ -63,6 +63,15 @@ test("what the app writes in a checkout does not follow a link the pull request 
   assert.ok(!existsSync(path.join(outside, "zshenv")));
 });
 
+test("a session that goes on keeps what the app gave it, unless the pull request brings files there", async () => {
+  const { place } = checkout("kept", { a: "a" });
+  writeFileSync(path.join(await ownFolder(place), "prompt.md"), "task");
+  assert.ok(existsSync(path.join(await ownFolder(place, true), "prompt.md")));
+
+  const theirs = checkout("theirs", { ".storyview/prompt.md": "x" }).place;
+  assert.ok(!existsSync(path.join(await ownFolder(theirs, true), "prompt.md")));
+});
+
 test("files the repository keeps in .storyview are not shown as deleted", async () => {
   const { place } = checkout("tracked", { ".storyview/config": "x", a: "a" });
   await ownFolder(place);
@@ -82,6 +91,12 @@ test("the agent's git runs your hooks, and none that the checkout holds", async 
   };
   assert.deepEqual(await hooks(clone), {}, "a folder of yours keeps its hooks");
   assert.equal(status(await hooks(place)), false);
+
+  // A link in one pull request to the files of another.
+  const { clone: second, place: linked } = checkout("linked", { a: "a" });
+  git(second, "config", "core.hooksPath", ".husky");
+  symlinkSync(path.join(place, ".husky"), path.join(linked, ".husky"));
+  assert.equal((await hooks(linked)).GIT_CONFIG_VALUE_0, "/dev/null");
   git(place, "reset", "-q", "--hard");
   assert.equal(status({}), true, "without it the hook runs, so the check above means something");
 });
@@ -124,6 +139,7 @@ test("a Claude turn ends when it is interrupted or fails, and a command of the C
   assert.equal(assistant("end_turn"), "ended");
   assert.equal(assistant("refusal"), undefined, "another model may go on");
   assert.equal(assistant("stop_sequence", { isApiErrorMessage: true }), "cut");
+  assert.equal(assistant("tool_use", { isApiErrorMessage: true }), "began");
   assert.equal(assistant(), undefined);
   const own = { type: "assistant", message: { model: "<synthetic>", stop_reason: "stop_sequence" } };
   assert.equal(claudeTurn(own, ["No response requested."]), undefined);

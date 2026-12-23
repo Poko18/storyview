@@ -181,15 +181,20 @@ const appPlace = (place: string) => place.startsWith(path.join(homedir(), ".stor
 // The same rule about hooks for the git the agent runs. Yours outside the checkout still run, for its commits.
 async function hooks(place: string): Promise<Record<string, string>> {
   if (!appPlace(place)) return {};
-  const folder = await exec("git", ["-C", place, "rev-parse", "--path-format=absolute", "--git-path", "hooks"]).then(
-    ({ stdout }) => stdout.trim(),
-    () => "",
+  const [folder = "", common = ""] = await exec("git", [
+    ...["-C", place, "rev-parse", "--path-format=absolute"],
+    ...["--git-path", "hooks", "--git-common-dir"],
+  ]).then(
+    ({ stdout }) => stdout.trim().split("\n"),
+    () => [],
   );
-  const root = await realpath(place).catch(() => place);
+  // Git has followed links by now, and one in the tree may lead to the checkout of another pull request.
+  const app = await realpath(path.join(homedir(), ".storyview")).catch(() => path.join(homedir(), ".storyview"));
+  const within = (root: string) => (folder + path.sep).startsWith(root + path.sep);
   return {
     GIT_CONFIG_COUNT: "1",
     GIT_CONFIG_KEY_0: "core.hooksPath",
-    GIT_CONFIG_VALUE_0: folder && !(folder + path.sep).startsWith(root + path.sep) ? folder : "/dev/null",
+    GIT_CONFIG_VALUE_0: folder && (within(common) || !within(app)) ? folder : "/dev/null",
   };
 }
 
@@ -228,23 +233,29 @@ const withoutAgy = (agent?: string) =>
       ]
     : [];
 async function leftOut(place: string, out: boolean, folders: string[]) {
-  const listed = await exec("git", [...QUIET, "-C", place, "ls-files", "-z", "--", ...folders.map((name) => `:(icase)${name}`)]);
-  const files = listed.stdout.split("\0").filter(Boolean);
+  // Outside a checkout there is nothing to tell git.
+  const files = await exec("git", [...QUIET, "-C", place, "ls-files", "-z", "--", ...folders.map((name) => `:(icase)${name}`)]).then(
+    ({ stdout }) => stdout.split("\0").filter(Boolean),
+    () => [],
+  );
   if (files.length)
     await exec("git", [...QUIET, "-C", place, "update-index", out ? "--skip-worktree" : "--no-skip-worktree", "--", ...files]);
+  return files.length;
 }
 async function withoutAgyFolders(place: string) {
   if (!appPlace(place)) return;
-  await leftOut(place, true, AGY_FOLDERS).catch(() => {});
+  await leftOut(place, true, AGY_FOLDERS);
   for (const name of AGY_FOLDERS) await rm(path.join(place, name), { recursive: true, force: true });
 }
 
 // The app's folder in a checkout, empty. A pull request can hold a link of that name, or one inside it, and
-// what the app writes there would land wherever it points.
-async function ownFolder(place: string) {
+// what the app writes there would land wherever it points. With `keep`, for a session that goes on, what the app
+// put there before stays, unless the pull request holds files there.
+async function ownFolder(place: string, keep = false) {
   const folder = path.join(place, ".storyview");
   // Files of that name in the repository are no deletion of the agent's to commit.
-  await leftOut(place, true, [".storyview"]).catch(() => {});
+  const theirs = await leftOut(place, true, [".storyview"]);
+  if (keep && !theirs && (await lstat(folder).catch(() => null))?.isDirectory()) return folder;
   await rm(folder, { recursive: true, force: true });
   await mkdir(folder, { recursive: true });
   return folder;
@@ -621,7 +632,7 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
   await mkdir(path.dirname(place), { recursive: true });
   try {
     // What was left out comes back, for the other agents to read.
-    if (exists) await leftOut(place, false, [...AGY_FOLDERS, ".storyview"]).catch(() => {});
+    if (exists) await leftOut(place, false, [...AGY_FOLDERS, ".storyview"]);
     if (exists) await exec("git", [...QUIET, "-C", place, "checkout", "--force", "--detach", pull.sha], fetching);
     // By force: git may still list this path from a worktree whose folder was deleted by hand.
     else
@@ -630,7 +641,7 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
         [...QUIET, "-C", repository, "worktree", "add", "--force", "--detach", place, pull.sha],
         fetching,
       );
-    await ownFolder(place);
+    await ownFolder(place, true);
     await installed(repository, place);
     // The agent may diff against the base branch: in the app's clone its files are fetched now, with the token.
     if (fetching !== limits && pull.base)
@@ -819,7 +830,7 @@ async function successor(file: string, message: string) {
 }
 
 // What `settle` is still recording. A checkout and a cleanup compare with the record, so they wait for it.
-const settling = new Set<Promise<void>>();
+const settling = ((globalThis as { reviewSettling?: Set<Promise<void>> }).reviewSettling ??= new Set());
 
 const TURN_ENDED = "The agent ended its turn without a review.";
 
@@ -851,6 +862,7 @@ type CodexRow = {
     arguments?: string;
     input?: string;
     last_agent_message?: string;
+    reason?: string;
     rate_limits?: unknown;
     item?: { type?: string };
   };
@@ -914,7 +926,8 @@ function claudeTurn(said: Said, texts: string[]): "began" | "ended" | "cut" | un
   }
   if (said.type !== "assistant") return;
   // A refusal is no end: another model may go on, and when none does, an error follows.
-  if (said.isApiErrorMessage) return "cut";
+  // A call that was whole before the answer broke off still runs, and the turn goes on.
+  if (said.isApiErrorMessage) return said.message?.stop_reason === "tool_use" ? "began" : "cut";
   // Written by Claude Code itself when it opens a session that was cut off.
   if (said.message?.model === "<synthetic>") return;
   const reason = said.message?.stop_reason;
@@ -1240,7 +1253,7 @@ function follow(
           if (tag) known.add(tag);
           const outcome = applyCodexRow(said, session);
           if (outcome && "done" in outcome) finishTurn(outcome.done, false);
-          else if (outcome && "aborted" in outcome) cutShort();
+          else if (outcome && "aborted" in outcome) cutShort(undefined, said.payload?.reason === "interrupted");
         }
         return;
       }
@@ -2052,11 +2065,15 @@ async function close(session: Session) {
 // The feedback, taken into the session that reviewed the pull request: it knows the code already.
 async function address(pull: Pull, choice: Choice, place: string) {
   if (await appMade(place)) throw new Error(noFix(pull));
+  await Promise.all(settling);
   // None when the session had no checkout to read.
   const tree = await shape(place).catch(() => undefined);
   const recorded = await readFile(`${place}.status`, "utf8").catch(() => null);
+  const file = path.join(await ownFolder(place, true), "feedback.md");
+  // The agent could have left a link of that name.
+  await rm(file, { recursive: true, force: true });
   await writeFile(
-    path.join(await ownFolder(place), "feedback.md"),
+    file,
     feedbackPrompt(pull, tree === undefined ? null : place, (await clone(pull))?.remote, choice.extra, choice.agent),
   );
   // Only a tree that is still the app's own is recorded. One that holds the commits of an earlier round, or your

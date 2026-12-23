@@ -69,6 +69,7 @@ async function checkMine(personal: string) {
 }
 
 let lastAsked: string | undefined;
+let account: { personal: string; login: string } | undefined;
 
 type Found = { number: number; title: string; html_url: string; repository_url: string; user: { login: string } };
 
@@ -77,7 +78,7 @@ type Found = { number: number; title: string; html_url: string; repository_url: 
 async function requests(personal: string) {
   const found = new Map<string, Found>();
   let total: number | undefined;
-  // The search ends at 1000 results. The oldest come first, so one that arrives in between moves none.
+  // ponytail: the search ends at 1000 results, so past that the newest are not seen. The oldest come first, so one that arrives in between moves none.
   for (let page = 1; page <= 10; page++) {
     const response = await fetch(
       `https://api.github.com/search/issues?per_page=100&sort=created&order=asc&page=${page}&q=` +
@@ -102,6 +103,9 @@ async function check() {
     requests(personal),
   ]);
   if (!items) return;
+  if (me) account = { personal, login: me.login };
+  // Whose requests these are is not known, and those of another account would all count as new.
+  if (account?.personal !== personal) return;
   const at = new Date().toISOString();
   const asked = items.map((item) => ({
     pull: `${item.repository_url.split("/").slice(-2).join("/")}#${item.number}`,
@@ -110,7 +114,7 @@ async function check() {
     url: item.html_url,
     at,
   }));
-  const arrived = record(asked, me?.login);
+  const arrived = record(asked, account.login);
   const signature = asked
     .map((item) => item.pull.toLowerCase())
     .toSorted()
