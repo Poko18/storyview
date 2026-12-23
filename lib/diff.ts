@@ -95,6 +95,8 @@ function span(diff: Line[], file: string[], from: number, to: number) {
       lines.push({ text: " " + file[at - 1], kind: "same", before: at - (shift ?? 0), after: at, at, more: true });
     }
   }
+  // Lines deleted at the end of the file have no line after them to sit above.
+  if (to >= file.length) lines.push(...diff.filter((line) => line.kind === "removed" && line.at! > file.length));
   return lines;
 }
 

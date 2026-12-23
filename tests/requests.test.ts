@@ -24,3 +24,12 @@ test("a request that went away and comes back is announced again", () => {
   record([]);
   assert.deepEqual(record([request("acme/api#2")]), [request("acme/api#2")]);
 });
+
+test("another account starts over, so its backlog is not announced", () => {
+  record([request("acme/api#1")], "ana");
+  assert.deepEqual(record([request("acme/api#1"), request("acme/api#5")], "ana"), [request("acme/api#5")]);
+  assert.deepEqual(record([request("other/web#1"), request("other/web#2")], "ben"), []);
+  assert.deepEqual(record([request("other/web#1"), request("other/web#2"), request("other/web#3")], "ben"), [
+    request("other/web#3"),
+  ]);
+});

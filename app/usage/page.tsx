@@ -23,6 +23,9 @@ const total = (rows: Used[]) => rows.reduce((sum, row) => sum + (cost(row.model,
 
 function Numbers({ rows }: { rows: Used[] }) {
   const since = (days: number) => rows.filter((row) => Date.parse(row.at) > Date.now() - days * DAY);
+  // Scans and repairs are counted too, under a branch instead of a number.
+  const reviews = rows.filter((row) => row.pull.includes("#"));
+  const pulls = new Set(reviews.map((row) => row.pull)).size;
   const stats = [
     {
       label: "Last 7 days",
@@ -41,8 +44,8 @@ function Numbers({ rows }: { rows: Used[] }) {
     },
     {
       label: "Per pull request",
-      value: dollars(rows.length ? total(rows) / new Set(rows.map((row) => row.pull)).size : null),
-      note: `${new Set(rows.map((row) => row.pull)).size} pull requests reviewed`,
+      value: dollars(pulls ? total(reviews) / pulls : null),
+      note: `${pulls} ${pulls === 1 ? "pull request" : "pull requests"} reviewed`,
     },
   ];
   return (

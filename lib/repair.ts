@@ -215,7 +215,7 @@ async function repairChanges(id: number) {
     }).then(({ stdout }) => stdout);
   const [log, diff] = await Promise.all([
     git("log", "--format=%h%x09%s", `${repair.sha}..HEAD`),
-    git("diff", "--no-color", "--no-ext-diff", repair.sha),
+    git("-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", repair.sha),
   ]);
   const files = diff
     .split(/^diff --git /m)

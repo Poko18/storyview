@@ -146,6 +146,7 @@ function Findings({
   const [form, setForm] = useState<typeof blank | null>(null);
   const catalog = useAgents();
   const [problem, setProblem] = useState("");
+  const [starting, setStarting] = useState(false);
   const [picked, setPicked] = useState<Picked>({});
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("severity");
@@ -479,7 +480,10 @@ function Findings({
               className="flex flex-col gap-5"
               onSubmit={async (event) => {
                 event.preventDefault();
+                if (starting) return;
+                setStarting(true);
                 const failed = await scan(form).catch(() => ({ error: "The app did not answer." }));
+                setStarting(false);
                 setProblem(failed?.error ?? "");
                 if (failed?.error) return;
                 setForm(null);
@@ -538,7 +542,7 @@ function Findings({
                 <Button type="button" onClick={() => setForm(null)}>
                   Cancel
                 </Button>
-                <Button type="submit" data-variant="primary">
+                <Button type="submit" data-variant="primary" disabled={starting}>
                   Start scan
                 </Button>
               </p>

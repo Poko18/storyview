@@ -9,7 +9,7 @@ process.env.CODEX_HOME = mkdtempSync(path.join(tmpdir(), "codex-"));
 process.env.CLAUDE_CONFIG_DIR = mkdtempSync(path.join(tmpdir(), "claude-"));
 const { db } = await import("../lib/db.ts");
 const { catalog } = await import("../lib/models.ts");
-const { defaultModel, validChoice } = await import("../lib/agents.ts");
+const { defaultModel, modelOf, validChoice } = await import("../lib/agents.ts");
 
 test("the pickers show the models each CLI offers now, and older saved names find the newest of their family", () => {
   assert.equal(defaultModel(catalog(), "Claude Code"), "Opus 5.5");
@@ -57,4 +57,11 @@ test("the pickers show the models each CLI offers now, and older saved names fin
   assert.ok(validChoice(now, "Claude Code", "Opus 5.5", "Max"), "a rule saved as Opus 5.5 runs on Opus 5.6");
   assert.ok(validChoice(now, "Antigravity", "Gemini 4 Neon", "XHigh"));
   assert.ok(!validChoice(now, "Antigravity", "Gemini 4 Neon", "High"));
+});
+
+test("a model saved with other spaces and dashes is the same model, not a newer one of its family", () => {
+  const model = (id: string) => ({ id, efforts: [] });
+  const listed = { Codex: { "GPT-6-Luna": model("gpt-6-luna"), "GPT-5.6-Luna": model("gpt-5.6-luna") } };
+  assert.equal(modelOf(listed, "Codex", "GPT-5.6 Luna")?.[1].id, "gpt-5.6-luna");
+  assert.equal(modelOf(listed, "Codex", "GPT-5.5 Luna")?.[1].id, "gpt-6-luna");
 });

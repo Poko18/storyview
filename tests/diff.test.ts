@@ -85,3 +85,8 @@ test("a span of the file keeps the diff's own lines and numbers the rest from bo
   assert.equal(lines[0].text, " line 18");
   assert.equal(lines[3].text, "-old");
 });
+
+test("a span to the end of the file keeps the lines deleted there", () => {
+  const lines = span(parse("@@ -1,5 +1,3 @@\n a\n b\n c\n-d\n-e"), ["a", "b", "c"], 1, 10);
+  assert.deepEqual(lines.map((line) => line.text), [" a", " b", " c", "-d", "-e"]);
+});

@@ -2,8 +2,14 @@ import { db } from "./db.ts";
 
 type Request = { pull: string; title: string; author: string; url: string; at: string };
 
-// Takes the pull requests that wait for your review right now, and returns the ones that just arrived.
-function record(now: Request[]) {
+// Takes the pull requests that wait for your review right now, and returns the ones that just arrived. `login`
+// is the account they were asked of: another one starts over, or all it was ever asked would count as new.
+function record(now: Request[], login = "") {
+  const last = db().prepare("SELECT value FROM settings WHERE key = 'requests-of'").get() as { value: string } | undefined;
+  if (login && last?.value !== login) {
+    if (last) db().exec("DELETE FROM requests");
+    db().prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('requests-of', ?)").run(login);
+  }
   const known = new Set((db().prepare("SELECT pull FROM requests").all() as { pull: string }[]).map((row) => row.pull));
   // The first check ever only learns what is there: a notification is for a request that arrives.
   const first = !known.has("");

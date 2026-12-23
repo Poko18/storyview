@@ -30,10 +30,12 @@ const family = (name: string) =>
     .replace(/\d[\d.]*/g, "")
     .replace(/[^a-z]+/g, " ")
     .trim();
+// One CLI lists "GPT-5.6-Luna" for what was saved as "GPT-5.6 Luna".
+const spelled = (name: string) => name.toLowerCase().replace(/[\s-]+/g, " ");
 // The model of that name, or the first of its family the CLI lists.
 function modelOf(catalog: Catalog, agent: string, model: string): [name: string, model: Model] | undefined {
   const models = Object.entries(catalog[agent] ?? {});
-  return models.find(([name]) => name === model) ?? models.find(([name]) => family(name) === family(model));
+  return models.find(([name]) => spelled(name) === spelled(model)) ?? models.find(([name]) => family(name) === family(model));
 }
 const effortsOf = (catalog: Catalog, agent: string, model: string) => modelOf(catalog, agent, model)?.[1].efforts ?? efforts;
 const defaultModel = (catalog: Catalog, agent: string) =>

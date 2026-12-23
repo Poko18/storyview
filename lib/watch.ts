@@ -70,18 +70,33 @@ async function checkMine(personal: string) {
 
 let lastAsked: string | undefined;
 
+type Found = { number: number; title: string; html_url: string; repository_url: string; user: { login: string } };
+
+// Every open request for your review, or nothing when GitHub did not give all of them: a missing one would count
+// as withdrawn, and arrive again, with its notification and its automatic review, the next time.
+async function requests(personal: string) {
+  const found = new Map<string, Found>();
+  // The search ends at 1000 results. The oldest come first, so one that arrives in between moves none.
+  for (let page = 1; page <= 10; page++) {
+    const response = await fetch(
+      `https://api.github.com/search/issues?per_page=100&sort=created&order=asc&page=${page}&q=` +
+        encodeURIComponent("is:open is:pr archived:false review-requested:@me"),
+      { headers: { Authorization: `Bearer ${personal}`, Accept: "application/vnd.github+json" }, cache: "no-store" },
+    );
+    if (!response.ok) return;
+    const answer = (await response.json()) as { items: Found[]; incomplete_results: boolean };
+    if (answer.incomplete_results) return;
+    for (const item of answer.items) found.set(item.html_url, item);
+    if (answer.items.length < 100) break;
+  }
+  return [...found.values()];
+}
+
 async function check() {
   const personal = token();
   if (!personal) return;
-  const response = await fetch(
-    "https://api.github.com/search/issues?per_page=100&q=" +
-      encodeURIComponent("is:open is:pr archived:false review-requested:@me"),
-    { headers: { Authorization: `Bearer ${personal}`, Accept: "application/vnd.github+json" }, cache: "no-store" },
-  );
-  if (!response.ok) return;
-  const { items } = (await response.json()) as {
-    items: { number: number; title: string; html_url: string; repository_url: string; user: { login: string } }[];
-  };
+  const [me, items] = await Promise.all([unread(() => viewer(personal)), requests(personal)]);
+  if (!items) return;
   const at = new Date().toISOString();
   const asked = items.map((item) => ({
     pull: `${item.repository_url.split("/").slice(-2).join("/")}#${item.number}`,
@@ -90,7 +105,7 @@ async function check() {
     url: item.html_url,
     at,
   }));
-  const arrived = record(asked);
+  const arrived = record(asked, me.login);
   const signature = asked
     .map((item) => item.pull.toLowerCase())
     .toSorted()

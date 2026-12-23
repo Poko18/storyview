@@ -201,9 +201,11 @@ function Workspace({
     return kept;
   });
   const [draft, show] = useState(() => spots.get(which) ?? null);
+  // With the commit its line was picked on: a push may move other code there while you write.
   const setDraft = (spot: Spot | null) => {
-    spots.set(which, spot);
-    show(spot);
+    const at = spot && { ...spot, head: commit };
+    spots.set(which, at);
+    show(at);
   };
   // Set again when a save lands on something other than what the page now shows.
   const [behind, setBehind] = useState(0);
@@ -326,7 +328,7 @@ function Workspace({
   // After the review went out: ask whether to end the session and delete its worktree.
   const done = sent && !keep && !running && (session?.live || session?.worktree);
   // A comment needs its line in the diff shown: GitHub refuses a whole review for one that has none.
-  const placed = (note: Note) =>
+  const placed = (note: Spot) =>
     parsed[note.path]?.some((line) =>
       note.side === "LEFT"
         ? line.kind === "removed" && line.before === note.line
@@ -334,6 +336,7 @@ function Workspace({
     );
   const kept = notes.filter((note) => note.kept && placed(note));
   const adrift = notes.filter((note) => note.kept && !placed(note));
+  const lost = draft && !placed(draft) ? draft : null;
   const stale = kept.filter((note) => note.head && note.head !== commit).length;
   // Go to a comment, chapter or file. One the story does not show is in the full diff.
   const jump = (id: string, file = id) => {
@@ -374,7 +377,7 @@ function Workspace({
               body: text,
               by: "you",
               kept: true,
-              head: commit,
+              head: draft?.head ?? commit,
             },
           ]);
           setDraft(null);
@@ -783,7 +786,7 @@ function Workspace({
                         )}
                         {chapter.blocks.map((block) => (
                           <StoryBlock
-                            key={`${block.path}-${block.start}`}
+                            key={`${sha}-${block.path}-${block.start}`}
                             block={block}
                             diff={parsed[block.path] ?? []}
                             load={
@@ -1046,6 +1049,28 @@ function Workspace({
                 ))}
               </div>
             )}
+            {lost && (
+              <div className="flex flex-col gap-2 text-sm text-amber">
+                <p>The comment you were writing is on a line that is no longer in the diff:</p>
+                <p className="flex items-start gap-2 text-muted-foreground">
+                  <span className="min-w-0 flex-1 break-words">
+                    <code className="font-mono">
+                      {lost.path}:{lost.line}
+                    </code>{" "}
+                    {typing.get("new")}
+                  </span>
+                  <Button
+                    data-variant="quiet"
+                    onClick={() => {
+                      typing.delete("new");
+                      setDraft(null);
+                    }}
+                  >
+                    Remove
+                  </Button>
+                </p>
+              </div>
+            )}
             {stale > 0 && (
               <p className="text-sm text-amber">
                 {stale} of the comments to send {stale === 1 ? "was" : "were"} written before the newest commit (
@@ -1057,6 +1082,11 @@ function Workspace({
               disabled={sending || (verdict !== "approve" && !body.trim() && kept.length === 0)}
               onClick={() =>
                 send(async () => {
+                  // Text still in an open box is in no comment yet, and would stay behind.
+                  const open = [...typing].some(([id, text]) =>
+                    id === "new" ? draft && text.trim() : kept.some((note) => note.id === id && note.body !== text.trim()),
+                  );
+                  if (open) return setProblem("A comment is still open. Save or cancel it first.");
                   // A save still waiting would land after the send and bring back what just went out.
                   await unsaved.current?.();
                   const gone = new Set(kept.map((note) => note.id));

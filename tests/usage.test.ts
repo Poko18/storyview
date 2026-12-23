@@ -188,3 +188,7 @@ test("an account's full list of Claude windows replaces the last one, and leaves
   assert.deepEqual(limits("claude").map((row) => row.window), ["seven_day"]);
   assert.ok(limits("antigravity").length > 0);
 });
+
+test("a message Claude Code wrote itself is no model's", () => {
+  assert.deepEqual(tally(answer("s", "<synthetic>", { input_tokens: 0, output_tokens: 0 })), []);
+});

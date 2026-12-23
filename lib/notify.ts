@@ -119,6 +119,8 @@ function desktop(title: string, text: string, page: string) {
         'display notification (item 1 of argv) with title "Storyview" subtitle (item 2 of argv) sound name "Glass"',
         "-e",
         "end run",
+        // A title is anyone's, and one that starts with -e would be read as more script.
+        "--",
         title,
         text,
       ]).catch(() => {});

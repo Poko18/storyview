@@ -2,7 +2,7 @@ import "server-only";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { accessSync, chmodSync, closeSync, constants, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
-import { cp, lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -29,6 +29,9 @@ import { standing } from "@/lib/rules";
 import { saveCodexLimits, saveCodexLimitsFromTranscript, saveUsage, used } from "@/lib/usage";
 
 const exec = promisify(execFile);
+// No git hooks: a clone can point its hooks at a folder inside the tree, which in a checkout of a pull request
+// is the author's. `git status` runs one too.
+const QUIET = ["-c", "core.hooksPath=/dev/null"];
 
 type Pull = Target & {
   title: string;
@@ -138,7 +141,7 @@ const commands: Record<
     "--settings",
     settings,
   ],
-  Codex: (model, effort, _inside, _settings, auto, edits, reviews, extraPlaces) => {
+  Codex: (model, effort, _inside, settings, auto, edits, reviews, extraPlaces) => {
     const dirs = [...new Set([...(reviews ?? []).map((file) => path.dirname(file)), ...(extraPlaces ?? [])])];
     return [
       "codex",
@@ -146,8 +149,7 @@ const commands: Record<
       model,
       "-c",
       `model_reasoning_effort=${effort}`,
-      "-c",
-      "mcp_servers={}",
+      ...settings.split("\n").flatMap((line) => (line ? ["-c", line] : [])),
       ...(edits
         ? auto
           ? ["--approve-for-me"]
@@ -172,6 +174,65 @@ const bare = (auto: boolean) =>
         ),
     ),
   ) as NodeJS.ProcessEnv;
+
+// The same rule about hooks for the git the agent runs. Yours outside the checkout still run, for its commits.
+async function hooks(place: string): Promise<Record<string, string>> {
+  const folder = await exec("git", ["-C", place, "rev-parse", "--path-format=absolute", "--git-path", "hooks"]).then(
+    ({ stdout }) => stdout.trim(),
+    () => "",
+  );
+  const root = await realpath(place).catch(() => place);
+  return {
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "core.hooksPath",
+    GIT_CONFIG_VALUE_0: folder && !folder.startsWith(root + path.sep) ? folder : "/dev/null",
+  };
+}
+
+// What Codex is told with `-c`, one line each. A checkout has the trust of the clone it belongs to, and with it
+// the MCP servers and hooks in its own `.codex` would start, so the trust is taken back. Your own servers go off
+// by name, as Codex adds `mcp_servers={}` to what it has. Without `mine` your config is not loaded, and naming a
+// server it lacks is an error.
+async function codexSettings(place: string, mine: boolean) {
+  const at = await realpath(place).catch(() => place);
+  const config = mine
+    ? await readFile(path.join(process.env.CODEX_HOME || path.join(homedir(), ".codex"), "config.toml"), "utf8").catch(() => "")
+    : "";
+  const servers = new Set(
+    [...config.matchAll(/^\s*\[\s*mcp_servers\s*\.\s*("(?:[^"\\\n]|\\.)*"|'[^'\n]*'|[\w-]+)/gm)].map((match) => match[1]),
+  );
+  return [
+    `projects={${JSON.stringify(at)}={trust_level="untrusted"}}`,
+    "features.hooks=false",
+    "features.plugins=false",
+    ...(servers.size ? [`mcp_servers={${[...servers].map((name) => `${name}={enabled=false}`).join(",")}}`] : []),
+  ].join("\n");
+}
+
+// Antigravity runs the hooks and plugins it finds in these folders of a checkout, trusted or not, and has no
+// switch for it. So they are left out of the app's own checkouts. Git is told, so it reports no deletion and
+// the agent cannot commit one.
+const AGY_FOLDERS = [".agents", ".agent", "_agents", "_agent"];
+async function leftOut(place: string, out: boolean) {
+  const listed = await exec("git", [...QUIET, "-C", place, "ls-files", "-z", "--", ...AGY_FOLDERS.map((name) => `:(icase)${name}`)]);
+  const files = listed.stdout.split("\0").filter(Boolean);
+  if (files.length)
+    await exec("git", [...QUIET, "-C", place, "update-index", out ? "--skip-worktree" : "--no-skip-worktree", "--", ...files]);
+}
+async function withoutAgyFolders(place: string) {
+  if (!place.startsWith(path.join(homedir(), ".storyview") + path.sep)) return;
+  await leftOut(place, true).catch(() => {});
+  for (const name of AGY_FOLDERS) await rm(path.join(place, name), { recursive: true, force: true });
+}
+
+// The app's folder in a checkout, empty. A pull request can hold a link of that name, or one inside it, and
+// what the app writes there would land wherever it points.
+async function ownFolder(place: string) {
+  const folder = path.join(place, ".storyview");
+  await rm(folder, { recursive: true, force: true });
+  await mkdir(folder, { recursive: true });
+  return folder;
+}
 
 // From your own Claude settings only how to sign in is taken over, and your status line and theme. Your
 // hooks and plugins are not: `--setting-sources ""` leaves them out, and with them what restyles an
@@ -201,6 +262,7 @@ async function agySettings(
   extraPlaces?: string[],
 ) {
   const places = [...new Set([place, ...(extraPlaces ?? [])])];
+  for (const dir of places) await withoutAgyFolders(dir);
   const allow = [
     ...(reviews ?? []).flatMap((file) => [`write_file(${file})`, `read_file(${file})`]),
     ...(!auto && !edits && inside ? AGY_READ_ONLY_COMMANDS : []),
@@ -236,18 +298,26 @@ const agentSettings = (
   edits: boolean,
   reviews?: string[],
   extraPlaces?: string[],
+  mine = true,
 ) =>
   agent === "Antigravity"
     ? agySettings(place, inside, auto, edits, reviews, extraPlaces)
     : agent === "Codex"
-      ? Promise.resolve("")
+      ? codexSettings(place, mine)
       : claudeSettings();
 
 // How to start an agent outside a terminal, with reading tools only: the same limits as a review. With
-// `edits`, for a repair, it also changes files, in auto mode.
-async function launch(model: string, effort: string, edits = false, agent = defaultAgent, place = homedir()) {
+// `edits`, for a repair, it also changes files, in auto mode. `mine`: Codex will load your own config too.
+async function launch(
+  model: string,
+  effort: string,
+  edits = false,
+  agent = defaultAgent,
+  place = homedir(),
+  mine = false,
+) {
   if (!chosen({ agent, model, effort })) throw new Error("Unknown agent, model or effort.");
-  const settingsFile = await agentSettings(agent, place, true, edits, edits);
+  const settingsFile = await agentSettings(agent, place, true, edits, edits, undefined, undefined, mine);
   const [command, ...flags] = commands[agent](
     cliModel(agent, model),
     effort.toLowerCase(),
@@ -256,7 +326,8 @@ async function launch(model: string, effort: string, edits = false, agent = defa
     edits,
     edits,
   );
-  return { command, flags, env: bare(edits), settingsFile: agent === "Antigravity" ? settingsFile : undefined };
+  const env = { ...bare(edits), ...(await hooks(place)) };
+  return { command, flags, env, settingsFile: agent === "Antigravity" ? settingsFile : undefined };
 }
 
 // Runs outlive the request that started them, and in development the reload of this file.
@@ -285,6 +356,8 @@ type Session = {
   told?: boolean;
   // Takes the pull request at a newer commit: the review saved next is read against its diff.
   moved?: (pull: Pull) => void;
+  // Records what the agent left in its worktrees as the app's own.
+  settle?: () => void;
   // All pull requests sharing this session (as "owner/repository#number"), when there is more than one.
   pulls?: string[];
 };
@@ -501,9 +574,9 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
   const fetching = repository.startsWith(CLONES) ? { ...limits, env: { ...limits.env, ...auth() } } : limits;
   await note({ kind: "note", text: `Fetching the pull request into a worktree of ${repository}` });
   try {
-    await exec("git", ["-C", repository, "fetch", remote, `pull/${pull.number}/head`], fetching);
+    await exec("git", [...QUIET, "-C", repository, "fetch", remote, `pull/${pull.number}/head`], fetching);
     // The commit the diff was read at, not whatever the fetch brought: the agent must see the same code.
-    await exec("git", ["-C", repository, "cat-file", "-e", `${pull.sha}^{commit}`], limits);
+    await exec("git", [...QUIET, "-C", repository, "cat-file", "-e", `${pull.sha}^{commit}`], limits);
   } catch (error) {
     signal.throwIfAborted();
     const why = error instanceof Error ? error.message.trim().split("\n").at(-1) : String(error);
@@ -529,22 +602,22 @@ async function checkout(pull: Pull, note: (step: Step) => Promise<void>, signal:
   if (exists && (await state().catch(() => null)) !== before)
     throw new Error(`The worktree ${place} has changes of its own. Move them, or delete the worktree.`);
   await mkdir(path.dirname(place), { recursive: true });
-  // No git hooks: a clone can point its hooks at a folder inside the tree, which here is the author's.
-  const quiet = ["-c", "core.hooksPath=/dev/null"];
   try {
-    if (exists) await exec("git", [...quiet, "-C", place, "checkout", "--force", "--detach", pull.sha], fetching);
+    // What was left out for Antigravity comes back, for the other agents to read.
+    if (exists) await leftOut(place, false).catch(() => {});
+    if (exists) await exec("git", [...QUIET, "-C", place, "checkout", "--force", "--detach", pull.sha], fetching);
     // By force: git may still list this path from a worktree whose folder was deleted by hand.
     else
       await exec(
         "git",
-        [...quiet, "-C", repository, "worktree", "add", "--force", "--detach", place, pull.sha],
+        [...QUIET, "-C", repository, "worktree", "add", "--force", "--detach", place, pull.sha],
         fetching,
       );
     await installed(repository, place);
     // The agent may diff against the base branch: in the app's clone its files are fetched now, with the token.
     if (fetching !== limits && pull.base)
-      await exec("git", ["-C", place, "fetch", remote, pull.base], fetching)
-        .then(() => exec("git", ["-C", place, "diff", "--stat", "FETCH_HEAD...HEAD"], fetching))
+      await exec("git", [...QUIET, "-C", place, "fetch", remote, pull.base], fetching)
+        .then(() => exec("git", [...QUIET, "-C", place, "diff", "--stat", "FETCH_HEAD...HEAD"], fetching))
         .catch(() => {});
     await writeFile(fresh, await state());
   } catch (error) {
@@ -570,7 +643,7 @@ async function installed(repository: string, place: string) {
     // A link left by an earlier version of the app shared the clone's packages. The copy replaces it.
     if (there?.isSymbolicLink()) await rm(to).catch(() => {});
     else if (there) continue;
-    const ignored = await exec("git", ["-C", place, "check-ignore", "-q", `${name}/`], { timeout: 60_000 }).then(
+    const ignored = await exec("git", [...QUIET, "-C", place, "check-ignore", "-q", `${name}/`], { timeout: 60_000 }).then(
       () => true,
       () => false,
     );
@@ -603,7 +676,7 @@ const feedbackPrompt = (pull: Pull, place: string | null, remote?: string, extra
       ? `You are in a checkout of ${pull.owner}/${pull.repository} at the head of pull request #${pull.number}${pull.head ? `, branch ${pull.head}` : ""}, with a detached HEAD. People reviewed it, and their feedback is below. Address it.`
       : "You have no checkout of the repository, so you can only advise: say for each comment what you would change.",
     "For each comment: check whether it is right in this code. If it is, make the change, run the project's checks that cover it when you can, and commit it with `git commit`, the message saying what it addresses. If it is not right, or it asks a question, change nothing for it and draft the answer to the reviewer.",
-    `Do not push, and do not post anything on GitHub: the user reads your work first and sends it. When you are done, list each comment with what you did (the commit, or why not) and a short reply to post in its thread.${place && remote && pull.head ? ` Then give the user the command that sends your commits, to run themselves: \`git -C ${place} push ${remote} HEAD:refs/heads/${pull.head}\`` : ""}`,
+    `Do not push, and do not post anything on GitHub: the user reads your work first and sends it. When you are done, list each comment with what you did (the commit, or why not) and a short reply to post in its thread.${place && remote && pull.head ? ` Then give the user the command that sends your commits, to run themselves: \`git -C ${place} push ${remote} '${`HEAD:refs/heads/${pull.head}`.replaceAll("'", "'\\''")}'\`` : ""}`,
     "The repository's CLAUDE.md and AGENTS.md describe its conventions. The folder .storyview is the app's, not part of the change.",
     SHARED,
     ...(extra?.trim() ? [`The user adds:\n${extra.trim()}`] : []),
@@ -732,6 +805,9 @@ type Block = { type: string; id?: string; text?: string; name?: string; input?: 
 type Said = {
   type: string;
   uuid?: string;
+  isMeta?: boolean;
+  isCompactSummary?: boolean;
+  isApiErrorMessage?: boolean;
   message?: { id?: string; stop_reason?: string; content?: string | Block[] };
   toolUseResult?: { backgroundTaskId?: string; isAsync?: boolean };
 };
@@ -802,6 +878,22 @@ function namedCodex(name: string, detail?: unknown) {
     .replace(/["']$/, "")
     .split("\n")[0];
   return `${name} ${clean}`.trim().slice(0, 80);
+}
+
+// What a row of Claude Code's transcript says about the turn, `texts` being the words in it. A command of the CLI
+// itself, like /model, writes rows as if you had typed them, and no turn follows. One that does start a turn, like
+// a skill, shows by its first tool call.
+function claudeTurn(said: Said, texts: string[]): "began" | "ended" | "cut" | undefined {
+  if (said.type === "user") {
+    const text = texts.find(Boolean)?.trimStart();
+    if (!text || said.isMeta || said.isCompactSummary) return;
+    if (text.startsWith("[Request interrupted by user")) return "cut";
+    return /^<(command-|local-command-|bash-)/.test(text) ? undefined : "began";
+  }
+  if (said.type !== "assistant") return;
+  if (said.isApiErrorMessage || said.message?.stop_reason === "refusal") return "cut";
+  const reason = said.message?.stop_reason;
+  return reason === "tool_use" ? "began" : reason === "end_turn" || reason === "stop_sequence" ? "ended" : undefined;
 }
 
 // Applies one Codex rollout row to `session`. Returns `{ done }` on turn completion or `{ aborted: true }` on abort.
@@ -944,6 +1036,27 @@ function follow(
   const running = (session.background = new Map());
   // The calls of the agent's latest message, until their results say whether they went on in the background.
   const calls = new Map<string, string>();
+  // In auto mode the agent may have left files in the worktree(s). They are the app's, not yours. A session's
+  // fixes are yours until you push them, so a later checkout must refuse to go over them.
+  const settle = (session.settle = () => {
+    if (choice.auto && !choice.fix)
+      for (const entry of entries.values())
+        if (entry.checkedOut)
+          void shape(entry.place)
+            .then((now) => writeFile(`${entry.place}.status`, now))
+            .catch(() => {});
+  });
+  // A turn that ended without the agent's own last word: you pressed Esc, or its model could not be reached.
+  const cutShort = (why = TURN_ENDED) => {
+    session.busy = false;
+    session.prompting = false;
+    freed();
+    settle();
+    if (!choice.unattended || session.stopped.signal.aborted) return;
+    if (!session.told)
+      for (const entry of entries.values()) appendLog(entry.pull, JSON.stringify({ kind: "error", text: why }));
+    session.stopped.abort();
+  };
   const finishTurn = (lastText: string, again: boolean) => {
     session.busy = false;
     session.prompting = false;
@@ -955,14 +1068,7 @@ function follow(
       void readFile(file, "utf8")
         .then((all) => saveUsage(pullName(primary.pull), id, all))
         .catch(() => {});
-    // In auto mode the agent may have left files in the worktree(s). They are the app's, not yours. A session's
-    // fixes are yours until you push them, so a later checkout must refuse to go over them.
-    if (choice.auto && !choice.fix)
-      for (const entry of entries.values())
-        if (entry.checkedOut)
-          void shape(entry.place)
-            .then((now) => writeFile(`${entry.place}.status`, now))
-            .catch(() => {});
+    settle();
     // An automatic review waiting on its own background work goes on when that work wakes it.
     const waits = Boolean(choice.unattended && running.size);
     const bundle = !choice.fix && entries.size > 1 ? answerMany(lastText) : undefined;
@@ -1100,15 +1206,7 @@ function follow(
           if (tag) known.add(tag);
           const outcome = applyCodexRow(said, session);
           if (outcome && "done" in outcome) finishTurn(outcome.done, false);
-          else if (outcome && "aborted" in outcome) {
-            freed();
-            if (choice.unattended) {
-              if (!session.told)
-                for (const entry of entries.values())
-                  appendLog(entry.pull, JSON.stringify({ kind: "error", text: TURN_ENDED }));
-              session.stopped.abort();
-            }
-          }
+          else if (outcome && "aborted" in outcome) cutShort();
         }
         return;
       }
@@ -1136,11 +1234,12 @@ function follow(
           calls.delete(block.tool_use_id);
         }
         for (const [, call] of row.matchAll(/<tool-use-id>([^<]+)<\/tool-use-id>/g)) running.delete(call);
-        // Something you typed, not the result of a tool.
-        if (said.type === "user" && texts.some(Boolean)) [session.busy, session.asks] = [true, false];
-        if (said.type !== "assistant" || said.message?.stop_reason !== "end_turn") continue;
-        const again = Boolean(said.message.id) && said.message.id === ended;
-        ended = said.message.id;
+        const outcome = claudeTurn(said, texts);
+        if (outcome === "began") [session.busy, session.asks] = [true, false];
+        if (outcome === "cut") cutShort(said.type === "assistant" ? texts.find(Boolean)?.slice(0, 300) : undefined);
+        if (outcome !== "ended") continue;
+        const again = Boolean(said.message?.id) && said.message?.id === ended;
+        ended = said.message?.id;
         finishTurn(texts.at(-1) ?? "", again);
       }
     } finally {
@@ -1194,7 +1293,7 @@ async function reopen(
 ) {
   const before = jobs.get(key(target));
   if (before && !before.ended) throw new Error("This session is already open.");
-  const { command, flags, env, settingsFile } = await launch(model, effort, edits, agent, place);
+  const { command, flags, env, settingsFile } = await launch(model, effort, edits, agent, place, true);
   const session: Session = {
     stopped: new AbortController(),
     id,
@@ -1284,6 +1383,8 @@ function spawnTerm(
   settingsFile?: string,
   onPrompt?: (prompting: boolean) => void,
 ) {
+  // Stopped while the app was getting ready: nothing could end the agent any more.
+  session.stopped.signal.throwIfAborted();
   helper();
   session.term = pty.spawn(command, args, {
     name: "xterm-256color",
@@ -1307,6 +1408,7 @@ function spawnTerm(
     tell(session, text);
   });
   session.term.onExit(() => {
+    if (session.busy) session.settle?.();
     session.ended = true;
     session.busy = false;
     session.prompting = false;
@@ -1409,7 +1511,7 @@ async function open(
     pullName(pull),
     place,
     argv,
-    bare(Boolean(choice.auto)),
+    { ...bare(Boolean(choice.auto)), ...(await hooks(place)) },
     "Resume it to go on.",
     agy ? file : undefined,
     (prompting) => {
@@ -1478,10 +1580,10 @@ async function work(pull: Pull, choice: Choice, session: Session, note: (step: S
 
   const rules = standing(pull, pull.author.login, asked(pullName(pull)));
   const others = otherWaiting(new Set([key(pull)]));
+  const folder = await ownFolder(place);
   if (choice.fix) {
-    await mkdir(path.join(place, ".storyview"), { recursive: true });
     await writeFile(
-      path.join(place, ".storyview", "prompt.md"),
+      path.join(folder, "prompt.md"),
       feedbackPrompt(pull, found, (await clone(pull))?.remote, choice.extra),
     );
     if (found) await writeFile(`${place}.status`, await shape(place));
@@ -1493,7 +1595,7 @@ async function work(pull: Pull, choice: Choice, session: Session, note: (step: S
   }
   const skill = await readFile(path.join(process.cwd(), "skills", "storyview", "SKILL.md"), "utf8");
   // The agent looks at an image as a file, so the description's are saved in the checkout for it.
-  const images = found ? await saveImages(pull.body, path.join(place, ".storyview", "images"), signal) : [];
+  const images = found ? await saveImages(pull.body, path.join(folder, "images"), signal) : [];
   const prompt = [
     "Review the pull request below by the rules of this skill.",
     "The app has collected the facts for you and saves the review itself, so skip steps 1 and 5.",
@@ -1559,8 +1661,7 @@ async function work(pull: Pull, choice: Choice, session: Session, note: (step: S
   ].join("\n\n");
 
   // In a file, not on the command line: a diff can be longer than a command line may be.
-  await mkdir(path.join(place, ".storyview"), { recursive: true });
-  await writeFile(path.join(place, ".storyview", "prompt.md"), prompt);
+  await writeFile(path.join(folder, "prompt.md"), prompt);
   // A review of an earlier run must not be saved again as this one's, nor its screenshots shown with it.
   await rm(reviewFile(pull), { force: true });
   await rm(shotsDir(pull), { recursive: true, force: true });
@@ -1592,7 +1693,7 @@ async function workMany(
     const found = await checkout(pull, ownNote, signal, true);
     signal.throwIfAborted();
     const place = found ?? worktree(pull);
-    const images = found ? await saveImages(pull.body, path.join(place, ".storyview", "images"), signal) : [];
+    const images = found ? await saveImages(pull.body, path.join(await ownFolder(place), "images"), signal) : [];
     const shallow = Boolean(found && (await appMade(found)));
     items.push({ pull, place, checkedOut: Boolean(found), images, shallow });
   }
@@ -1679,7 +1780,7 @@ async function workMany(
     ...(others.length ? [`Other pull requests waiting for this reviewer:\n${others.join("\n")}`] : []),
   ].join("\n\n");
 
-  await mkdir(path.join(primary.place, ".storyview"), { recursive: true });
+  if (!primary.checkedOut) await ownFolder(primary.place);
   await writeFile(path.join(primary.place, ".storyview", "prompt.md"), prompt);
   for (const item of items) {
     await rm(reviewFile(item.pull), { force: true });
@@ -1703,6 +1804,7 @@ const GONE = "This session is gone. Review again to start a new one.";
 function begin(pulls: Target[]) {
   for (const pull of pulls)
     if (jobs.get(key(pull)) && !jobs.get(key(pull))!.ended) throw new Error(OPEN);
+  const before = pulls.map((pull) => logged(pull).findLast((step) => step.kind === "run"));
   // Any session of them, yours or an automation's, takes them off the queue.
   for (const pull of pulls) unqueue(pull);
   const session: Session = {
@@ -1722,6 +1824,12 @@ function begin(pulls: Target[]) {
     session.ended = true;
     session.busy = false;
     freed();
+    // The new session never opened, so the one before it is still the one to resume.
+    pulls.forEach((pull, index) => {
+      const last = before[index];
+      if (last && !logged(pull).some((step) => step.kind === "run"))
+        write(pull, "log", `${JSON.stringify(last)}\n${read(pull, "log") ?? ""}`);
+    });
     return note({
       kind: "error",
       text: session.stopped.signal.aborted ? "Stopped." : error instanceof Error ? error.message : String(error),
@@ -1803,7 +1911,7 @@ async function ranIn(pull: Target) {
 }
 
 const isGit = (dir: string) =>
-  exec("git", ["-C", dir, "rev-parse", "--git-dir"], { timeout: 60_000 }).then(
+  exec("git", [...QUIET, "-C", dir, "rev-parse", "--git-dir"], { timeout: 60_000 }).then(
     () => true,
     () => false,
   );
@@ -1851,6 +1959,8 @@ async function onward(pull: Pull, from: string, companions?: Pull[]) {
     const note = async (step: Step) => appendLog(pull, JSON.stringify(step));
     if (!(await checkout(pull, note, new AbortController().signal)))
       throw new Error("The new commits could not be fetched into the worktree.");
+    // An open session of Antigravity would run what they brought.
+    if (run.agent === "Antigravity") await withoutAgyFolders(ownPlace);
   }
   const shared = Boolean((session?.pulls && session.pulls.length > 1) || (run.with && run.with.length > 1));
   const say = [
@@ -1897,13 +2007,15 @@ async function address(pull: Pull, choice: Choice, place: string) {
   if (await appMade(place)) throw new Error(noFix(pull));
   // None when the session had no checkout to read.
   const tree = await shape(place).catch(() => undefined);
-  await mkdir(path.join(place, ".storyview"), { recursive: true });
+  const recorded = await readFile(`${place}.status`, "utf8").catch(() => null);
   await writeFile(
-    path.join(place, ".storyview", "feedback.md"),
+    path.join(await ownFolder(place), "feedback.md"),
     feedbackPrompt(pull, tree === undefined ? null : place, (await clone(pull))?.remote, choice.extra),
   );
-  // Its commits are kept from a later checkout, as in a new session that addresses the feedback.
-  if (tree !== undefined) await writeFile(`${place}.status`, tree);
+  // Only a tree that is still the app's own is recorded. One that holds the commits of an earlier round, or your
+  // edits, would pass for it from then on, and go with the worktree.
+  if (tree !== undefined && (recorded === null || recorded === tree))
+    await writeFile(`${place}.status`, await shape(place));
   const { model, effort, auto } = choice;
   return restart(pull, "Read the file .storyview/feedback.md in this folder and do what it says.", {
     model,
@@ -2138,7 +2250,7 @@ async function cleanup(pull: Target) {
   // Your own edits or commits there are not the app's to delete. A folder that is no git worktree
   // any more is: its clone is gone, and nothing can be compared. One with no record is the app's own
   // unfinished checkout. When git does not answer in time, nothing is deleted.
-  const tree = await exec("git", ["-C", place, "rev-parse", "--git-dir"], { timeout: 60_000 }).then(
+  const tree = await exec("git", [...QUIET, "-C", place, "rev-parse", "--git-dir"], { timeout: 60_000 }).then(
     () => true,
     (error) => {
       if (error.killed) throw new Error("git did not answer, so the worktree stays.");
@@ -2155,12 +2267,12 @@ async function cleanup(pull: Target) {
 
 // The commit and what git reports as changed. A commit you made there leaves the tree clean, so both.
 const shape = async (place: string, limits: { signal?: AbortSignal; timeout?: number } = { timeout: 60_000 }) =>
-  (await exec("git", ["-C", place, "rev-parse", "HEAD"], limits)).stdout +
-  (await exec("git", ["-C", place, "status", "--porcelain"], limits)).stdout.trim();
+  (await exec("git", [...QUIET, "-C", place, "rev-parse", "HEAD"], limits)).stdout +
+  (await exec("git", [...QUIET, "-C", place, "status", "--porcelain"], limits)).stdout.trim();
 
 async function remove(place: string) {
-  await exec("git", ["-C", place, "rev-parse", "--path-format=absolute", "--git-common-dir"])
-    .then((common) => exec("git", ["-C", path.dirname(common.stdout.trim()), "worktree", "remove", "--force", place]))
+  await exec("git", [...QUIET, "-C", place, "rev-parse", "--path-format=absolute", "--git-common-dir"])
+    .then((common) => exec("git", [...QUIET, "-C", path.dirname(common.stdout.trim()), "worktree", "remove", "--force", place]))
     // Its clone is gone or moved, so git cannot remove it. The folder is the app's own, under ~/.storyview.
     .catch(() => rm(place, { recursive: true, force: true }));
   await rm(`${place}.status`, { force: true });
@@ -2196,6 +2308,10 @@ export {
   agentState,
   agyPromptWatcher,
   agySettings,
+  claudeTurn,
+  codexSettings,
+  hooks,
+  ownFolder,
   applyAgyRow,
   applyCodexRow,
   availableProviders,

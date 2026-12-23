@@ -73,6 +73,9 @@ type Line = {
   };
 };
 
+// What Claude Code names the messages it writes itself, such as an error. No model answered.
+const SYNTHETIC = "<synthetic>";
+
 // Adds up a Claude Code, Antigravity or Codex transcript per model. In Claude Code one answer can be written
 // as several lines that repeat its usage, so each answer counts once, with the numbers of its last line.
 function tally(transcript: string) {
@@ -117,7 +120,7 @@ function tally(transcript: string) {
       continue;
     }
     const { id, model, usage } = line.message ?? {};
-    if (line.type !== "assistant" || !id || !model || !usage) continue;
+    if (line.type !== "assistant" || !id || !model || model === SYNTHETIC || !usage) continue;
     const kept = usage.cache_creation;
     answers.set(id, {
       model,
@@ -165,8 +168,8 @@ function saveUsage(pull: string, session: string, transcript: string) {
 
 const used = () =>
   db()
-    .prepare("SELECT * FROM usage ORDER BY at DESC")
-    .all()
+    .prepare("SELECT * FROM usage WHERE model != ? ORDER BY at DESC")
+    .all(SYNTHETIC)
     .map((row) => ({ ...row }) as Used);
 
 type Limit = { window: string; used: number; resets: number; at: string };
