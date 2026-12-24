@@ -1,12 +1,12 @@
 import "server-only";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { launch, narrate, removeWorktree, stop, transcript } from "@/lib/agent";
+import { launch, narrate, removeWorktree, stop, transcript, withoutAgy } from "@/lib/agent";
 import { answer } from "@/lib/agent-output";
 import { defaultAgent, scanTarget, validChoice } from "@/lib/agents";
 import { catalog } from "@/lib/models";
@@ -56,6 +56,7 @@ const prompt = (ask: Ask) =>
             .join("\n")}`,
         ]
       : []),
+    ...withoutAgy(ask.agent),
     ...(ask.extra ? [`The reviewer asks, for this scan:\n${ask.extra}`] : []),
     `The message that ends your work is a JSON object only, no text around it and no code fence: {"findings": [{"title": "one line", "kind": "${kinds.join(" | ")}", "severity": "major | minor | nit", "file": "path from the repository root", "line": 1, "impact": "one sentence: what somebody using it would notice", "detail": "what is wrong, in two or three sentences", "steps": [{"note": "what happens here", "file": "path", "line": 1, "code": "the lines, copied exactly"}], "suggestion": "what to do about it", "fixes": [{"file": "path", "line": 1, "before": "the lines as they are, copied exactly", "after": "the lines as they should be"}]}]}`,
     "`steps` tell how the code gets to the wrong result, in the order it runs: two to five of them, each quoting at most 12 lines exactly as they are in the file, since the quotes are checked against the files. `fixes` hold the smallest change that solves it, and stay empty when that takes more than a few lines.",
@@ -94,15 +95,8 @@ async function run(id: number, ask: Ask, signal: AbortSignal, told: ReturnType<t
     });
     // Whether the checkout holds the quoted lines, whatever their indentation. Only inside the checkout.
     const squash = (text: string) => text.replace(/\s+/g, " ").trim();
-    const quoted = (file: string, code: string) => {
-      const target = path.resolve(place, file);
-      if (!code.trim() || !target.startsWith(place + path.sep)) return false;
-      try {
-        return squash(readFileSync(target, "utf8")).includes(squash(code));
-      } catch {
-        return false;
-      }
-    };
+    const quoted = (file: string, code: string) =>
+      Boolean(code.trim()) && Boolean(textOf(place, file)?.replace(/\s+/g, " ").includes(squash(code)));
     const count = saveFindings(id, (answer(result) as { findings?: unknown }).findings, quoted);
     noteScan(id, { state: "done", note: `${count} ${count === 1 ? "finding" : "findings"} at ${sha.slice(0, 7)}` });
   } finally {
@@ -181,20 +175,33 @@ async function forgetScan(id: number) {
   removeScan(Number(id));
 }
 
-// A file of the scanned commit, line by line. Only inside the worktree, also when a link in it points out.
-function fileOf(scan: number, file: string) {
+// The text of a file of the scanned commit. Only inside the worktree, also when a link in it points out. One that
+// is not there, as what is left out for Antigravity, comes from git.
+function textOf(place: string, file: string) {
   try {
-    const root = realpathSync(placeOf(scan));
-    const real = realpathSync(path.resolve(root, file));
-    if (!real.startsWith(root + path.sep)) return null;
-    const text = readFileSync(real, "utf8");
-    if (text.length > 2_000_000) return null;
-    const lines = text.split("\n");
-    if (lines.at(-1) === "") lines.pop();
-    return lines;
+    const root = realpathSync(place);
+    const wanted = path.resolve(root, file);
+    if (!wanted.startsWith(root + path.sep)) return null;
+    if (!existsSync(wanted))
+      return execFileSync("git", ["-C", root, "show", `HEAD:${path.relative(root, wanted)}`], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 10_000,
+      });
+    const real = realpathSync(wanted);
+    return real.startsWith(root + path.sep) ? readFileSync(real, "utf8") : null;
   } catch {
     return null;
   }
+}
+
+// The same, line by line.
+function fileOf(scan: number, file: string) {
+  const text = textOf(placeOf(scan), file);
+  if (text === null || text.length > 2_000_000) return null;
+  const lines = text.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  return lines;
 }
 
 // A file a finding points at, whole: its fixes as removed and added rows where the file holds the quoted
@@ -345,4 +352,5 @@ export {
   scanSession,
   startScan,
   stopScan,
+  textOf,
 };

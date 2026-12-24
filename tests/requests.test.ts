@@ -24,3 +24,19 @@ test("a request that went away and comes back is announced again", () => {
   record([]);
   assert.deepEqual(record([request("acme/api#2")]), [request("acme/api#2")]);
 });
+
+test("another account starts over, so its backlog is not announced", () => {
+  record([request("acme/api#1")], "ana");
+  assert.deepEqual(record([request("acme/api#1"), request("acme/api#5")], "ana"), [request("acme/api#5")]);
+  dismiss("acme/api#1");
+  assert.deepEqual(record([request("other/web#1"), request("other/web#2")], "ben"), []);
+  assert.deepEqual(record([request("other/web#1"), request("other/web#2"), request("other/web#3")], "ben"), [
+    request("other/web#3"),
+  ]);
+
+  // Back again, it is compared with what it had: one came in meanwhile, and the bell holds what you had not dealt with.
+  assert.deepEqual(record([request("acme/api#1"), request("acme/api#5"), request("acme/api#6")], "ana"), [
+    request("acme/api#6"),
+  ]);
+  assert.deepEqual(waiting().map((row) => row.pull).toSorted(), ["acme/api#5", "acme/api#6"]);
+});

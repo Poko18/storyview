@@ -145,7 +145,8 @@ async function fileLines(token: string, owner: string, repository: string, path:
   return lines;
 }
 
-async function graphql(token: string, query: string) {
+// `partial`: a query of many pull requests, where one that is gone must not take the others with it.
+async function graphql(token: string, query: string, partial = false) {
   const response = await fetch("https://api.github.com/graphql", {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
@@ -154,7 +155,8 @@ async function graphql(token: string, query: string) {
   const body = await response.json().catch(() => ({}));
   // GitHub answers with partial data plus errors when one organization blocks the token. The rest is still
   // usable, unless a whole field of the query came back empty.
-  if (!body.data || (body.errors && Object.values(body.data).includes(null))) {
+  const fields = Object.values(body.data ?? {});
+  if (!body.data || (body.errors && (partial ? fields.every((field) => field === null) : fields.includes(null)))) {
     throw new Error(`GitHub: ${body.errors?.[0]?.message ?? body.message ?? response.statusText}`, {
       cause: response.status,
     });
@@ -1123,6 +1125,7 @@ async function headsRaw(token: string, pulls: string[]): Promise<Record<string, 
         return `p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repository)}) { pullRequest(number: ${number}) { title state isDraft reviewDecision writers: latestOpinionatedReviews(first: 20, writersOnly: true) { nodes { state } } } }`;
       })
       .join("\n")} }`,
+    true,
   );
   return Object.fromEntries(
     pulls.flatMap((pull, index) => {

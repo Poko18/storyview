@@ -2,8 +2,25 @@ import { db } from "./db.ts";
 
 type Request = { pull: string; title: string; author: string; url: string; at: string };
 
-// Takes the pull requests that wait for your review right now, and returns the ones that just arrived.
-function record(now: Request[]) {
+// Takes the pull requests that wait for your review right now, and returns the ones that just arrived. `login`
+// is the account they were asked of. Each has its own, or all another one was ever asked would count as new.
+function record(now: Request[], login = "") {
+  const last = db().prepare("SELECT value FROM settings WHERE key = 'requests-of'").get() as { value: string } | undefined;
+  if (login && last?.value !== login) {
+    if (last) {
+      const rows = db().prepare("SELECT * FROM requests").all();
+      db().prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`requests:${last.value}`, JSON.stringify(rows));
+      db().exec("DELETE FROM requests");
+      db()
+        .prepare(
+          `INSERT INTO requests (pull, title, author, url, at, seen)
+           SELECT row.value ->> 'pull', row.value ->> 'title', row.value ->> 'author', row.value ->> 'url', row.value ->> 'at', row.value ->> 'seen'
+           FROM settings, json_each(settings.value) AS row WHERE settings.key = ?`,
+        )
+        .run(`requests:${login}`);
+    }
+    db().prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('requests-of', ?)").run(login);
+  }
   const known = new Set((db().prepare("SELECT pull FROM requests").all() as { pull: string }[]).map((row) => row.pull));
   // The first check ever only learns what is there: a notification is for a request that arrives.
   const first = !known.has("");

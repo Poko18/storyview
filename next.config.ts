@@ -4,6 +4,8 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   // A native module: it is loaded as it is, not bundled.
   serverExternalPackages: ["node-pty"],
+  // No page may show the app in a frame, where a click meant for that page would press a button here.
+  headers: async () => [{ source: "/:path*", headers: [{ key: "X-Frame-Options", value: "DENY" }] }],
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

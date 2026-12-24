@@ -22,7 +22,7 @@ type Note = {
   kept: boolean;
   head?: string;
 };
-type Spot = Pick<Note, "path" | "line" | "side">;
+type Spot = Pick<Note, "path" | "line" | "side" | "head">;
 
 const severities: Record<Severity, { label: string; swatch: string }> = {
   major: { label: "Major", swatch: "bg-coral" },
@@ -143,7 +143,13 @@ function NoteCard({ note, original }: { note: Note; original?: string }) {
               {note.kept ? "Discard" : "Restore"}
             </Button>
           ) : (
-            <Button data-variant="quiet" onClick={() => remove(note.id)}>
+            <Button
+              data-variant="quiet"
+              onClick={() => {
+                typing.delete(note.id);
+                remove(note.id);
+              }}
+            >
               Delete
             </Button>
           )}
